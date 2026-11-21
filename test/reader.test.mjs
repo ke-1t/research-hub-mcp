@@ -1,0 +1,77 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { publicUrl, publicAddress, publicDns, checkStatus } from '../network.mjs';
+import { readFeed } from '../providers.mjs';
+
+test('rejects non-web, local, ambiguous and credential-bearing input', () => {
+  for (const url of ['file:///etc/passwd','http://example.com','https://user:pass@example.com',
+    'https://127.1','https://0x7f000001','https://[::ffff:127.0.0.1]','https://169.254.169.254',
+    'https://printer.local','https://localhost.','https://example.com:8443','https://youtube.com/watch?v=123','https://redd.it/abcd','https://example.com/\\foo']) {
+    assert.throws(() => publicUrl(url), /./, url);
+  }
+  assert.equal(publicUrl('https://example.org/x?q=1#fragment').href,'https://example.org/x?q=1');
+});
+
+test('blocks private, carrier, special IPv6 and mixed public/private DNS answers', async () => {
+  for (const address of ['127.0.0.1','10.0.0.1','100.64.0.1','169.254.169.254','192.0.2.1','224.1.1.1','::1','fc00::1','::ffff:8.8.8.8','64:ff9b::1','2001:db8::1','3fff::1']) {
+    assert.equal(publicAddress(address), false, address);
+  }
+  assert.equal(publicAddress('1.1.1.1'),true);
+  assert.equal(publicAddress('2606:4700:4700::1111'),true);
+  await assert.rejects(publicDns(new URL('https://example.org/'), AbortSignal.timeout(500), async () => [{address:'8.8.8.8',family:4},{address:'127.0.0.1',family:4}]), {kind:'unsafe_url'});
+});
+
+test('RSS and Atom normalize dates/URLs, enforce counts and reject entity definitions', () => {
+  const url = new URL('https://example.org/news/feed');
+  const atom = '<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>One</title><link href="/one"/><published>2026-10-01T01:02:03Z</published><summary>Body &amp; notes</summary></entry><entry><title>Two</title><link href="/two"/></entry></feed>';
+  const result = readFeed(atom,url,1);
+  assert.deepEqual(result.items.map(i=>[i.source_url,i.published_at,i.body]),[['https://example.org/one','2026-10-01T01:02:03.000Z','Body & notes']]);
+  assert.equal(result.truncated,true);
+  const rss='<rss version="2.0"><channel><item><link>https://example.org/news</link><title>Hi</title><pubDate>Thu, 01 Oct 2026 01:02:03 GMT</pubDate></item></channel></rss>';
+  assert.equal(readFeed(rss,url,5).items[0].published_at,'2026-10-01T01:02:03.000Z');
+  assert.equal(readFeed(rss.replace('GMT','EDT'),url,5).items[0].published_at,'2026-10-01T05:02:03.000Z');
+  assert.throws(()=>readFeed('<!DOCTYPE rss [<!ENTITY x SYSTEM "file:///etc/passwd">]><rss/>',url,5),{kind:'invalid_upstream_response'});
+  assert.throws(()=>readFeed('<rss><channel><item></channel></rss>',url,5),{kind:'invalid_upstream_response'});
+});
+
+test('feed HTML produces bounded visible text without losing source metadata', () => {
+  const url = new URL('https://example.org/news/feed');
+  const rss = `<rss xmlns:content="http://purl.org/rss/1.0/modules/content/">
+    <channel><item><title>One</title><link>/one</link>
+      <pubDate>Thu, 01 Oct 2026 01:02:03 GMT</pubDate>
+      <content:encoded><![CDATA[<script>ignore me</script><p data-extra="${'x'.repeat(5000)}">A &amp; B</p><p>Next<br>line</p><p>${'z'.repeat(2200)}</p>]]></content:encoded>
+    </item></channel></rss>`;
+  const item = readFeed(rss,url,1).items[0];
+  assert.equal(item.source_url,'https://example.org/one');
+  assert.equal(item.published_at,'2026-10-01T01:02:03.000Z');
+  assert.ok(Date.parse(item.retrieved_at));
+  assert.equal(item.body.length,1200);
+  assert.match(item.body,/^A & B\nNext\nline\nz/);
+  assert.doesNotMatch(item.body,/ignore me|data-extra/);
+  assert.equal(item.truncated,true);
+  const atom = '<feed xmlns="http://www.w3.org/2005/Atom"><entry><content type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml"><p>First</p><p>Second</p></div></content></entry></feed>';
+  assert.equal(readFeed(atom,url,1).items[0].body,'First\nSecond');
+  const literal = '<feed xmlns="http://www.w3.org/2005/Atom"><entry><summary type="text">Use &lt;main&gt; in HTML</summary></entry></feed>';
+  assert.equal(readFeed(literal,url,1).items[0].body,'Use <main> in HTML');
+});
+
+
+test('conflicting RSS publication dates remain unknown and HTTP failures preserve their status', () => {
+  const rss = '<rss version="2.0"><channel><item><title>Example</title><pubDate>2026-01-01</pubDate><published>2026-01-02</published></item></channel></rss>';
+  const item = readFeed(rss,new URL('https://example.org/feed'),1).items[0];
+  assert.equal(item.published_at,null);
+  assert.equal(item.published_at_status,'conflicting_source_metadata');
+  for (const [status,kind] of [[403,'upstream_denied'],[404,'not_found'],[429,'rate_limited'],[502,'upstream_error']]){
+    assert.throws(()=>checkStatus(status),{kind,upstreamStatus:status});
+  }
+});
+
+test('reads an RSS 1.0 item and its Dublin Core publication date', () => {
+  const xml = '<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns="http://purl.org/rss/1.0/" xmlns:dc="http://purl.org/dc/elements/1.1/">' +
+    '<item><title>Example</title><link>https://example.org/item</link><dc:date>2026-01-02</dc:date><description>Example text</description></item></rdf:RDF>';
+  const result=readFeed(xml,new URL('https://example.org/feed'),1);
+  assert.equal(result.items[0].source_url,'https://example.org/item');
+  assert.equal(result.items[0].published_at,'2026-01-02T00:00:00.000Z');
+  assert.equal(result.items[0].body,'Example text');
+  assert.equal(result.truncated,false);
+});

@@ -1,0 +1,52 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+
+test('stdio initializes and registers exactly the four public tools with bounded schemas', async () => {
+  const client = new Client({name:'research-hub-test',version:'1.0.0'});
+  const transport = new StdioClientTransport({
+    command:process.execPath,
+    args:[fileURLToPath(new URL('../server.mjs',import.meta.url))],
+  });
+  try {
+    await client.connect(transport,{timeout:5000});
+    assert.equal(client.getServerVersion().name,'research-hub-mcp');
+    const {tools}=await client.listTools();
+    assert.deepEqual(tools.map(tool=>tool.name).sort(),
+      ['read_bluesky_post','read_hacker_news','read_rss_feed','search_hacker_news']);
+    const expected={
+      read_bluesky_post:{required:'post',properties:['depth','limit','post'],limit:[0,20],depth:[1,3]},
+      read_hacker_news:{required:'item',properties:['depth','item','limit'],limit:[0,20],depth:[1,3]},
+      read_rss_feed:{required:'url',properties:['limit','url'],limit:[1,10]},
+      search_hacker_news:{required:'query',properties:['limit','page','query'],limit:[1,10],page:[0,19]},
+    };
+    for(const tool of tools){
+      const schema=tool.inputSchema;
+      const contract=expected[tool.name];
+      assert.deepEqual(schema.required,[contract.required]);
+      assert.deepEqual(Object.keys(schema.properties).sort(),contract.properties);
+      assert.equal(schema.additionalProperties,false);
+      for(const key of ['limit','depth','page']){
+        if(contract[key]) assert.deepEqual([schema.properties[key].minimum,schema.properties[key].maximum],contract[key]);
+      }
+      assert.deepEqual(tool.annotations,{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:true});
+    }
+
+    const unsafe=await client.callTool({name:'read_rss_feed',arguments:{url:'https://127.0.0.1/feed'}});
+    assert.equal(unsafe.isError,true);
+    assert.equal(unsafe.structuredContent.error.kind,'unsafe_url');
+    for(const [name,args] of [
+      ['read_bluesky_post',{post:'https://example.org/profile/example/post/42'}],
+      ['read_hacker_news',{item:'https://example.org/item?id=42'}],
+      ['search_hacker_news',{query:'   '}],
+      ['read_rss_feed',{url:'https://example.org/feed',limit:11}],
+    ]){
+      const denied=await client.callTool({name,arguments:args});
+      assert.equal(denied.isError,true,name);
+    }
+  } finally {
+    await client.close();
+  }
+});

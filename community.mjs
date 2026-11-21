@@ -1,0 +1,153 @@
+import {parseDocument, DomUtils} from 'htmlparser2';
+import {getJson, ReaderError, safeUrl} from './network.mjs';
+
+const invalid=()=>new ReaderError('invalid_input','Use a valid source ID or URL from the named platform.');
+const malformed=()=>new ReaderError('invalid_upstream_response','The source returned unexpected data.');
+const absent=()=>new ReaderError('not_found','The source did not find this item.');
+const clip=(v,n=1600)=>typeof v==='string'?v.slice(0,n).toWellFormed():null;
+const plain=v=>typeof v==='string'?DomUtils.textContent(parseDocument(v.replace(/<p(?:\s[^>]*)?>|<br\s*\/?>/gi,'\n'))):null;
+const html=v=>clip(plain(v));
+const integer=v=>Number.isSafeInteger(v)&&v>=0?v:null;
+const num=/^[1-9]\d{0,14}$/;
+const stamp=v=>{
+ const t=typeof v==='number'?v*1000:typeof v==='string'&&/^\d{4}-\d\d-\d\dT/.test(v)?Date.parse(v):NaN;
+ return Number.isFinite(t)&&Math.abs(t)<=8.64e15?new Date(t).toISOString():null;
+};
+const href=(base,path,params)=>{
+ const u=new URL(path,base); if(params)u.search=new URLSearchParams(params);return u;
+};
+function inputUrl(s,hosts){
+ let u;try{u=new URL(s);}catch{throw invalid();}
+ if(u.protocol!=='https:'||!hosts.includes(u.hostname)||u.port||u.username||u.password)throw invalid();
+ return u;
+}
+const hn='https://news.ycombinator.com';
+const hnUrl=id=>hn+'/item?id='+id;
+const endpoint='https://hacker-news.firebaseio.com';
+const api='https://public.api.bsky.app';
+const mk=(platform,source_url)=>({platform,source_url,retrieved_at:new Date().toISOString()});
+
+export async function readHackerNews({item,limit=10,depth=2},fetch=getJson){
+ const id=num.test(item)?item:inputUrl(item,['news.ycombinator.com']).href.match(/^https:\/\/news\.ycombinator\.com\/item\?id=([1-9]\d{0,14})$/)?.[1];
+ if(!id)throw invalid();
+ const signal=AbortSignal.timeout(12_000);
+ const get=async id=>fetch(href(endpoint,'/v0/item/'+id+'.json'),{signal});
+ const raw=await get(id);
+ if(raw===null)throw absent();
+ if(!raw||String(raw.id)!==id||!['story','comment','job','poll'].includes(raw.type??(raw.deleted?'comment':'')))throw malformed();
+ const reasons=i=>i.deleted?'deleted':i.dead?'dead':null;
+ const node=(i,depth)=>{
+   const reason=reasons(i);
+   return {source_id:String(i.id),source_url:hnUrl(i.id),parent_id:i.parent?String(i.parent):null,depth,
+     type:i.type??null,title:reason?null:clip(i.title,500),author:reason?null:clip(i.by,128),published_at:stamp(i.time),
+     original_language:null,original_text:reason?null:html(i.text),text_truncated:!reason&&(plain(i.text)?.length??0)>1600,external_url:reason?null:safeUrl(i.url),
+     reply_count:Array.isArray(i.kids)?i.kids.length:null,unavailable_reason:reason};
+ };
+ const comments=[],seen=new Set([id]);let truncated=false;
+ async function visit(kids,parent,level){
+  if(!Array.isArray(kids)||!kids.length)return;
+  if(level>depth){truncated=true;return;}
+  for(const child of kids){
+   if(comments.length>=limit){truncated=true;return;}
+   const key=String(child);
+   if(!num.test(key)||seen.has(key)){truncated=true;continue;}
+   seen.add(key);
+   let row,reason;
+   try{row=await get(key);}catch(e){if(!(e instanceof ReaderError))throw e;reason=e.kind;}
+   if(!row||String(row.id)!==key||(!row.deleted&&String(row.parent)!==parent)){
+    comments.push({source_id:key,source_url:hnUrl(key),parent_id:parent,depth:level,original_text:null,unavailable_reason:reason??(row?'identity_mismatch':'not_found')});
+    truncated=true;
+    if(reason&&reason!=='not_found')return false;
+    continue;
+   }
+   const normalized=node(row,level);
+   comments.push({...normalized,parent_id:normalized.parent_id??parent});
+   if(await visit(row.kids,key,level+1)===false)return false;
+  }
+ }
+ if(!reasons(raw))await visit(raw.kids,id,1);
+ return {...mk('hacker_news',hnUrl(id)),item:node(raw,0),comments,limit,depth,sort:'source_kids_order',next_cursor:null,
+   coverage:'bounded_reply_tree',truncated};
+}
+
+export async function searchHackerNews({query,page=0,limit=5},fetch=getJson){
+ const u=href('https://hn.algolia.com','/api/v1/search',{query,page,tags:'story',hitsPerPage:limit});
+ const d=await fetch(u);
+ if(!Array.isArray(d?.hits)||d.page!==page||!Number.isSafeInteger(d.nbPages))throw malformed();
+ const results=d.hits.slice(0,limit).map(x=>{
+  if(!num.test(x.objectID)||typeof x.title!=='string')throw malformed();
+  return {source_id:x.objectID,source_url:hnUrl(x.objectID),title:clip(x.title,500),author:clip(x.author,128),published_at:stamp(x.created_at),
+    original_language:null,original_text:html(x.story_text),text_truncated:(plain(x.story_text)?.length??0)>1600,external_url:safeUrl(x.url),reply_count:integer(x.num_comments)};
+ });
+ const next_page=page+1<d.nbPages&&page<19?page+1:null;
+ return {...mk('hacker_news',hn+'/'),provider:'Algolia HN Search',query,page,next_page,limit,sort:'relevance',coverage:'search_page',truncated:page+1<d.nbPages,results};
+}
+
+const atRx=/^at:\/\/(did:(?:plc|web):[A-Za-z0-9.:%_-]+|[A-Za-z0-9.-]+)\/app\.bsky\.feed\.post\/([A-Za-z0-9._~:-]{1,128})$/;
+const postUrl=(uri)=>{const m=atRx.exec(uri);return m?'https://bsky.app/profile/'+m[1]+'/post/'+m[2]:null;};
+function bskyInput(post){
+ if(atRx.test(post))return post;
+ const u=inputUrl(post,['bsky.app']);
+ const m=/^\/profile\/([^/]+)\/post\/([^/]+)\/?$/.exec(u.pathname);
+ if(!m)throw invalid();
+ const uri='at://'+m[1]+'/app.bsky.feed.post/'+m[2];
+ if(!atRx.test(uri))throw invalid();
+ return uri;
+}
+function bskyPost(p,parent,depth){
+ if(!atRx.test(p?.uri)||typeof p.record?.text!=='string')throw malformed();
+ const langs=Array.isArray(p.record.langs)?p.record.langs.filter(s=>typeof s==='string').slice(0,3):[];
+ const embed=p.embed;
+ const media=(Array.isArray(embed?.images)?embed.images:Array.isArray(embed?.media?.images)?embed.media.images:[]).slice(0,4)
+  .map(im=>({type:'image',source_url:safeUrl(im.fullsize),alt:clip(im.alt,500)})).filter(im=>im.source_url);
+ const quote=embed?.record?.record?.uri??embed?.record?.uri??p.record.embed?.record?.record?.uri??p.record.embed?.record?.uri;
+ if(safeUrl(embed?.playlist??embed?.media?.playlist))media.push({type:'video',source_url:safeUrl(embed?.playlist??embed?.media?.playlist)});
+ if(safeUrl(embed?.external?.uri??embed?.media?.external?.uri))media.push({type:'external_link',source_url:safeUrl(embed?.external?.uri??embed?.media?.external?.uri)});
+ return {source_id:p.uri,source_url:postUrl(p.uri),parent_id:parent??(atRx.test(p.record.reply?.parent?.uri)?p.record.reply.parent.uri:null),depth,
+  author:clip(p.author?.handle,253),published_at:stamp(p.record.createdAt),original_language:langs.length===1?langs[0]:null,
+  original_text:clip(p.record.text),text_truncated:p.record.text.length>1600,reply_count:integer(p.replyCount),quote_url:postUrl(quote),media,unavailable_reason:null};
+}
+
+export async function readBluesky({post,limit=10,depth=2},fetch=getJson){
+ let uri=bskyInput(post);
+ const m=atRx.exec(uri);
+ const signal=AbortSignal.timeout(12_000);
+ if(!m[1].startsWith('did:')){
+   const d=await fetch(href(api,'/xrpc/com.atproto.identity.resolveHandle',{handle:m[1]}),{signal});
+   uri='at://'+d?.did+'/app.bsky.feed.post/'+m[2];
+   if(!/^did:(plc|web):/.test(d?.did)||!atRx.test(uri))throw malformed();
+ }
+ let d;
+ try{d=await fetch(href(api,'/xrpc/app.bsky.feed.getPostThread',{uri,depth:String(depth),parentHeight:'0'}),{signal});}
+ catch(e){if(e instanceof ReaderError&&e.upstreamStatus===400)
+   throw new ReaderError('thread_unavailable','Bluesky rejected the thread request (post may be absent or unavailable).',400);
+   throw e;}
+ const type=n=>n?.$type?.split('#').at(-1);
+ const root=d?.thread;
+ if(type(root)==='notFoundPost')throw absent();
+ if(type(root)==='blockedPost')throw new ReaderError('upstream_denied','Bluesky marked the post blocked.');
+ if(root?.post?.uri!==uri)throw malformed();
+ const item=bskyPost(root.post,null,0);
+ let truncated=false;
+ const comments=[],seen=new Set([uri]);
+ function walk(n,parent,level){
+  const rows=n.replies;
+  if((n.post?.replyCount??0)>(rows?.length??0))truncated=true;
+  if(!Array.isArray(rows)||!rows.length)return;
+  for(const row of rows){
+   if(level>depth||comments.length>=limit){truncated=true;return;}
+   const rid=row?.post?.uri??row?.uri;
+   if(!atRx.test(rid)||seen.has(rid)){truncated=true;continue;}
+   seen.add(rid);
+   if(row.post){
+    if(row.post.record?.reply?.parent?.uri&&row.post.record.reply.parent.uri!==parent){truncated=true;continue;}
+    comments.push(bskyPost(row.post,parent,level));walk(row,rid,level+1);
+   } else if(['blockedPost','notFoundPost'].includes(type(row))) {
+    comments.push({source_id:rid,source_url:postUrl(rid),parent_id:parent,depth:level,original_text:null,unavailable_reason:type(row)==='blockedPost'?'blocked':'not_found'});
+    truncated=true;
+   } else truncated=true;
+  }
+ }
+ walk(root,uri,1);
+ return {...mk('bluesky',item.source_url),item,comments,limit,depth,sort:'appview_order',next_cursor:null,coverage:'bounded_reply_tree',truncated};
+}
