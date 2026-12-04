@@ -108,7 +108,11 @@ export async function getBytes(url, {signal, accept} = {}) {
             chunks.push(chunk);
           }
           resolve({status,body:Buffer.concat(chunks,length),type:res.headers['content-type'] ?? ''});
-        } catch (e) { res.destroy(); reject(e); }
+        } catch (e) {
+          if (e instanceof ReaderError && e.kind === 'rate_limited') e.retryAfter = res.headers['retry-after'];
+          res.destroy();
+          reject(e);
+        }
       });
       req.on('error',reject);
       req.end();

@@ -1,6 +1,6 @@
 # Research Hub MCP
 
-Research Hub MCP is a local, read-only server for public feeds, Hacker News, and Bluesky. This edition exposes exactly the four tools below. It runs over standard input and output without a service account, API key, browser, or database.
+Research Hub MCP is a local, read-only stdio server for public feeds, Hacker News, Bluesky, and scholarly metadata. It exposes six tools and requires no API key, account, browser, or database.
 
 | Tool | What it reads |
 | --- | --- |
@@ -8,6 +8,8 @@ Research Hub MCP is a local, read-only server for public feeds, Hacker News, and
 | `read_hacker_news` | One item and a bounded reply tree from the official Hacker News API. |
 | `search_hacker_news` | One relevance-ranked page of stories from Algolia HN Search. |
 | `read_bluesky_post` | One public post and a bounded reply tree from Bluesky's public AppView. Media and quotes are references. |
+| `search_papers` | A single bounded keyword search in Crossref, Europe PMC's PubMed-indexed collection, or both. Defaults to Crossref. |
+| `get_paper` | Bibliographic metadata for a DOI from Crossref or a PMID from Europe PMC. |
 
 The server needs a network connection when a tool runs. It reads the feed URL you provide, or sends the identifier or search terms to the provider listed for that tool. Supply material you are authorized to access and process. See [provider conditions and limits](docs/providers.md) before storing or sharing results.
 
@@ -33,7 +35,7 @@ In a client that supports local stdio MCP servers, set the command to your Node 
 }
 ```
 
-The client starts the process and should list four tools. To try it, call `read_rss_feed` with a public feed URL whose publisher permits your use and set `limit` to `1`.
+The client starts the process and should list six tools. To try it, call `read_rss_feed` with a public feed URL whose publisher permits your use and set `limit` to `1`.
 
 To start the stdio server directly, run `npm start` from the source directory. An MCP client handles the protocol exchange over stdin and stdout.
 
@@ -64,6 +66,16 @@ Add the server under `mcp` in your project's `opencode.json`. Replace both paths
 ```
 
 Run `opencode mcp list` to check the connection. OpenCode prefixes exposed tool names with the server name, such as `research-hub_read_rss_feed`.
+
+### Scholarly metadata
+
+Crossref works out of the box. Use `search_papers` with a keyword and an optional `limit` of 1–10 per source. For an exact lookup, pass a DOI to `get_paper`, for example `10.1038/171737a0`.
+
+Select `europe_pmc` or `all` in `search_papers`, or pass a PMID such as `PMID:13054692` to `get_paper`. The `pubmed` search selector is an alias for the PubMed-indexed collection in Europe PMC. Responses identify the actual provider as `europe_pmc`. Europe PMC has its own index, ranking, date fields, and coverage.
+
+The tools return bibliographic metadata and provider-reported editorial notices. Scholarly records never include abstracts, article full text, or PDFs. When both providers report an exact identifier in a search, their records remain separate inside the same group. Missing or conflicting metadata and unknown editorial status should be preserved when you cite results. See [scholarly provider coverage and limits](docs/providers.md#scholarly-metadata).
+
+For PubMed-indexed records, cite the returned Europe PMC source link. Publisher and author rights may apply to scholarly material. [Europe PMC copyright](https://europepmc.org/Copyright)
 
 ## Read the results
 

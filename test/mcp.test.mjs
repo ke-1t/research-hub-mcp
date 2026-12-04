@@ -5,7 +5,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import manifest from '../package.json' with { type: 'json' };
 
-test('stdio initializes and registers exactly the four public tools with bounded schemas', async () => {
+test('stdio initializes and registers exactly the six public tools with bounded schemas', async () => {
   const client = new Client({name:'research-hub-test',version:'1.0.0'});
   const transport = new StdioClientTransport({
     command:process.execPath,
@@ -17,12 +17,14 @@ test('stdio initializes and registers exactly the four public tools with bounded
     assert.equal(client.getServerVersion().version,manifest.version);
     const {tools}=await client.listTools();
     assert.deepEqual(tools.map(tool=>tool.name).sort(),
-      ['read_bluesky_post','read_hacker_news','read_rss_feed','search_hacker_news']);
+      ['get_paper','read_bluesky_post','read_hacker_news','read_rss_feed','search_hacker_news','search_papers']);
     const expected={
       read_bluesky_post:{required:'post',properties:['depth','limit','post'],limit:[0,20],depth:[1,3]},
       read_hacker_news:{required:'item',properties:['depth','item','limit'],limit:[0,20],depth:[1,3]},
       read_rss_feed:{required:'url',properties:['limit','url'],limit:[1,10]},
       search_hacker_news:{required:'query',properties:['limit','page','query'],limit:[1,10],page:[0,19]},
+      get_paper:{required:'id',properties:['id']},
+      search_papers:{required:'query',properties:['limit','query','source'],limit:[1,10]},
     };
     for(const tool of tools){
       const schema=tool.inputSchema;
@@ -44,6 +46,8 @@ test('stdio initializes and registers exactly the four public tools with bounded
       ['read_hacker_news',{item:'https://example.org/item?id=42'}],
       ['search_hacker_news',{query:'   '}],
       ['read_rss_feed',{url:'https://example.org/feed',limit:11}],
+      ['get_paper',{id:'https://example.org/'}],
+      ['search_papers',{query:'bibliography',source:'other'}],
     ]){
       const denied=await client.callTool({name,arguments:args});
       assert.equal(denied.isError,true,name);
