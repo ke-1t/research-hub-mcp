@@ -1,0 +1,234 @@
+import { setTimeout as delay } from 'node:timers/promises';
+import { DomUtils, parseDocument } from 'htmlparser2';
+import { getJson, ReaderError } from './network.mjs';
+
+const crossrefUrl = 'https://api.crossref.org/works';
+const europePmcUrl = 'https://www.ebi.ac.uk/europepmc/webservices/rest/search';
+const pmidPattern = /^[1-9]\d{0,15}$/;
+const bad = () => new ReaderError('invalid_upstream_response','The source returned an unexpected response.');
+const mismatch = () => new ReaderError('identity_mismatch','The source returned a different or conflicting identifier.');
+const missing = () => new ReaderError('not_found','The source did not return this bibliographic record.');
+const now = () => new Date().toISOString();
+const list = value => Array.isArray(value) ? value : [];
+const clip = (value,max=300) => typeof value==='string' ? value.replace(/\s+/g,' ').trim().slice(0,max)||null : null;
+const clean = value => typeof value==='string' ? clip(DomUtils.textContent(parseDocument(value)),1000) : null;
+
+function canonicalDoi(input) {
+  if(typeof input!=='string'||input.length>200||!/^10\.\d{4,9}\/[^\s\\\u0000-\u001f\u007f]+$/i.test(input))return null;
+  if(input.split('/').some(part=>!part||part==='.'||part==='..'))return null;
+  return input.toLowerCase();
+}
+const encodedDoi = doi => doi.split('/').map(encodeURIComponent).join('/');
+const europePmcRecordUrl = pmid => 'https://europepmc.org/article/MED/'+pmid;
+
+function pace(interval) {
+  let tail=Promise.resolve(),nextAt=0,blockedUntil=0,pending=0;
+  return async (signal,request)=>{
+    if(pending>=8)throw new ReaderError('busy','Too many requests are waiting for this provider.');
+    pending++;
+    const task=tail.then(async()=>{
+      signal.throwIfAborted();
+      if(Date.now()<blockedUntil)throw new ReaderError('rate_limited','The provider is in a cooldown after an earlier rate limit.',429);
+      const wait=nextAt-Date.now();
+      if(wait>0)await delay(wait,undefined,{signal});
+      nextAt=Date.now()+interval;
+      try{return await request();}
+      catch(error){
+        if(error instanceof ReaderError&&error.kind==='rate_limited'){
+          const header=String(error.retryAfter??'');
+          const remaining=/^\d+$/.test(header)?Number(header)*1000:Date.parse(header)-Date.now();
+          blockedUntil=Date.now()+Math.max(1000,Number.isFinite(remaining)?remaining:60_000);
+        }
+        throw error;
+      }
+    });
+    tail=task.catch(()=>{});
+    try{return await task;}finally{pending--;}
+  };
+}
+
+function failure(error) {
+  if(error instanceof ReaderError)return {kind:error.kind,message:error.message,...(error.upstreamStatus?{upstream_status:error.upstreamStatus}:{})};
+  if(error?.name==='AbortError'||error?.name==='TimeoutError')return {kind:'timeout',message:'The provider exceeded the time limit.'};
+  return {kind:'invalid_upstream_response',message:'The provider response could not be processed.'};
+}
+
+const refType = value => String(value??'').toLowerCase().replace(/[\s_-]+/g,'');
+const noticeKinds = new Map([
+  ['retraction','retraction'],['retractionin','retraction'],['retractionof','retraction'],
+  ['correction','correction'],['correctionin','correction'],['correctionof','correction'],
+  ['erratum','correction'],['erratumin','correction'],['erratumfor','correction'],
+  ['expressionofconcern','expression_of_concern'],['expressionofconcernin','expression_of_concern'],['expressionofconcernfor','expression_of_concern'],
+]);
+const noticePriority = [['retraction','retracted'],['expression_of_concern','expression_of_concern'],['correction','corrected']];
+function editorial(notices, publicationTypes=[]) {
+  const applied=notices.filter(entry=>entry.direction==='about_record');
+  const status=publicationTypes.some(type=>refType(type)==='retractedpublication')?'retracted':
+    noticePriority.find(([kind])=>applied.some(entry=>entry.kind===kind))?.[1]??'unknown';
+  return {status,notices:notices.slice(0,20),notices_truncated:notices.length>20,publication_types:publicationTypes};
+}
+
+function crossrefRecord(item) {
+  const doi=canonicalDoi(item?.DOI);
+  if(!doi)throw bad();
+  const notices=[];
+  for(const [key,direction] of [['updated-by','about_record'],['update-to','issued_by_record']]){
+    for(const update of list(item[key])){
+      const type=clip(update?.['update-type']??update?.type,80);
+      const kind=noticeKinds.get(refType(type));
+      if(kind)notices.push({kind,type,direction,doi:canonicalDoi(update?.DOI??update?.doi),pmid:null});
+    }
+  }
+  const publication_dates=[];
+  for(const key of ['published','published-online','published-print','issued']){
+    for(const parts of list(item[key]?.['date-parts'])){
+      if(!Array.isArray(parts)||parts.length<1||parts.length>3||!parts.every(Number.isInteger))continue;
+      const [year,month,day]=parts;
+      if(year<1||year>9999||(month!==undefined&&(month<1||month>12))||(day!==undefined&&(day<1||day>31)))continue;
+      publication_dates.push({kind:key,parts:parts.slice()});
+    }
+  }
+  return record({
+    source:'crossref',source_url:'https://doi.org/'+encodedDoi(doi),ids:{doi,pmid:null},
+    title:clean(list(item.title)[0]),journal:clean(list(item['container-title'])[0]),
+    authors:list(item.author).map(a=>clip(a?.name||[a?.given,a?.family].filter(v=>typeof v==='string').join(' '),150)).filter(Boolean),
+    publication_dates,editorial:editorial(notices,clip(item.type,80)?[clip(item.type,80)]:[]),
+  });
+}
+
+function europePmcId(item) {
+  const pmid=item?.id;
+  if(item?.source!=='MED'||typeof pmid!=='string'||!pmidPattern.test(pmid)||
+     (item.pmid!==undefined&&item.pmid!==pmid))throw mismatch();
+  return pmid;
+}
+
+const isBook=item=>list(item.pubTypeList?.pubType).some(type=>['book','bookchapter'].includes(refType(type)));
+
+function europePmcRecord(item,pmid) {
+  const notices=[];
+  for(const update of list(item.commentCorrectionList?.commentCorrection)){
+    const type=clip(update?.type,80);
+    const normalized=refType(type);
+    const kind=noticeKinds.get(normalized);
+    if(kind)notices.push({
+      kind,type,direction:normalized.endsWith('in')?'about_record':'issued_by_record',
+      doi:null,pmid:update?.source==='MED'&&typeof update.id==='string'&&pmidPattern.test(update.id)?update.id:null,
+    });
+  }
+  const publication_dates=[
+    ['journal_issue',item.journalInfo?.dateOfPublication],
+    ['electronic',item.electronicPublicationDate],
+    ['provider_first_publication',item.firstPublicationDate],
+  ].flatMap(([kind,date])=>{const value=clip(date,100);return value?[{kind,value}]:[];});
+  const authors=list(item.authorList?.author).map(a=>clip(a?.collectiveName||a?.fullName||
+    [a?.firstName,a?.lastName].filter(v=>typeof v==='string').join(' '),150)).filter(Boolean);
+  return record({
+    source:'europe_pmc',source_url:europePmcRecordUrl(pmid),ids:{pmid,doi:canonicalDoi(item.doi)},
+    title:clean(item.title),journal:clean(item.journalInfo?.journal?.title??item.journalTitle),
+    authors,publication_dates,
+    editorial:editorial(notices,list(item.pubTypeList?.pubType).map(type=>clip(type,100)).filter(Boolean)),
+  });
+}
+
+function record(fields) {
+  const {authors,publication_dates}=fields;
+  const missing_fields=['title','journal'].filter(key=>!fields[key]);
+  if(!authors.length)missing_fields.push('authors');
+  if(!publication_dates.length)missing_fields.push('publication_dates');
+  for(const key of ['doi','pmid'])if(!fields.ids[key])missing_fields.push(key);
+  return {...fields,authors:authors.slice(0,50),authors_truncated:authors.length>50,missing_fields,retrieved_at:now()};
+}
+
+function groupRecords(records) {
+  const groups=[];
+  for(const record of records){
+    const matches=groups.filter(group=>['doi','pmid'].some(k=>group.ids[k]&&group.ids[k]===record.ids[k]));
+    const conflicts=matches.some(group=>['doi','pmid'].some(k=>group.ids[k]&&record.ids[k]&&group.ids[k]!==record.ids[k]));
+    if(conflicts||matches.length>1){
+      for(const group of matches)group.identity_conflict=true;
+      groups.push({ids:{...record.ids},records:[record],identity_conflict:true});
+    }else if(matches.length===1){
+      const group=matches[0];
+      for(const key of ['doi','pmid'])group.ids[key]??=record.ids[key];
+      group.records.push(record);
+    }else groups.push({ids:{...record.ids},records:[record],identity_conflict:false});
+  }
+  return groups;
+}
+
+export function createPaperClient({json=getJson,intervals={crossref:1100,europe_pmc:1100}}={}) {
+  const crossref=pace(intervals.crossref);
+  const europePmc=pace(intervals.europe_pmc);
+  async function searchEuropePmc(term,limit,signal) {
+    const url=new URL(europePmcUrl);
+    url.search=new URLSearchParams({query:term+' AND SRC:MED',format:'json',resultType:'core',pageSize:String(limit)}).toString();
+    const data=await europePmc(signal,()=>json(url,{signal}));
+    const items=data?.resultList?.result;
+    const total=data?.hitCount;
+    if(!Array.isArray(items)||items.length>limit||!Number.isSafeInteger(total)||total<items.length)throw bad();
+    const ids=items.map(europePmcId);
+    if(new Set(ids).size!==ids.length)throw mismatch();
+    return {items,ids,total};
+  }
+
+  async function searchProvider(source,query,limit,signal) {
+    if(source==='europe_pmc'){
+      const words=query.match(/[\p{L}\p{N}\p{M}]+/gu);
+      if(!words?.length)throw new ReaderError('invalid_input','Supply at least one searchable word.');
+      const term='('+words.map(word=>'"'+word+'"').join(' AND ')+')';
+      const {items,ids,total}=await searchEuropePmc(term,limit,signal);
+      const records=items.flatMap((item,index)=>isBook(item)?[]:[europePmcRecord(item,ids[index])]);
+      return {records,total,missing_ids:ids.filter((_,index)=>isBook(items[index])),
+        omitted_count:Math.min(limit,total)-items.length};
+    }
+    const url=new URL(crossrefUrl);
+    url.search=new URLSearchParams({'query.bibliographic':query,rows:String(limit)}).toString();
+    const data=await crossref(signal,()=>json(url,{signal}));
+    const items=data?.message?.items;
+    const total=data?.message?.['total-results'];
+    if(data?.status!=='ok'||!Array.isArray(items)||items.length>limit||!Number.isSafeInteger(total)||total<items.length)throw bad();
+    const records=items.filter(item=>canonicalDoi(item?.DOI)).map(crossrefRecord);
+    return {records,total,missing_ids:[],omitted_count:items.length-records.length+(total>0&&!items.length?total:0)};
+  }
+  async function searchPapers({query,source='crossref',limit=5},signal=AbortSignal.timeout(15_000)) {
+    const providers=source==='all'?['crossref','europe_pmc']:[source==='pubmed'?'europe_pmc':source];
+    const outcomes=await Promise.all(providers.map(async provider=>{
+      try{
+        const result=await searchProvider(provider,query,limit,signal);
+        return {...result,source:provider,status:result.missing_ids.length||result.omitted_count?'partial':result.total===0?'empty':'ok'};
+      }catch(error){return {source:provider,status:'error',records:[],error:failure(error)};}
+    }));
+    const failed=outcomes.every(outcome=>outcome.status==='error');
+    const sources=outcomes.map(({records,...outcome})=>({...outcome,records_returned:records.length}));
+    const groups=groupRecords(outcomes.flatMap(outcome=>outcome.records));
+    const status=failed?'error':outcomes.some(outcome=>outcome.status==='error'||outcome.status==='partial')||
+      groups.some(group=>group.identity_conflict)?'partial':groups.length?'ok':'empty';
+    return {status,query,limit,...(source==='pubmed'?{requested_source:source}:{}),coverage:'single_bounded_batch_per_source',retrieved_at:now(),sources,groups,
+      ...(failed?{error:sources[0].error}:{})};
+  }
+  async function getPaper({id},signal=AbortSignal.timeout(15_000)) {
+    const input=id.trim();
+    const pmid=input.replace(/^pmid:/i,'');
+    try {
+      if(pmidPattern.test(pmid)){
+        const {items,ids,total}=await searchEuropePmc('EXT_ID:'+pmid,2,signal);
+        if(total===0)throw missing();
+        if(total!==1||ids.length!==1||ids[0]!==pmid)throw mismatch();
+        if(isBook(items[0]))throw new ReaderError('unsupported_record','This PMID refers to a book record outside the reader scope.');
+        return {status:'ok',record:europePmcRecord(items[0],pmid)};
+      }
+      const doi=canonicalDoi(input.replace(/^doi:/i,''));
+      if(!doi)throw new ReaderError('invalid_input','Use a DOI, a PMID, or either identifier with its prefix.');
+      const url=new URL(crossrefUrl+'/'+encodedDoi(doi));
+      const data=await crossref(signal,()=>json(url,{signal}));
+      if(data?.status!=='ok')throw bad();
+      const result=crossrefRecord(data.message);
+      if(result.ids.doi!==doi)throw mismatch();
+      return {status:'ok',record:result};
+    }catch(error){return {status:'error',retrieved_at:now(),error:failure(error)};}
+  }
+  return {searchPapers,getPaper};
+}
+
+export const {searchPapers,getPaper}=createPaperClient();

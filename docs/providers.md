@@ -21,3 +21,18 @@ The server rejects non-public addresses and credential-bearing URLs in the feed 
 | `timeout`, `invalid_upstream_response`, `upstream_error` | The request exceeded its time limit or the provider returned an unusable response. |
 
 A reply tree may include per-item unavailability reasons. Preserve those when reporting results.
+
+## Scholarly metadata
+
+| Source | Access | Coverage |
+| --- | --- | --- |
+| [Crossref REST API](https://www.crossref.org/documentation/retrieve-metadata/rest-api/) | Anonymous public pool over HTTPS. The server sends the search terms or exact DOI. | One relevance-ranked batch of up to 10 records, or one DOI. Includes deposited publication dates and reported update relations when available. |
+| [Europe PMC Articles REST API](https://europepmc.org/RestfulWebService) | Public HTTPS requests. The server sends the keywords or PMID. | Up to 10 first-page matches from `SRC:MED`, or an exact PMID. Keyword search matches all supplied words and uses Europe PMC's own index and ranking. |
+
+Each process runs one request at a time per provider and spaces starts by at least 1.1 seconds. On a 429 the reader reports `rate_limited` and pauses that provider locally using `Retry-After`, or for one minute when no usable header is supplied. Calls are never retried automatically. Use individual lookups and respect the [Crossref public-pool limits](https://www.crossref.org/documentation/retrieve-metadata/rest-api/rest-api-rate-limits/) and [Europe PMC API terms and privacy notice](https://europepmc.org/RestfulWebService).
+
+Search returns `empty` for a validated zero result, `partial` for missing or invalid records, an identity conflict, or a source failure alongside another result, and `error` if every selected source failed. Within a group, author names, available dates, and editorial notices remain attributed to the reporting source. `unknown` means no applicable editorial status was observed. A retraction notice issued by a record and a retraction of the record have different directions.
+
+An exact PMID lookup can return `unsupported_record` for a book record outside this reader's scope.
+
+The reader selects citation fields and editorial notices from Europe PMC's core response and omits abstracts, full text, PDFs and full-text links. Europe PMC's first publication date can be inferred by the provider from a partial date. Preserve the separately labeled journal issue date and avoid using a provider-inferred day as an exact source date. Use `source_url` for attribution and check the [Europe PMC copyright notice](https://europepmc.org/Copyright) and [Crossref metadata terms](https://www.crossref.org/documentation/retrieve-metadata/) before storing or sharing results.
