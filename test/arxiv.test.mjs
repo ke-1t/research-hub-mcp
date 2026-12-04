@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { createPaperClient } from '../papers.mjs';
 import { ReaderError } from '../network.mjs';
 
@@ -77,4 +78,29 @@ test('arXiv opt-in and embedded Atom errors remain distinct from empty results',
   assert.equal(result.error.upstream_status,429);
   assert.equal((await limited.getPaper({id:'2601.12345'})).error.kind,'rate_limited');
   assert.equal(calls,1);
+});
+
+test('arXiv leaves a full interval after a slow request finishes',async()=>{
+  let finished;
+  let nextStarted;
+  const interval=30;
+  const c=createPaperClient({
+    arxivEnabled:true,intervals:{crossref:0,europe_pmc:0,arxiv:interval},
+    bytes:async url=>{
+      if(url.searchParams.has('search_query')){
+        await delay(60);
+        finished=performance.now();
+        return page(0,0,[],1);
+      }
+      nextStarted=performance.now();
+      return page(1,0,[first],1);
+    },
+  });
+  const [search,lookup]=await Promise.all([
+    c.searchPapers({query:'synthetic',source:'arxiv',limit:1}),
+    c.getPaper({id:'2601.12345v1'}),
+  ]);
+  assert.equal(search.status,'empty');
+  assert.equal(lookup.status,'ok');
+  assert.ok(nextStarted-finished>=interval);
 });
