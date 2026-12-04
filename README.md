@@ -79,7 +79,7 @@ For PubMed-indexed records, cite the returned Europe PMC source link. Publisher 
 
 To use arXiv, set `RESEARCH_HUB_ARXIV_ENABLED=1` in the environment of a single MCP server process you control. Choose `source: "arxiv"` for title phrase searches or pass an ID such as `arxiv:1706.03762v1` to `get_paper`. The `all` selector covers Crossref and Europe PMC.
 
-The process runs one arXiv request at a time and spaces starts by at least 3.1 seconds. Keep one connection and at least three seconds between requests across all machines and processes you control, including other arXiv API, OAI-PMH, and RSS clients. Each process enforces its own spacing, so coordinate other clients or leave the integration disabled. [arXiv coverage and limits](docs/providers.md#arxiv-coverage)
+The process runs one arXiv request at a time and waits at least 3.1 seconds after it finishes before starting the next. Keep one connection and at least three seconds between requests across all machines and processes you control, including other arXiv API, OAI-PMH, and RSS clients. Each process enforces its own spacing, so coordinate other clients or leave the integration disabled. [arXiv coverage and limits](docs/providers.md#arxiv-coverage)
 
 ## Read the results
 

@@ -25,7 +25,7 @@ function canonicalDoi(input) {
 const encodedDoi = doi => doi.split('/').map(encodeURIComponent).join('/');
 const europePmcRecordUrl = pmid => 'https://europepmc.org/article/MED/'+pmid;
 
-function pace(interval) {
+function pace(interval, {waitAfterRequest=false}={}) {
   let tail=Promise.resolve(),nextAt=0,blockedUntil=0,pending=0;
   return async (signal,request)=>{
     if(pending>=8)throw new ReaderError('busy','Too many requests are waiting for this provider.');
@@ -34,7 +34,7 @@ function pace(interval) {
       signal.throwIfAborted();
       if(Date.now()<blockedUntil)throw new ReaderError('rate_limited','The provider is in a cooldown after an earlier rate limit.',429);
       while(nextAt>performance.now())await delay(Math.ceil(nextAt-performance.now()),undefined,{signal});
-      nextAt=performance.now()+interval;
+      if(!waitAfterRequest)nextAt=performance.now()+interval;
       try{return await request();}
       catch(error){
         if(error instanceof ReaderError&&error.kind==='rate_limited'){
@@ -43,6 +43,8 @@ function pace(interval) {
           blockedUntil=Date.now()+Math.max(1000,Number.isFinite(remaining)?remaining:60_000);
         }
         throw error;
+      }finally{
+        if(waitAfterRequest)nextAt=performance.now()+interval;
       }
     });
     tail=task.catch(()=>{});
@@ -177,7 +179,7 @@ export function createPaperClient({json=getJson,bytes=getBytes,arxivEnabled=proc
   intervals={crossref:1100,europe_pmc:1100}}={}) {
   const crossref=pace(intervals.crossref);
   const europePmc=pace(intervals.europe_pmc);
-  const arxiv=pace(intervals.arxiv??3100);
+  const arxiv=pace(intervals.arxiv??3100,{waitAfterRequest:true});
 
   async function queryArxiv(query,signal) {
     if(!arxivEnabled)throw new ReaderError('not_configured','Enable arXiv on a single controlled reader before using it.');
