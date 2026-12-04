@@ -24,7 +24,7 @@ test('stdio initializes and registers exactly the six public tools with bounded 
       read_rss_feed:{required:'url',properties:['limit','url'],limit:[1,10]},
       search_hacker_news:{required:'query',properties:['limit','page','query'],limit:[1,10],page:[0,19]},
       get_paper:{required:'id',properties:['id']},
-      search_papers:{required:'query',properties:['limit','query','source'],limit:[1,10]},
+      search_papers:{required:'query',properties:['arxiv_start','limit','query','source'],limit:[1,10],arxiv_start:[0,1000]},
     };
     for(const tool of tools){
       const schema=tool.inputSchema;
@@ -32,7 +32,7 @@ test('stdio initializes and registers exactly the six public tools with bounded 
       assert.deepEqual(schema.required,[contract.required]);
       assert.deepEqual(Object.keys(schema.properties).sort(),contract.properties);
       assert.equal(schema.additionalProperties,false);
-      for(const key of ['limit','depth','page']){
+      for(const key of ['limit','depth','page','arxiv_start']){
         if(contract[key]) assert.deepEqual([schema.properties[key].minimum,schema.properties[key].maximum],contract[key]);
       }
       assert.deepEqual(tool.annotations,{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:true});

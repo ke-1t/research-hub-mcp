@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { fetchFeed, publicUrl, ReaderError } from './network.mjs';
 import { readFeed } from './providers.mjs';
 import { readHackerNews, searchHackerNews, readBluesky } from './community.mjs';
-import { searchPapers, getPaper } from './papers.mjs';
+import { searchPapers, getPaper, maxArxivStart } from './papers.mjs';
 import manifest from './package.json' with { type: 'json' };
 
 const annotations = {readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:true};
@@ -37,12 +37,13 @@ const definitions = {
     },
   },
   search_papers: {
-    description:'Search a bounded batch from Crossref or the PubMed-indexed collection in Europe PMC. Defaults to Crossref. Select all to search both. The pubmed selector is an alias for europe_pmc. Reports provider coverage and groups records by exact DOI or PMID.',
-    schema:z.strictObject({query:communityQuery,source:z.enum(['crossref','europe_pmc','pubmed','all']).default('crossref'),limit}),
+    description:'Search a bounded batch of bibliographic records. Defaults to Crossref. Select all for Crossref and Europe PMC, or pubmed as an alias for europe_pmc. Opt-in arxiv searches titles and accepts arxiv_start from next_start.',
+    schema:z.strictObject({query:communityQuery,source:z.enum(['crossref','europe_pmc','pubmed','all','arxiv']).default('crossref'),limit,
+      arxiv_start:z.number().int().min(0).max(maxArxivStart).optional()}),
     run:searchPapers,
   },
   get_paper: {
-    description:'Get bibliographic metadata for a DOI from Crossref or a PMID from Europe PMC. Accepts bare IDs and doi: or pmid: prefixes. Separates publication dates, retrieval time, and reported editorial notices.',
+    description:'Get bibliographic metadata by DOI (Crossref), PMID (Europe PMC), or arXiv ID when enabled. Accepts bare IDs and doi:, pmid:, or arxiv: prefixes. Specify the arXiv version to retrieve that edition.',
     schema:z.strictObject({id:z.string().trim().min(1).max(200)}),
     run:getPaper,
   },

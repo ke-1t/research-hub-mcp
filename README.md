@@ -8,8 +8,8 @@ Research Hub MCP is a local, read-only stdio server for public feeds, Hacker New
 | `read_hacker_news` | One item and a bounded reply tree from the official Hacker News API. |
 | `search_hacker_news` | One relevance-ranked page of stories from Algolia HN Search. |
 | `read_bluesky_post` | One public post and a bounded reply tree from Bluesky's public AppView. Media and quotes are references. |
-| `search_papers` | A single bounded keyword search in Crossref, Europe PMC's PubMed-indexed collection, or both. Defaults to Crossref. |
-| `get_paper` | Bibliographic metadata for a DOI from Crossref or a PMID from Europe PMC. |
+| `search_papers` | Bounded keyword search in Crossref, Europe PMC's PubMed-indexed collection, or both, plus opt-in arXiv title search. Defaults to Crossref. |
+| `get_paper` | Bibliographic metadata by DOI, PMID, or opt-in arXiv ID, including a requested version. |
 
 The server needs a network connection when a tool runs. It reads the feed URL you provide, or sends the identifier or search terms to the provider listed for that tool. Supply material you are authorized to access and process. See [provider conditions and limits](docs/providers.md) before storing or sharing results.
 
@@ -76,6 +76,10 @@ Select `europe_pmc` or `all` in `search_papers`, or pass a PMID such as `PMID:13
 The tools return bibliographic metadata and provider-reported editorial notices. Scholarly records never include abstracts, article full text, or PDFs. When both providers report an exact identifier in a search, their records remain separate inside the same group. Missing or conflicting metadata and unknown editorial status should be preserved when you cite results. See [scholarly provider coverage and limits](docs/providers.md#scholarly-metadata).
 
 For PubMed-indexed records, cite the returned Europe PMC source link. Publisher and author rights may apply to scholarly material. [Europe PMC copyright](https://europepmc.org/Copyright)
+
+To use arXiv, set `RESEARCH_HUB_ARXIV_ENABLED=1` in the environment of a single MCP server process you control. Choose `source: "arxiv"` for title phrase searches or pass an ID such as `arxiv:1706.03762v1` to `get_paper`. The `all` selector covers Crossref and Europe PMC.
+
+The process runs one arXiv request at a time and spaces starts by at least 3.1 seconds. Keep one connection and at least three seconds between requests across all machines and processes you control, including other arXiv API, OAI-PMH, and RSS clients. Each process enforces its own spacing, so coordinate other clients or leave the integration disabled. [arXiv coverage and limits](docs/providers.md#arxiv-coverage)
 
 ## Read the results
 
