@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import manifest from '../package.json' with { type: 'json' };
 
 test('stdio initializes and registers exactly the four public tools with bounded schemas', async () => {
   const client = new Client({name:'research-hub-test',version:'1.0.0'});
@@ -13,6 +14,7 @@ test('stdio initializes and registers exactly the four public tools with bounded
   try {
     await client.connect(transport,{timeout:5000});
     assert.equal(client.getServerVersion().name,'research-hub-mcp');
+    assert.equal(client.getServerVersion().version,manifest.version);
     const {tools}=await client.listTools();
     assert.deepEqual(tools.map(tool=>tool.name).sort(),
       ['read_bluesky_post','read_hacker_news','read_rss_feed','search_hacker_news']);
