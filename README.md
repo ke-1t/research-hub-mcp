@@ -37,6 +37,34 @@ The client starts the process and should list four tools. To try it, call `read_
 
 To start the stdio server directly, run `npm start` from the source directory. An MCP client handles the protocol exchange over stdin and stdout.
 
+### Codex CLI
+
+Add this entry to your Codex `config.toml`. Use a server name that is not already configured. Replace both paths with absolute paths on your machine.
+
+```toml
+[mcp_servers.research-hub]
+command = "/path/to/node"
+args = ["/path/to/research-hub/server.mjs"]
+```
+
+### OpenCode
+
+Add the server under `mcp` in your project's `opencode.json`. Replace both paths with absolute paths on your machine.
+
+```json
+{
+  "mcp": {
+    "research-hub": {
+      "type": "local",
+      "command": ["/path/to/node", "/path/to/research-hub/server.mjs"],
+      "enabled": true
+    }
+  }
+}
+```
+
+Run `opencode mcp list` to check the connection. OpenCode prefixes exposed tool names with the server name, such as `research-hub_read_rss_feed`.
+
 ## Read the results
 
 Use `source_url` to attribute each item. `published_at` may be null when the source omits a date or supplies conflicting dates. `retrieved_at` records retrieval time. A partial reply tree, a clipped body, or an empty search page describes only the data observed. A request failure does not establish that an item is absent from every source.
