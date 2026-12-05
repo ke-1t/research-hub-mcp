@@ -56,9 +56,10 @@ const definitions = {
     },
   },
   search_papers: {
-    description:'Search bounded scholarly metadata. Defaults to Crossref. Select datacite for titles of public DOI records including datasets and software. Select all for Crossref and Europe PMC, or pubmed as an alias for europe_pmc. Opt-in arxiv accepts arxiv_start from next_start.',
+    description:'Search bounded scholarly metadata. Defaults to Crossref. Select datacite for titles of public DOI records, optionally filtered by datacite_resource_type. Select all for Crossref and Europe PMC, or pubmed as an alias for europe_pmc. Opt-in arxiv accepts arxiv_start from next_start.',
     schema:z.strictObject({query:communityQuery,source:z.enum(['crossref','europe_pmc','pubmed','all','arxiv','datacite']).default('crossref'),limit,
-      arxiv_start:z.number().int().min(0).max(maxArxivStart).optional()}),
+      arxiv_start:z.number().int().min(0).max(maxArxivStart).optional(),
+      datacite_resource_type:z.enum(['dataset','software']).optional()}),
     run:searchPapers,
   },
   get_paper: {

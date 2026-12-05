@@ -77,7 +77,7 @@ Crossref works out of the box. Use `search_papers` with a keyword and an optiona
 
 Select `europe_pmc` or `all` in `search_papers`, or pass a PMID such as `PMID:13054692` to `get_paper`. The `pubmed` search selector is an alias for the PubMed-indexed collection in Europe PMC. Responses identify the actual provider as `europe_pmc`. Europe PMC has its own index, ranking, date fields, and coverage.
 
-Select `source: "datacite"` in either tool for public DataCite DOI metadata. The search matches titles and includes research outputs such as datasets and software. For an exact Europe PMC lookup by PMCID, pass an ID such as `PMC3812051`. This resolves records with an exact PMCID and a PubMed-indexed match. Use `include_references` or `include_citations` with a PMID or PMCID for separate, bounded relationship results.
+Select `source: "datacite"` in either tool for public DataCite DOI metadata. To limit title search to datasets or software, pass `datacite_resource_type: "dataset"` or `"software"` with that source. For an exact Europe PMC lookup by PMCID, pass an ID such as `PMC3812051`. This resolves records with an exact PMCID and a PubMed-indexed match. Use `include_references` or `include_citations` with a PMID or PMCID for separate, bounded relationship results.
 
 Use `search_research_organizations` with an organization name to find ROR candidates, or with a ROR ID or URL to retrieve a specific registry entry.
 

@@ -7,6 +7,7 @@ const crossrefUrl = 'https://api.crossref.org/works';
 const europePmcUrl = 'https://www.ebi.ac.uk/europepmc/webservices/rest/search';
 const dataciteUrl = 'https://api.datacite.org/dois';
 const dataciteFields = 'doi,titles,creators,publicationYear,types,publisher,state';
+const dataciteResourceTypes = new Map([['dataset','Dataset'],['software','Software']]);
 const arxivUrl = 'https://export.arxiv.org/api/query';
 const identityKeys = ['doi','pmid','arxiv'];
 export const maxArxivStart = 1000;
@@ -198,7 +199,7 @@ export function createPaperClient({json=getJson,bytes=getBytes,arxivEnabled=proc
     return {items,ids,total};
   }
 
-  async function searchProvider(source,query,limit,signal,arxivStart) {
+  async function searchProvider(source,query,limit,signal,arxivStart,datacite_resource_type) {
     if(source==='arxiv'){
       const keywords=query.replace(/["\\]/g,' ').trim();
       if(!keywords)throw new ReaderError('invalid_input','Supply keywords for arXiv title search.');
@@ -223,15 +224,19 @@ export function createPaperClient({json=getJson,bytes=getBytes,arxivEnabled=proc
     if(source==='datacite'){
       if(!/[\p{L}\p{N}]/u.test(query))throw new ReaderError('invalid_input','Supply at least one searchable word.');
       const url=new URL(dataciteUrl);
-      url.search=new URLSearchParams({query:'titles.title:'+JSON.stringify(query),
-        'page[size]':String(limit),'fields[dois]':dataciteFields}).toString();
+      const params={query:'titles.title:'+JSON.stringify(query),
+        'page[size]':String(limit),'fields[dois]':dataciteFields};
+      if(datacite_resource_type!==undefined)params['resource-type-id']=datacite_resource_type;
+      url.search=new URLSearchParams(params).toString();
       const data=await datacite(signal,()=>json(url,{signal}));
       const items=data?.data;
       const total=data?.meta?.total;
       if(!Array.isArray(items)||items.length>limit||!Number.isSafeInteger(total)||total<items.length)throw bad();
-      const records=items.map(dataciteRecord);
+      const expectedType=dataciteResourceTypes.get(datacite_resource_type);
+      const matchingItems=expectedType?items.filter(item=>item?.attributes?.types?.resourceTypeGeneral===expectedType):items;
+      const records=matchingItems.map(dataciteRecord);
       if(new Set(records.map(item=>item.ids.doi)).size!==records.length)throw mismatch();
-      return {records,total,missing_ids:[],omitted_count:Math.min(limit,total)-items.length};
+      return {records,total,missing_ids:[],omitted_count:Math.min(limit,total)-records.length};
     }
     const url=new URL(crossrefUrl);
     url.search=new URLSearchParams({'query.bibliographic':query,rows:String(limit)}).toString();
@@ -242,13 +247,17 @@ export function createPaperClient({json=getJson,bytes=getBytes,arxivEnabled=proc
     const records=items.filter(item=>canonicalDoi(item?.DOI)).map(crossrefRecord);
     return {records,total,missing_ids:[],omitted_count:items.length-records.length+(total>0&&!items.length?total:0)};
   }
-  async function searchPapers({query,source='crossref',limit=5,arxiv_start},signal=AbortSignal.timeout(15_000)) {
+  async function searchPapers({query,source='crossref',limit=5,arxiv_start,datacite_resource_type},signal=AbortSignal.timeout(15_000)) {
     if(source!=='arxiv'&&arxiv_start!==undefined)return {status:'error',retrieved_at:now(),
       error:{kind:'invalid_input',message:'Use arxiv_start only with source arxiv.'}};
+    if(datacite_resource_type!==undefined&&!dataciteResourceTypes.has(datacite_resource_type))return {status:'error',retrieved_at:now(),
+      error:{kind:'invalid_input',message:'Use dataset or software for datacite_resource_type.'}};
+    if(source!=='datacite'&&datacite_resource_type!==undefined)return {status:'error',retrieved_at:now(),
+      error:{kind:'invalid_input',message:'Use datacite_resource_type only with source datacite.'}};
     const providers=source==='all'?['crossref','europe_pmc']:[source==='pubmed'?'europe_pmc':source];
     const outcomes=await Promise.all(providers.map(async provider=>{
       try{
-        const result=await searchProvider(provider,query,limit,signal,arxiv_start??0);
+        const result=await searchProvider(provider,query,limit,signal,arxiv_start??0,datacite_resource_type);
         return {...result,source:provider,status:result.missing_ids.length||result.omitted_count?'partial':result.records.length?'ok':'empty'};
       }catch(error){return {source:provider,status:'error',records:[],error:failure(error)};}
     }));

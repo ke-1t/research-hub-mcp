@@ -28,7 +28,7 @@ test('stdio initializes and registers exactly the ten public tools with bounded 
       get_paper:{required:'id',properties:['citation_limit','id','include_citations','include_references','source'],citation_limit:[1,8]},
       get_youtube_video:{required:'video',properties:['video']},
       search_research_organizations:{required:'query',properties:['limit','query'],limit:[1,10]},
-      search_papers:{required:'query',properties:['arxiv_start','limit','query','source'],limit:[1,10],arxiv_start:[0,1000]},
+      search_papers:{required:'query',properties:['arxiv_start','datacite_resource_type','limit','query','source'],limit:[1,10],arxiv_start:[0,1000]},
     };
     for(const tool of tools){
       const schema=tool.inputSchema;
@@ -41,6 +41,7 @@ test('stdio initializes and registers exactly the ten public tools with bounded 
       }
       assert.deepEqual(tool.annotations,{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:true});
     }
+    assert.deepEqual(tools.find(tool=>tool.name==='search_papers').inputSchema.properties.datacite_resource_type.enum,['dataset','software']);
 
     const unsafe=await client.callTool({name:'read_rss_feed',arguments:{url:'https://127.0.0.1/feed'}});
     assert.equal(unsafe.isError,true);
@@ -56,6 +57,8 @@ test('stdio initializes and registers exactly the ten public tools with bounded 
       ['get_paper',{id:'https://example.org/'}],
       ['get_youtube_video',{video:'https://example.org/'}],
       ['search_papers',{query:'bibliography',source:'other'}],
+      ['search_papers',{query:'bibliography',source:'all',datacite_resource_type:'dataset'}],
+      ['search_papers',{query:'bibliography',source:'datacite',datacite_resource_type:'other'}],
     ]){
       const denied=await client.callTool({name,arguments:args});
       assert.equal(denied.isError,true,name);
