@@ -8,6 +8,7 @@ import { getYouTubeVideo } from './youtube.mjs';
 import { searchResearchOrganizations } from './ror.mjs';
 import { readHackerNews, searchHackerNews, readBluesky, readBlueskyAuthorFeed, searchBlueskyActors, blueskyCursorLength } from './community.mjs';
 import { searchPapers, getPaper, maxArxivStart } from './papers.mjs';
+import { maxCitationPage } from './europe-pmc-relations.mjs';
 import manifest from './package.json' with { type: 'json' };
 
 const annotations = {readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:true};
@@ -63,10 +64,11 @@ const definitions = {
     run:searchPapers,
   },
   get_paper: {
-    description:'Get bibliographic metadata by DOI (Crossref by default; select datacite for DataCite), PMID or PMCID (Europe PMC), or arXiv ID when enabled. A PMID or PMCID can include one page of references or citations.',
+    description:'Get bibliographic metadata by DOI (Crossref by default; select datacite for DataCite), PMID or PMCID (Europe PMC), or opt-in arXiv ID. With a PMID or PMCID, request one Europe PMC page of references or citations using citation_page.',
     schema:z.strictObject({id:z.string().trim().min(1).max(200),source:z.literal('datacite').optional(),
       include_references:z.boolean().optional(),include_citations:z.boolean().optional(),
-      citation_limit:z.number().int().min(1).max(8).optional()}),
+      citation_limit:z.number().int().min(1).max(8).optional(),
+      citation_page:z.number().int().min(1).max(maxCitationPage).optional()}),
     run:getPaper,
   },
 };

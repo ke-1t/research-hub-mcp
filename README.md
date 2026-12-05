@@ -79,6 +79,8 @@ Select `europe_pmc` or `all` in `search_papers`, or pass a PMID such as `PMID:13
 
 Select `source: "datacite"` in either tool for public DataCite DOI metadata. To limit title search to datasets or software, pass `datacite_resource_type: "dataset"` or `"software"` with that source. For an exact Europe PMC lookup by PMCID, pass an ID such as `PMC3812051`. This resolves records with an exact PMCID and a PubMed-indexed match. Use `include_references` or `include_citations` with a PMID or PMCID for separate, bounded relationship results.
 
+Set `citation_page: 1` to receive page details. To continue, pass that relation's `next_page` as `citation_page` and keep the same record, relation and `citation_limit`. A call reads one page per requested relation.
+
 Use `search_research_organizations` with an organization name to find ROR candidates, or with a ROR ID or URL to retrieve a specific registry entry.
 
 The tools return bibliographic metadata and provider-reported editorial notices. Scholarly records never include abstracts, article full text, or PDFs. When both providers report an exact identifier in a search, their records remain separate inside the same group. Missing or conflicting metadata and unknown editorial status should be preserved when you cite results. See [scholarly provider coverage and limits](docs/providers.md#scholarly-metadata).

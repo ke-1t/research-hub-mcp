@@ -25,7 +25,8 @@ test('stdio initializes and registers exactly the ten public tools with bounded 
       read_hacker_news:{required:'item',properties:['depth','item','limit'],limit:[0,20],depth:[1,3]},
       read_rss_feed:{required:'url',properties:['limit','query','url'],limit:[1,10]},
       search_hacker_news:{required:'query',properties:['limit','page','query'],limit:[1,10],page:[0,19]},
-      get_paper:{required:'id',properties:['citation_limit','id','include_citations','include_references','source'],citation_limit:[1,8]},
+      get_paper:{required:'id',properties:['citation_limit','citation_page','id','include_citations','include_references','source'],
+        citation_limit:[1,8],citation_page:[1,1000]},
       get_youtube_video:{required:'video',properties:['video']},
       search_research_organizations:{required:'query',properties:['limit','query'],limit:[1,10]},
       search_papers:{required:'query',properties:['arxiv_start','datacite_resource_type','limit','query','source'],limit:[1,10],arxiv_start:[0,1000]},
@@ -36,7 +37,7 @@ test('stdio initializes and registers exactly the ten public tools with bounded 
       assert.deepEqual(schema.required,[contract.required]);
       assert.deepEqual(Object.keys(schema.properties).sort(),contract.properties);
       assert.equal(schema.additionalProperties,false);
-      for(const key of ['limit','depth','page','arxiv_start','citation_limit']){
+      for(const key of ['limit','depth','page','arxiv_start','citation_limit','citation_page']){
         if(contract[key]) assert.deepEqual([schema.properties[key].minimum,schema.properties[key].maximum],contract[key]);
       }
       assert.deepEqual(tool.annotations,{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:true});
@@ -55,6 +56,8 @@ test('stdio initializes and registers exactly the ten public tools with bounded 
       ['search_hacker_news',{query:'   '}],
       ['read_rss_feed',{url:'https://example.org/feed',limit:11}],
       ['get_paper',{id:'https://example.org/'}],
+      ['get_paper',{id:'42',citation_page:2}],
+      ['get_paper',{id:'42',include_citations:true,citation_page:1001}],
       ['get_youtube_video',{video:'https://example.org/'}],
       ['search_papers',{query:'bibliography',source:'other'}],
       ['search_papers',{query:'bibliography',source:'all',datacite_resource_type:'dataset'}],
