@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {readHackerNews, searchHackerNews, readBluesky, readBlueskyAuthorFeed} from '../community.mjs';
+import {readHackerNews, searchHackerNews, readBluesky, readBlueskyAuthorFeed, searchBlueskyActors} from '../community.mjs';
 import {ReaderError} from '../network.mjs';
 
 test('HN retains real parent IDs, distinguishes deleted nodes and bounds traversal',async()=>{
@@ -66,7 +66,7 @@ test('Bluesky author feed reads one page of original posts and excludes replies,
   assert.deepEqual(Object.fromEntries(url.searchParams),{
    actor:feedActor.did,limit:'4',filter:'posts_no_replies',includePins:'false',
   });
-  return {cursor:'synthetic-next',feed:[
+  return {cursor:'2026-01-02T00:00:00.000Z',feed:[
    {post:feedPost('1')},
    {post:{record:{text:'Excluded repost'}},reason:{$type:'app.bsky.feed.defs#reasonRepost'}},
    {post:feedPost('2',{reply:{}})},
@@ -78,11 +78,68 @@ test('Bluesky author feed reads one page of original posts and excludes replies,
  assert.equal(r.status,'ok');
  assert.deepEqual(r.actor,feedActor);
  assert.equal(r.has_more,true);
+ assert.equal(r.next_cursor,'2026-01-02T00:00:00.000Z');
+ assert.equal(r.candidates_returned,4);
+ assert.equal(r.posts_returned,1);
  assert.deepEqual(r.excluded,{reposts:1,replies:1,pins:1,unavailable:0});
  assert.deepEqual(r.posts.map(p=>[p.source_id,p.author,p.published_at,p.original_text,p.source_url]),[[
   feedPost('1').uri,feedActor.handle,'2026-01-02T00:00:00.000Z','Synthetic post',
   'https://bsky.app/profile/did:plc:example/post/1',
  ]]);
+});
+
+test('Bluesky author feed continues with the supplied cursor even when a page has no eligible posts',async()=>{
+ const cursor='2026-01-02T00:00:00.000Z';
+ const next='2026-01-01T00:00:00.000Z';
+ const args={actor:feedActor.did,limit:1};
+ let calls=0;
+ const fetch=async url=>{
+  calls++;
+  if(url.pathname.endsWith('getProfile'))return feedActor;
+  const sent=url.searchParams.get('cursor');
+  if(sent===cursor)return {cursor:next,feed:[{reason:{$type:'app.bsky.feed.defs#reasonRepost'}}]};
+  assert.equal(sent,next);
+  return {feed:[]};
+ };
+ const page=await readBlueskyAuthorFeed({...args,cursor},fetch);
+ assert.equal(calls,2);
+ assert.equal(page.status,'empty');
+ assert.equal(page.candidates_returned,1);
+ assert.equal(page.posts_returned,0);
+ assert.equal(page.next_cursor,next);
+ assert.equal(page.has_more,true);
+ const end=await readBlueskyAuthorFeed({...args,cursor:next},fetch);
+ assert.equal(end.candidates_returned,0);
+ assert.equal(end.next_cursor,null);
+ assert.equal(end.has_more,false);
+ for(const bad of ['invalid','2026-02-30T00:00:00.000Z','x'.repeat(31)]){
+  await assert.rejects(readBlueskyAuthorFeed({...args,cursor:bad},async()=>assert.fail('Unexpected fetch')),{kind:'invalid_cursor'});
+ }
+ await assert.rejects(readBlueskyAuthorFeed({...args,cursor},async url=>
+  url.pathname.endsWith('getProfile')?feedActor:{feed:[],cursor}),{kind:'invalid_upstream_response'});
+ await assert.rejects(readBlueskyAuthorFeed({...args,cursor},async (url,{mapBadRequest})=>{
+  if(url.pathname.endsWith('getProfile'))return feedActor;
+  throw mapBadRequest({error:'InvalidCursor'});
+ }),{kind:'invalid_cursor',upstreamStatus:400});
+});
+
+test('Bluesky account search keeps bounded, unverified candidates and honors visibility labels',async()=>{
+ const query='Example & synthetic';
+ const second={did:'did:plc:other',handle:'other.example.org',displayName:'Withheld',labels:[{val:'!no-unauthenticated'}]};
+ const result=await searchBlueskyActors({query,limit:2},async url=>{
+  assert.equal(url.origin,'https://public.api.bsky.app');
+  assert.equal(url.pathname,'/xrpc/app.bsky.actor.searchActors');
+  assert.deepEqual(Object.fromEntries(url.searchParams),{q:query,limit:'2'});
+  return {actors:[{...feedActor,displayName:'Example'},second],cursor:'ignored'};
+ });
+ assert.equal(result.status,'partial');
+ assert.equal(result.candidates_returned,2);
+ assert.equal(result.excluded,1);
+ assert.equal(result.identity_verified,false);
+ assert.deepEqual(result.results,[{...feedActor,display_name:'Example',source_url:'https://bsky.app/profile/did:plc:example'}]);
+ assert.equal((await searchBlueskyActors({query},async()=>({actors:[]}))).status,'empty');
+ await assert.rejects(searchBlueskyActors({query},async()=>{throw new ReaderError('upstream_denied','Access denied',403);}),
+  {kind:'upstream_denied',upstreamStatus:403});
 });
 
 test('Bluesky author feed differentiates empty, hidden, missing, mismatched and throttled requests',async()=>{
