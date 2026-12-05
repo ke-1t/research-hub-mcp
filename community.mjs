@@ -132,6 +132,9 @@ export async function readBluesky({post,limit=10,depth=2},fetch=getJson){
  if(type(root)==='notFoundPost')throw absent();
  if(type(root)==='blockedPost')throw new ReaderError('upstream_denied','Bluesky marked the post blocked.');
  if(root?.post?.uri!==uri)throw malformed();
+ if(bskyAnonymousHidden(root.post.labels)||bskyAnonymousHidden(root.post.author?.labels)){
+  throw new ReaderError('upstream_denied','Bluesky marks the post unavailable to logged-out readers.');
+ }
  const item=bskyPost(root.post,null,0);
  let truncated=false;
  const comments=[],seen=new Set([uri]);
@@ -145,6 +148,11 @@ export async function readBluesky({post,limit=10,depth=2},fetch=getJson){
    if(!atRx.test(rid)||seen.has(rid)){truncated=true;continue;}
    seen.add(rid);
    if(row.post){
+    if(bskyAnonymousHidden(row.post.labels)||bskyAnonymousHidden(row.post.author?.labels)){
+     comments.push({source_id:rid,source_url:postUrl(rid),parent_id:parent,depth:level,original_text:null,unavailable_reason:'blocked'});
+     truncated=true;
+     continue;
+    }
     if(row.post.record?.reply?.parent?.uri&&row.post.record.reply.parent.uri!==parent){truncated=true;continue;}
     comments.push(bskyPost(row.post,parent,level));walk(row,rid,level+1);
    } else if(['blockedPost','notFoundPost'].includes(type(row))) {

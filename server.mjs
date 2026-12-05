@@ -4,6 +4,8 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod';
 import { fetchFeed, publicUrl, ReaderError } from './network.mjs';
 import { readFeed } from './providers.mjs';
+import { getYouTubeVideo } from './youtube.mjs';
+import { searchResearchOrganizations } from './ror.mjs';
 import { readHackerNews, searchHackerNews, readBluesky, readBlueskyAuthorFeed, searchBlueskyActors, blueskyCursorLength } from './community.mjs';
 import { searchPapers, getPaper, maxArxivStart } from './papers.mjs';
 import manifest from './package.json' with { type: 'json' };
@@ -37,23 +39,33 @@ const definitions = {
     description:'Find public Bluesky account candidates using AppView search. Identity is unverified. Use the DID for a subsequent author lookup, especially if the handle is null. One bounded result page.',
     schema:z.strictObject({query:communityQuery,limit}),run:searchBlueskyActors,
   },
+  get_youtube_video: {
+    description:'Read attributed title and channel metadata for an explicitly supplied YouTube video via official oEmbed. Media, captions, publication date and description are unavailable.',
+    schema:z.strictObject({video:url}),run:getYouTubeVideo,
+  },
+  search_research_organizations: {
+    description:'Find research organizations by name in public ROR, or retrieve one organization by ROR ID or URL. Names return bounded candidates.',
+    schema:z.strictObject({query:communityQuery,limit}),run:searchResearchOrganizations,
+  },
   read_rss_feed: {
-    description:'Read entries from a public HTTPS RSS or Atom feed. UTF-8 only; no authentication.',
-    schema:z.strictObject({url,limit}),
-    run:async ({url,limit})=>{
+    description:'Read entries from a public HTTPS RSS or Atom feed. Optional query matches a literal string in the first limit titles and visible bodies. UTF-8 only; no authentication.',
+    schema:z.strictObject({url,limit,query:communityQuery.optional()}),
+    run:async ({url,limit,query})=>{
       const {text,url:finalUrl}=await fetchFeed(url);
-      return readFeed(text,finalUrl,limit);
+      return readFeed(text,finalUrl,limit,query);
     },
   },
   search_papers: {
-    description:'Search a bounded batch of bibliographic records. Defaults to Crossref. Select all for Crossref and Europe PMC, or pubmed as an alias for europe_pmc. Opt-in arxiv searches titles and accepts arxiv_start from next_start.',
-    schema:z.strictObject({query:communityQuery,source:z.enum(['crossref','europe_pmc','pubmed','all','arxiv']).default('crossref'),limit,
+    description:'Search bounded scholarly metadata. Defaults to Crossref. Select datacite for titles of public DOI records including datasets and software. Select all for Crossref and Europe PMC, or pubmed as an alias for europe_pmc. Opt-in arxiv accepts arxiv_start from next_start.',
+    schema:z.strictObject({query:communityQuery,source:z.enum(['crossref','europe_pmc','pubmed','all','arxiv','datacite']).default('crossref'),limit,
       arxiv_start:z.number().int().min(0).max(maxArxivStart).optional()}),
     run:searchPapers,
   },
   get_paper: {
-    description:'Get bibliographic metadata by DOI (Crossref), PMID (Europe PMC), or arXiv ID when enabled. Accepts bare IDs and doi:, pmid:, or arxiv: prefixes. Specify the arXiv version to retrieve that edition.',
-    schema:z.strictObject({id:z.string().trim().min(1).max(200)}),
+    description:'Get bibliographic metadata by DOI (Crossref by default; select datacite for DataCite), PMID or PMCID (Europe PMC), or arXiv ID when enabled. A PMID or PMCID can include one page of references or citations.',
+    schema:z.strictObject({id:z.string().trim().min(1).max(200),source:z.literal('datacite').optional(),
+      include_references:z.boolean().optional(),include_citations:z.boolean().optional(),
+      citation_limit:z.number().int().min(1).max(8).optional()}),
     run:getPaper,
   },
 };

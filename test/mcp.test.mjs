@@ -5,7 +5,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import manifest from '../package.json' with { type: 'json' };
 
-test('stdio initializes and registers exactly the eight public tools with bounded schemas', async () => {
+test('stdio initializes and registers exactly the ten public tools with bounded schemas', async () => {
   const client = new Client({name:'research-hub-test',version:'1.0.0'});
   const transport = new StdioClientTransport({
     command:process.execPath,
@@ -17,15 +17,17 @@ test('stdio initializes and registers exactly the eight public tools with bounde
     assert.equal(client.getServerVersion().version,manifest.version);
     const {tools}=await client.listTools();
     assert.deepEqual(tools.map(tool=>tool.name).sort(),
-      ['get_paper','read_bluesky_author_feed','read_bluesky_post','read_hacker_news','read_rss_feed','search_bluesky_actors','search_hacker_news','search_papers']);
+      ['get_paper','get_youtube_video','read_bluesky_author_feed','read_bluesky_post','read_hacker_news','read_rss_feed','search_bluesky_actors','search_hacker_news','search_papers','search_research_organizations']);
     const expected={
       read_bluesky_author_feed:{required:'actor',properties:['actor','cursor','limit'],limit:[1,10]},
       search_bluesky_actors:{required:'query',properties:['limit','query'],limit:[1,10]},
       read_bluesky_post:{required:'post',properties:['depth','limit','post'],limit:[0,20],depth:[1,3]},
       read_hacker_news:{required:'item',properties:['depth','item','limit'],limit:[0,20],depth:[1,3]},
-      read_rss_feed:{required:'url',properties:['limit','url'],limit:[1,10]},
+      read_rss_feed:{required:'url',properties:['limit','query','url'],limit:[1,10]},
       search_hacker_news:{required:'query',properties:['limit','page','query'],limit:[1,10],page:[0,19]},
-      get_paper:{required:'id',properties:['id']},
+      get_paper:{required:'id',properties:['citation_limit','id','include_citations','include_references','source'],citation_limit:[1,8]},
+      get_youtube_video:{required:'video',properties:['video']},
+      search_research_organizations:{required:'query',properties:['limit','query'],limit:[1,10]},
       search_papers:{required:'query',properties:['arxiv_start','limit','query','source'],limit:[1,10],arxiv_start:[0,1000]},
     };
     for(const tool of tools){
@@ -34,7 +36,7 @@ test('stdio initializes and registers exactly the eight public tools with bounde
       assert.deepEqual(schema.required,[contract.required]);
       assert.deepEqual(Object.keys(schema.properties).sort(),contract.properties);
       assert.equal(schema.additionalProperties,false);
-      for(const key of ['limit','depth','page','arxiv_start']){
+      for(const key of ['limit','depth','page','arxiv_start','citation_limit']){
         if(contract[key]) assert.deepEqual([schema.properties[key].minimum,schema.properties[key].maximum],contract[key]);
       }
       assert.deepEqual(tool.annotations,{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:true});
@@ -52,6 +54,7 @@ test('stdio initializes and registers exactly the eight public tools with bounde
       ['search_hacker_news',{query:'   '}],
       ['read_rss_feed',{url:'https://example.org/feed',limit:11}],
       ['get_paper',{id:'https://example.org/'}],
+      ['get_youtube_video',{video:'https://example.org/'}],
       ['search_papers',{query:'bibliography',source:'other'}],
     ]){
       const denied=await client.callTool({name,arguments:args});

@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import { lookup } from 'node:dns/promises';
 import { request } from 'node:https';
 import ipaddr from 'ipaddr.js';
@@ -8,6 +9,33 @@ export class ReaderError extends Error {
     this.kind = kind;
     if (upstreamStatus) this.upstreamStatus = upstreamStatus;
   }
+}
+
+export function pace(interval, {waitAfterRequest=false}={}) {
+  let tail=Promise.resolve(),nextAt=0,blockedUntil=0,pending=0;
+  return async (signal,request)=>{
+    if(pending>=8)throw new ReaderError('busy','Too many requests are waiting for this provider.');
+    pending++;
+    const task=tail.then(async()=>{
+      signal.throwIfAborted();
+      if(Date.now()<blockedUntil)throw new ReaderError('rate_limited','The provider is in a cooldown after an earlier rate limit.',429);
+      while(nextAt>performance.now())await delay(Math.ceil(nextAt-performance.now()),undefined,{signal});
+      if(!waitAfterRequest)nextAt=performance.now()+interval;
+      try{return await request();}
+      catch(error){
+        if(error instanceof ReaderError&&error.kind==='rate_limited'){
+          const header=String(error.retryAfter??'');
+          const remaining=/^\d+$/.test(header)?Number(header)*1000:Date.parse(header)-Date.now();
+          blockedUntil=Date.now()+Math.max(1000,Number.isFinite(remaining)?remaining:60_000);
+        }
+        throw error;
+      }finally{
+        if(waitAfterRequest)nextAt=performance.now()+interval;
+      }
+    });
+    tail=task.catch(()=>{});
+    try{return await task;}finally{pending--;}
+  };
 }
 
 const restricted = ['localhost','local','internal','lan','home','test','invalid','onion',
