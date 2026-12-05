@@ -105,10 +105,21 @@ test('Bluesky author feed differentiates empty, hidden, missing, mismatched and 
  await assert.rejects(readBlueskyAuthorFeed(args,async (_url,{mapBadRequest})=>{
   throw mapBadRequest({error:'InvalidRequest',message:'Profile not found'});
  }),{kind:'not_found',upstreamStatus:400});
- await assert.rejects(readBlueskyAuthorFeed(args,async (url,{mapBadRequest})=>{
-  if(url.pathname.endsWith('getProfile'))return feedActor;
-  throw mapBadRequest({error:'BlockedByActor'});
- }),{kind:'upstream_denied',upstreamStatus:400});
+ for(const error of ['AccountTakedown','AccountDeactivated']){
+  await assert.rejects(readBlueskyAuthorFeed(args,async (url,{mapBadRequest})=>{
+   assert.ok(url.pathname.endsWith('getProfile'));
+   throw mapBadRequest({error});
+  }),{kind:'upstream_denied',upstreamStatus:400});
+ }
+ for(const [body,kind] of [
+  [{error:'BlockedByActor'},'upstream_denied'],
+  [{error:'InvalidRequest',message:'Profile not found'},'not_found'],
+ ]){
+  await assert.rejects(readBlueskyAuthorFeed(args,async (url,{mapBadRequest})=>{
+   if(url.pathname.endsWith('getProfile'))return feedActor;
+   throw mapBadRequest(body);
+  }),{kind,upstreamStatus:400});
+ }
  await assert.rejects(readBlueskyAuthorFeed(args,async ()=>{
   throw new ReaderError('rate_limited','Rate limited',429);
  }),{kind:'rate_limited',upstreamStatus:429});

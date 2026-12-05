@@ -161,18 +161,22 @@ function bskyAnonymousHidden(labels) {
    (!l.exp||!(Date.parse(l.exp)<=Date.now())));
 }
 
+function bskyAuthorBadRequest(data) {
+ if(data?.error==='InvalidRequest'&&data.message==='Profile not found'){
+  return new ReaderError('not_found','Bluesky did not find this profile.',400);
+ }
+ if(['BlockedActor','BlockedByActor','AccountTakedown','AccountDeactivated'].includes(data?.error)){
+  return new ReaderError('upstream_denied','Bluesky denied access to this author.',400);
+ }
+}
+
 export async function readBlueskyAuthorFeed({actor,limit=5},fetch=getJson){
  if(typeof actor!=='string'||actor.length>253||!Number.isInteger(limit)||limit<1||limit>10)throw invalid();
  const byDid=actorDid.test(actor);
  if(!byDid&&!actorHandle.test(actor))throw invalid();
  const signal=AbortSignal.timeout(12_000);
- const profile=await fetch(href(api,'/xrpc/app.bsky.actor.getProfile',{actor}),{
-  signal,mapBadRequest:data=>{
-   if(data?.error==='InvalidRequest'&&data.message==='Profile not found'){
-    return new ReaderError('not_found','Bluesky did not find this profile.',400);
-   }
-  },
- });
+ const options={signal,mapBadRequest:bskyAuthorBadRequest};
+ const profile=await fetch(href(api,'/xrpc/app.bsky.actor.getProfile',{actor}),options);
  if(typeof profile?.did!=='string'||!actorDid.test(profile.did)||
     typeof profile.handle!=='string'||!actorHandle.test(profile.handle))throw malformed();
  const {did,handle}=profile;
@@ -183,13 +187,7 @@ export async function readBlueskyAuthorFeed({actor,limit=5},fetch=getJson){
  if(bskyAnonymousHidden(profile.labels))throw denied();
  const data=await fetch(href(api,'/xrpc/app.bsky.feed.getAuthorFeed',{
   actor:did,limit:String(limit),filter:'posts_no_replies',includePins:'false',
- }),{
-  signal,mapBadRequest:data=>{
-   if(['BlockedActor','BlockedByActor'].includes(data?.error)){
-    return new ReaderError('upstream_denied','Bluesky denied access to this author feed.',400);
-   }
-  },
- });
+ }),options);
  if(!Array.isArray(data?.feed)||data.feed.length>limit||(data.cursor!==undefined&&typeof data.cursor!=='string'))throw malformed();
  const excluded={reposts:0,replies:0,pins:0,unavailable:0};
  const posts=[],seen=new Set();
