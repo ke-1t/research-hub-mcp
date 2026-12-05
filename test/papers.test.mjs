@@ -117,6 +117,7 @@ test('DataCite returns public dataset metadata, with exact DOI identity and scop
     if(url.pathname==='/dois'){
       assert.equal(url.searchParams.get('query'),'titles.title:'+JSON.stringify(query));
       assert.equal(url.searchParams.get('page[size]'),'2');
+      assert.equal(url.searchParams.get('resource-type-id'),null);
       return data([dataset],2);
     }
     assert.equal(url.pathname,'/dois/'+doi);
@@ -139,6 +140,64 @@ test('DataCite returns public dataset metadata, with exact DOI identity and scop
   assert.equal((await zero.searchPapers({query:'synthetic dataset',source:'datacite'})).status,'empty');
   const limited=reader(async()=>{throw new ReaderError('rate_limited','Rate limited',429);});
   assert.equal((await limited.searchPapers({query:'synthetic dataset',source:'datacite'})).error.kind,'rate_limited');
+});
+
+test('DataCite resource-type filtering is provider-scoped and supports datasets and software',async()=>{
+  const dataset={id:'10.1234/dataset',type:'dois',attributes:{doi:'10.1234/dataset',state:'findable',
+    titles:[{title:'Climate observations'}],publisher:'Example repository',creators:[{name:'Example Author'}],
+    publicationYear:2026,types:{resourceTypeGeneral:'Dataset'}}};
+  const software={id:'10.1234/software',type:'dois',attributes:{doi:'10.1234/software',state:'findable',
+    titles:[{title:'Climate analysis software'}],publisher:'Example repository',creators:[{name:'Example Author'}],
+    publicationYear:2026,types:{resourceTypeGeneral:'Software'}}};
+  const requests=[];
+  const c=reader(async url=>{
+    requests.push(url);
+    assert.equal(url.origin,'https://api.datacite.org');
+    assert.equal(url.searchParams.get('query'),'titles.title:'+JSON.stringify('climate'));
+    assert.equal(url.searchParams.get('page[size]'),'1');
+    const resourceType=url.searchParams.get('resource-type-id');
+    const item=resourceType==='dataset'?dataset:software;
+    return {meta:{total:1},data:[item]};
+  });
+  const datasetResult=await c.searchPapers({query:'climate',source:'datacite',limit:1,datacite_resource_type:'dataset'});
+  assert.equal(requests[0].searchParams.get('resource-type-id'),'dataset');
+  assert.equal(datasetResult.status,'ok');
+  assert.equal(datasetResult.groups[0].records[0].resource_type,'Dataset');
+  const softwareResult=await c.searchPapers({query:'climate',source:'datacite',limit:1,datacite_resource_type:'software'});
+  assert.equal(requests[1].searchParams.get('resource-type-id'),'software');
+  assert.equal(softwareResult.status,'ok');
+  assert.equal(softwareResult.groups[0].records[0].resource_type,'Software');
+
+  let unrelatedProviderCalls=0;
+  const scoped=reader(async()=>{unrelatedProviderCalls++;return {status:'ok',message:{items:[],'total-results':0}};});
+  const rejected=await scoped.searchPapers({query:'climate',source:'all',datacite_resource_type:'dataset'});
+  assert.equal(rejected.error.kind,'invalid_input');
+  assert.equal(unrelatedProviderCalls,0);
+  const unsupported=await scoped.searchPapers({query:'climate',source:'datacite',datacite_resource_type:'preprint'});
+  assert.equal(unsupported.error.kind,'invalid_input');
+  assert.equal(unrelatedProviderCalls,0);
+});
+
+test('filtered DataCite results omit wrong or missing resource types and count them as partial',async()=>{
+  const record=(doi,title,resourceTypeGeneral)=>({id:doi,type:'dois',attributes:{doi,state:'findable',
+    titles:[{title}],publisher:'Example repository',creators:[{name:'Example Author'}],publicationYear:2026,
+    ...(resourceTypeGeneral?{types:{resourceTypeGeneral}}:{})}});
+  const data=[
+    record('10.1234/dataset','Climate observations','Dataset'),
+    record('10.1234/software','Climate analysis software','Software'),
+    record('10.1234/unknown','Climate metadata',undefined),
+  ];
+  const c=reader(async url=>{
+    assert.equal(url.searchParams.get('resource-type-id'),'dataset');
+    return {meta:{total:3},data};
+  });
+  const result=await c.searchPapers({query:'climate',source:'datacite',limit:3,datacite_resource_type:'dataset'});
+  assert.equal(result.status,'partial');
+  assert.equal(result.sources[0].status,'partial');
+  assert.equal(result.sources[0].records_returned,1);
+  assert.equal(result.sources[0].omitted_count,2);
+  assert.deepEqual(result.groups.map(group=>group.ids.doi),['10.1234/dataset']);
+  assert.equal(result.groups[0].records[0].resource_type,'Dataset');
 });
 
 test('PMCID lookup requires an exact Europe PMC MED link and reports the matched PMCID',async()=>{
