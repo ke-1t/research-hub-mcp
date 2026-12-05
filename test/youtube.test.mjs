@@ -20,6 +20,11 @@ test('YouTube oEmbed verifies the video and returns attributed metadata only',as
   assert.equal(item.description,null);
   assert.equal(item.published_at,null);
   assert.equal(item.html,undefined);
+  const privacy=await getYouTubeVideo({video:'https://www.youtube-nocookie.com/embed/'+id},async url=>{
+    assert.equal(url.searchParams.get('url'),'https://www.youtube.com/watch?v='+id);
+    return {...video,html:video.html.replace('www.youtube.com','www.youtube-nocookie.com')};
+  });
+  assert.equal(privacy.id,id);
   await assert.rejects(getYouTubeVideo({video:id},async()=>({...video,html:video.html.replace(id,'anotherID01')})),
     {kind:'identity_mismatch'});
   await assert.rejects(getYouTubeVideo({video:'https://example.org/watch?v='+id},async()=>assert.fail('Unexpected fetch')),

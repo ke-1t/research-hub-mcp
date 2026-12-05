@@ -32,10 +32,9 @@ export async function searchResearchOrganizations({query,limit=5},fetch=request)
     if(record.ror_id!==id)throw new ReaderError('identity_mismatch','ROR returned a different organization ID.');
     return {source:'ror',status:'ok',coverage:'exact_ror_id',retrieved_at:new Date().toISOString(),records:[record]};
   }
-  const words=query.match(/[\p{L}\p{N}\p{M}]+/gu);
-  if(!words?.length||/^https?:/i.test(query))throw new ReaderError('invalid_input','Use an organization name or a ROR ID.');
+  if(!/[\p{L}\p{N}]/u.test(query)||/^https?:/i.test(query))throw new ReaderError('invalid_input','Use an organization name or a ROR ID.');
   const url=new URL(base);
-  url.searchParams.set('query','"'+words.join(' ')+'"');
+  url.searchParams.set('query',JSON.stringify(query));
   const data=await fetch(url,{signal});
   const total=data?.number_of_results;
   const items=data?.items;

@@ -221,10 +221,9 @@ export function createPaperClient({json=getJson,bytes=getBytes,arxivEnabled=proc
         omitted_count:Math.min(limit,total)-items.length};
     }
     if(source==='datacite'){
-      const words=query.match(/[\p{L}\p{N}\p{M}]+/gu);
-      if(!words?.length)throw new ReaderError('invalid_input','Supply at least one searchable word.');
+      if(!/[\p{L}\p{N}]/u.test(query))throw new ReaderError('invalid_input','Supply at least one searchable word.');
       const url=new URL(dataciteUrl);
-      url.search=new URLSearchParams({query:'titles.title:"'+words.join(' ')+'"',
+      url.search=new URLSearchParams({query:'titles.title:'+JSON.stringify(query),
         'page[size]':String(limit),'fields[dois]':dataciteFields}).toString();
       const data=await datacite(signal,()=>json(url,{signal}));
       const items=data?.data;

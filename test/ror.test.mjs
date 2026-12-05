@@ -8,10 +8,11 @@ const item={id:'https://ror.org/012345678',status:'active',
   types:['education'],locations:[{geonames_details:{name:'Example City',country_code:'JP'}}]};
 
 test('ROR produces unverified name candidates and validates an exact organization lookup',async()=>{
-  const search=await searchResearchOrganizations({query:'Synthetic Institute',limit:2},async url=>{
+  const query=`Synthetic's "Institute"`;
+  const search=await searchResearchOrganizations({query,limit:2},async url=>{
     assert.equal(url.origin,'https://api.ror.org');
     assert.equal(url.pathname,'/v2/organizations');
-    assert.equal(url.searchParams.get('query'),'"Synthetic Institute"');
+    assert.equal(url.searchParams.get('query'),JSON.stringify(query));
     return {number_of_results:2,items:[item]};
   });
   assert.equal(search.status,'partial');

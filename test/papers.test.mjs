@@ -106,6 +106,7 @@ test('a genuine zero, provider throttle and the PubMed search alias stay distinc
 });
 
 test('DataCite returns public dataset metadata, with exact DOI identity and scoped search outcomes',async()=>{
+  const query=`Synthetic's "dataset"`;
   const dataset={id:doi,type:'dois',attributes:{doi,state:'findable',titles:[{title:'Synthetic dataset'}],
     publisher:{name:'Example repository'},creators:[{name:'Example Author'}],publicationYear:2026,
     types:{resourceTypeGeneral:'Dataset'},url:'https://example.invalid/asset'}};
@@ -114,14 +115,14 @@ test('DataCite returns public dataset metadata, with exact DOI identity and scop
     assert.equal(url.origin,'https://api.datacite.org');
     assert.ok(url.searchParams.get('fields[dois]').includes('publicationYear'));
     if(url.pathname==='/dois'){
-      assert.equal(url.searchParams.get('query'),'titles.title:"synthetic dataset"');
+      assert.equal(url.searchParams.get('query'),'titles.title:'+JSON.stringify(query));
       assert.equal(url.searchParams.get('page[size]'),'2');
       return data([dataset],2);
     }
     assert.equal(url.pathname,'/dois/'+doi);
     return {data:dataset};
   });
-  const batch=await c.searchPapers({query:'synthetic dataset',source:'datacite',limit:2});
+  const batch=await c.searchPapers({query,source:'datacite',limit:2});
   assert.equal(batch.status,'partial');
   assert.equal(batch.sources[0].omitted_count,1);
   const exact=await c.getPaper({id:'doi:'+doi.toUpperCase(),source:'datacite'});
