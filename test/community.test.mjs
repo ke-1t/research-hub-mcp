@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {readHackerNews, searchHackerNews, readBluesky} from '../community.mjs';
+import {readHackerNews, searchHackerNews, readBluesky, readBlueskyAuthorFeed} from '../community.mjs';
 import {ReaderError} from '../network.mjs';
 
 test('HN retains real parent IDs, distinguishes deleted nodes and bounds traversal',async()=>{
@@ -44,4 +44,73 @@ test('Bluesky uses canonical post and reports blocked replies without fabricatin
  assert.equal(r.comments[0].unavailable_reason,'blocked');
  assert.equal(r.comments[0].original_text,null);
  await assert.rejects(readBluesky({post:uri,limit:2,depth:2},async()=>({thread:{post:{...post,uri:uri+'x'}}})),{kind:'invalid_upstream_response'});
+});
+
+const feedActor={handle:'fixture.example.org',did:'did:plc:example'};
+const feedPost=(id,record={})=>({
+ uri:'at://'+feedActor.did+'/app.bsky.feed.post/'+id,
+ author:feedActor,
+ record:{text:'Synthetic post',createdAt:'2026-01-02T00:00:00Z',...record},
+});
+
+test('Bluesky author feed reads one page of original posts and excludes replies, reposts and pins',async()=>{
+ const calls=[];
+ const r=await readBlueskyAuthorFeed({actor:feedActor.handle,limit:4},async url=>{
+  calls.push(url);
+  if(calls.length===1){
+   assert.equal(url.pathname,'/xrpc/app.bsky.actor.getProfile');
+   assert.equal(url.searchParams.get('actor'),feedActor.handle);
+   return feedActor;
+  }
+  assert.equal(url.pathname,'/xrpc/app.bsky.feed.getAuthorFeed');
+  assert.deepEqual(Object.fromEntries(url.searchParams),{
+   actor:feedActor.did,limit:'4',filter:'posts_no_replies',includePins:'false',
+  });
+  return {cursor:'synthetic-next',feed:[
+   {post:feedPost('1')},
+   {post:{record:{text:'Excluded repost'}},reason:{$type:'app.bsky.feed.defs#reasonRepost'}},
+   {post:feedPost('2',{reply:{}})},
+   {post:feedPost('3'),reason:{$type:'app.bsky.feed.defs#reasonPin'}},
+  ]};
+ });
+ assert.equal(calls.length,2);
+ assert.ok(calls.every(url=>url.origin==='https://public.api.bsky.app'));
+ assert.equal(r.status,'ok');
+ assert.deepEqual(r.actor,feedActor);
+ assert.equal(r.has_more,true);
+ assert.deepEqual(r.excluded,{reposts:1,replies:1,pins:1,unavailable:0});
+ assert.deepEqual(r.posts.map(p=>[p.source_id,p.author,p.published_at,p.original_text,p.source_url]),[[
+  feedPost('1').uri,feedActor.handle,'2026-01-02T00:00:00.000Z','Synthetic post',
+  'https://bsky.app/profile/did:plc:example/post/1',
+ ]]);
+});
+
+test('Bluesky author feed differentiates empty, hidden, missing, mismatched and throttled requests',async()=>{
+ const args={actor:feedActor.did,limit:2};
+ const source=feed=>async url=>url.pathname.endsWith('getProfile')?feedActor:{feed};
+ assert.equal((await readBlueskyAuthorFeed(args,source([]))).status,'empty');
+ const restricted=await readBlueskyAuthorFeed(args,source([{post:{
+  ...feedPost('1',{text:'Hidden post'}),labels:[{val:'!hide'}],
+ }}]));
+ assert.equal(restricted.status,'partial');
+ assert.equal(restricted.excluded.unavailable,1);
+ assert.deepEqual(restricted.posts,[]);
+ await assert.rejects(readBlueskyAuthorFeed(args,source([{post:{
+  ...feedPost('1'),author:{did:'did:plc:another'},
+ }}])),{kind:'identity_mismatch'});
+ await assert.rejects(readBlueskyAuthorFeed(args,async url=>{
+  assert.ok(url.pathname.endsWith('getProfile'));
+  return {...feedActor,labels:[{val:'!no-unauthenticated'}]};
+ }),{kind:'upstream_denied'});
+ await assert.rejects(readBlueskyAuthorFeed(args,async (_url,{mapBadRequest})=>{
+  throw mapBadRequest({error:'InvalidRequest',message:'Profile not found'});
+ }),{kind:'not_found',upstreamStatus:400});
+ await assert.rejects(readBlueskyAuthorFeed(args,async (url,{mapBadRequest})=>{
+  if(url.pathname.endsWith('getProfile'))return feedActor;
+  throw mapBadRequest({error:'BlockedByActor'});
+ }),{kind:'upstream_denied',upstreamStatus:400});
+ await assert.rejects(readBlueskyAuthorFeed(args,async ()=>{
+  throw new ReaderError('rate_limited','Rate limited',429);
+ }),{kind:'rate_limited',upstreamStatus:429});
+ await assert.rejects(readBlueskyAuthorFeed({...args,limit:11},async()=>assert.fail('Unexpected request')),{kind:'invalid_input'});
 });
