@@ -4,7 +4,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod';
 import { fetchFeed, publicUrl, ReaderError } from './network.mjs';
 import { readFeed } from './providers.mjs';
-import { readHackerNews, searchHackerNews, readBluesky, readBlueskyAuthorFeed } from './community.mjs';
+import { readHackerNews, searchHackerNews, readBluesky, readBlueskyAuthorFeed, searchBlueskyActors, blueskyCursorLength } from './community.mjs';
 import { searchPapers, getPaper, maxArxivStart } from './papers.mjs';
 import manifest from './package.json' with { type: 'json' };
 
@@ -29,8 +29,13 @@ const definitions = {
     schema:z.strictObject({post:url,limit:replyLimit,depth:replyDepth}),run:readBluesky,
   },
   read_bluesky_author_feed: {
-    description:'Read one bounded page of original public top-level posts by a Bluesky handle or DID. Excludes replies, reposts and pinned placements. Returns fewer posts when AppView omits or filters entries. No pagination.',
-    schema:z.strictObject({actor:z.string().trim().min(1).max(253),limit}),run:readBlueskyAuthorFeed,
+    description:'Read one bounded page of original public top-level posts by a Bluesky handle or DID. Excludes replies, reposts and pinned placements. Pass next_cursor from the same author to continue one page at a time.',
+    schema:z.strictObject({actor:z.string().trim().min(1).max(253),limit,
+      cursor:z.string().min(1).max(blueskyCursorLength).optional()}),run:readBlueskyAuthorFeed,
+  },
+  search_bluesky_actors: {
+    description:'Find public Bluesky account candidates using AppView search. Identity is unverified. Use the DID for a subsequent author lookup, especially if the handle is null. One bounded result page.',
+    schema:z.strictObject({query:communityQuery,limit}),run:searchBlueskyActors,
   },
   read_rss_feed: {
     description:'Read entries from a public HTTPS RSS or Atom feed. UTF-8 only; no authentication.',
