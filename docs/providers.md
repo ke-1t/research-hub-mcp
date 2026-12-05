@@ -21,7 +21,7 @@ The reader honors AppView's `!hide` and `!no-unauthenticated` labels. Bluesky do
 
 ### Bluesky account search
 
-`search_bluesky_actors` sends one anonymous request to `app.bsky.actor.searchActors` for up to 10 candidates. It preserves AppView's ranking, excludes entries hidden by visibility labels, and returns the indexed DID, handle, display name and profile URL. The provider can return approximate matches. A result is a candidate and carries no identity verification. The search covers accounts and returns a single bounded page.
+`search_bluesky_actors` sends one anonymous request to `app.bsky.actor.searchActors` for up to 10 candidates. It preserves AppView's ranking, excludes entries hidden by visibility labels, and returns the indexed DID, handle, display name and profile URL. A reserved `handle.invalid` value is returned as a null handle. Use the DID for a subsequent author lookup. The provider can return approximate matches. A result is a candidate and carries no identity verification. The search covers accounts and returns a single bounded page.
 
 ## Retrieval errors
 

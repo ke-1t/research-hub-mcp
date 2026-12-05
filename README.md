@@ -87,7 +87,7 @@ The process runs one arXiv request at a time and waits at least 3.1 seconds afte
 
 Call `read_bluesky_author_feed` with an `actor` such as `bsky.app` and a `limit` from 1 to 10 (default 5). It reads one AppView page and excludes replies, reposts, and pinned placements. When `has_more` is true, pass `next_cursor` as `cursor` for the same author to request the next page, even if this page yielded no posts. Use `read_bluesky_post` with a returned post ID to read its thread.
 
-Use `search_bluesky_actors` with a `query` to find account candidates by keyword. AppView's index supplies the DID, handle, display name and profile link. Check the profile link before relying on an identity match. See [Bluesky coverage and limits](docs/providers.md#bluesky-author-feed).
+Use `search_bluesky_actors` with a `query` to find account candidates by keyword. AppView's index supplies the DID, handle when available, display name and profile link. Check the profile link before relying on an identity match and use the DID for a subsequent author lookup. See [Bluesky coverage and limits](docs/providers.md#bluesky-author-feed).
 
 ## Read the results
 

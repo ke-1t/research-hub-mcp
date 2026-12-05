@@ -34,7 +34,7 @@ const definitions = {
       cursor:z.string().min(1).max(blueskyCursorLength).optional()}),run:readBlueskyAuthorFeed,
   },
   search_bluesky_actors: {
-    description:'Find public Bluesky account candidates using AppView search. Returns handles, DIDs and profile links from the index. Identity is unverified. One bounded result page.',
+    description:'Find public Bluesky account candidates using AppView search. Identity is unverified. Use the DID for a subsequent author lookup, especially if the handle is null. One bounded result page.',
     schema:z.strictObject({query:communityQuery,limit}),run:searchBlueskyActors,
   },
   read_rss_feed: {

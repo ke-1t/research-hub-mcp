@@ -138,6 +138,15 @@ test('Bluesky account search keeps bounded, unverified candidates and honors vis
  assert.equal(result.identity_verified,false);
  assert.deepEqual(result.results,[{...feedActor,display_name:'Example',source_url:'https://bsky.app/profile/did:plc:example'}]);
  assert.equal((await searchBlueskyActors({query},async()=>({actors:[]}))).status,'empty');
+ const unresolved={did:feedActor.did,handle:'handle.invalid'};
+ const unresolvedHit=await searchBlueskyActors({query},async()=>({actors:[unresolved]}));
+ assert.equal(unresolvedHit.results[0].handle,null);
+ assert.equal(unresolvedHit.results[0].did,unresolved.did);
+ await assert.rejects(readBlueskyAuthorFeed({actor:'HANDLE.INVALID'},async()=>assert.fail('Unexpected fetch')),
+  {kind:'invalid_input'});
+ const byDid=await readBlueskyAuthorFeed({actor:unresolved.did},async url=>
+  url.pathname.endsWith('getProfile')?unresolved:{feed:[{post:feedPost('1')}]});
+ assert.equal(byDid.posts_returned,1);
  await assert.rejects(searchBlueskyActors({query},async()=>{throw new ReaderError('upstream_denied','Access denied',403);}),
   {kind:'upstream_denied',upstreamStatus:403});
 });

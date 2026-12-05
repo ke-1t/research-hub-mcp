@@ -86,6 +86,7 @@ export async function searchHackerNews({query,page=0,limit=5},fetch=getJson){
 const atRx=/^at:\/\/(did:(?:plc|web):[A-Za-z0-9.:%_-]+|[A-Za-z0-9.-]+)\/app\.bsky\.feed\.post\/([A-Za-z0-9._~:-]{1,128})$/;
 const actorDid=/^did:(?:plc|web):[A-Za-z0-9.:%_-]+$/;
 const actorHandle=/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
+const invalidHandle='handle.invalid';
 export const blueskyCursorLength=30;
 const bskyProfileUrl=did=>'https://bsky.app/profile/'+did;
 const postUrl=(uri)=>{const m=atRx.exec(uri);return m?'https://bsky.app/profile/'+m[1]+'/post/'+m[2]:null;};
@@ -186,6 +187,9 @@ export async function readBlueskyAuthorFeed({actor,limit=5,cursor},fetch=getJson
  if(typeof actor!=='string'||actor.length>253||!Number.isInteger(limit)||limit<1||limit>10)throw invalid();
  const byDid=actorDid.test(actor);
  if(!byDid&&!actorHandle.test(actor))throw invalid();
+ if(actor.toLowerCase()===invalidHandle){
+  throw new ReaderError('invalid_input','This account has no valid handle. Use its DID.');
+ }
  if(cursor!==undefined&&!validBlueskyCursor(cursor)){
   throw new ReaderError('invalid_cursor','Pass the next_cursor from a Bluesky author feed result.');
  }
@@ -241,7 +245,8 @@ export async function searchBlueskyActors({query,limit=5},fetch=getJson){
      typeof entry.handle!=='string'||!actorHandle.test(entry.handle)||seen.has(entry.did))throw malformed();
   seen.add(entry.did);
   if(bskyAnonymousHidden(entry.labels)){excluded++;continue;}
-  results.push({did:entry.did,handle:entry.handle,display_name:clip(entry.displayName,128),source_url:bskyProfileUrl(entry.did)});
+  results.push({did:entry.did,handle:entry.handle.toLowerCase()===invalidHandle?null:entry.handle,
+   display_name:clip(entry.displayName,128),source_url:bskyProfileUrl(entry.did)});
  }
  return {...mk('bluesky','https://bsky.app/search'),status:excluded?'partial':results.length?'ok':'empty',
   query,limit,results,excluded,candidates_returned:data.actors.length,identity_verified:false,
