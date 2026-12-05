@@ -80,7 +80,7 @@ export function checkStatus(status) {
 }
 
 const MAX_BYTES = 1_048_576;
-export async function getBytes(url, {signal, accept} = {}) {
+export async function getBytes(url, {signal, accept, readBadRequest=false} = {}) {
   signal ??= AbortSignal.timeout(15_000);
   try {
     const ip = await publicDns(url,signal);
@@ -98,7 +98,7 @@ export async function getBytes(url, {signal, accept} = {}) {
             res.destroy();
             return resolve({status,location:res.headers.location});
           }
-          checkStatus(status);
+          if(!(readBadRequest&&status===400))checkStatus(status);
           if (Number(res.headers['content-length']) > MAX_BYTES) throw new ReaderError('response_too_large','The source exceeded the response size limit.');
           const chunks = [];
           let length = 0;
@@ -124,13 +124,24 @@ export async function getBytes(url, {signal, accept} = {}) {
   }
 }
 
-export async function getJson(url, options) {
-  const response = await getBytes(url,options);
+export async function getJson(url, {mapBadRequest,...options} = {}) {
+  const response = await getBytes(url,{...options,readBadRequest:Boolean(mapBadRequest)});
   if (response.location || !response.body || !/^application\/(?:json|[\w.+-]+\+json)\b/i.test(response.type)) {
+    if(response.status===400)checkStatus(response.status);
     throw new ReaderError('invalid_upstream_response','The source did not return JSON.');
   }
-  try { return JSON.parse(response.body.toString('utf8')); }
-  catch { throw new ReaderError('invalid_upstream_response','The source returned malformed JSON.'); }
+  let data;
+  try { data=JSON.parse(response.body.toString('utf8')); }
+  catch {
+    if(response.status===400)checkStatus(response.status);
+    throw new ReaderError('invalid_upstream_response','The source returned malformed JSON.');
+  }
+  if(response.status===400){
+    const error=mapBadRequest(data);
+    if(error)throw error;
+    checkStatus(response.status);
+  }
+  return data;
 }
 
 export async function fetchFeed(value, signal = AbortSignal.timeout(15_000)) {

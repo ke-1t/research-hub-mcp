@@ -4,7 +4,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod';
 import { fetchFeed, publicUrl, ReaderError } from './network.mjs';
 import { readFeed } from './providers.mjs';
-import { readHackerNews, searchHackerNews, readBluesky } from './community.mjs';
+import { readHackerNews, searchHackerNews, readBluesky, readBlueskyAuthorFeed } from './community.mjs';
 import { searchPapers, getPaper, maxArxivStart } from './papers.mjs';
 import manifest from './package.json' with { type: 'json' };
 
@@ -27,6 +27,10 @@ const definitions = {
   read_bluesky_post: {
     description:'Read a public Bluesky post and a bounded replies tree by bsky.app post URL or AT URI. Includes available quote and media references; does not download media. No search or reply pagination.',
     schema:z.strictObject({post:url,limit:replyLimit,depth:replyDepth}),run:readBluesky,
+  },
+  read_bluesky_author_feed: {
+    description:'Read one bounded page of original public top-level posts by a Bluesky handle or DID. Excludes replies, reposts and pinned placements. Returns fewer posts when AppView omits or filters entries. No pagination.',
+    schema:z.strictObject({actor:z.string().trim().min(1).max(253),limit}),run:readBlueskyAuthorFeed,
   },
   read_rss_feed: {
     description:'Read entries from a public HTTPS RSS or Atom feed. UTF-8 only; no authentication.',

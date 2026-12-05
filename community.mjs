@@ -84,6 +84,8 @@ export async function searchHackerNews({query,page=0,limit=5},fetch=getJson){
 }
 
 const atRx=/^at:\/\/(did:(?:plc|web):[A-Za-z0-9.:%_-]+|[A-Za-z0-9.-]+)\/app\.bsky\.feed\.post\/([A-Za-z0-9._~:-]{1,128})$/;
+const actorDid=/^did:(?:plc|web):[A-Za-z0-9.:%_-]+$/;
+const actorHandle=/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
 const postUrl=(uri)=>{const m=atRx.exec(uri);return m?'https://bsky.app/profile/'+m[1]+'/post/'+m[2]:null;};
 function bskyInput(post){
  if(atRx.test(post))return post;
@@ -150,4 +152,61 @@ export async function readBluesky({post,limit=10,depth=2},fetch=getJson){
  }
  walk(root,uri,1);
  return {...mk('bluesky',item.source_url),item,comments,limit,depth,sort:'appview_order',next_cursor:null,coverage:'bounded_reply_tree',truncated};
+}
+
+function bskyAnonymousHidden(labels) {
+ if(labels===undefined)return false;
+ if(!Array.isArray(labels))throw malformed();
+ return labels.some(l=>['!hide','!no-unauthenticated'].includes(l?.val)&&l.neg!==true&&
+   (!l.exp||!(Date.parse(l.exp)<=Date.now())));
+}
+
+function bskyAuthorBadRequest(data) {
+ if(data?.error==='InvalidRequest'&&data.message==='Profile not found'){
+  return new ReaderError('not_found','Bluesky did not find this profile.',400);
+ }
+ if(['BlockedActor','BlockedByActor','AccountTakedown','AccountDeactivated'].includes(data?.error)){
+  return new ReaderError('upstream_denied','Bluesky denied access to this author.',400);
+ }
+}
+
+export async function readBlueskyAuthorFeed({actor,limit=5},fetch=getJson){
+ if(typeof actor!=='string'||actor.length>253||!Number.isInteger(limit)||limit<1||limit>10)throw invalid();
+ const byDid=actorDid.test(actor);
+ if(!byDid&&!actorHandle.test(actor))throw invalid();
+ const signal=AbortSignal.timeout(12_000);
+ const options={signal,mapBadRequest:bskyAuthorBadRequest};
+ const profile=await fetch(href(api,'/xrpc/app.bsky.actor.getProfile',{actor}),options);
+ if(typeof profile?.did!=='string'||!actorDid.test(profile.did)||
+    typeof profile.handle!=='string'||!actorHandle.test(profile.handle))throw malformed();
+ const {did,handle}=profile;
+ if(byDid?did!==actor:handle.toLowerCase()!==actor.toLowerCase()){
+  throw new ReaderError('identity_mismatch','Bluesky returned a different author.');
+ }
+ const denied=()=>new ReaderError('upstream_denied','Bluesky marks this author unavailable to logged-out readers.');
+ if(bskyAnonymousHidden(profile.labels))throw denied();
+ const data=await fetch(href(api,'/xrpc/app.bsky.feed.getAuthorFeed',{
+  actor:did,limit:String(limit),filter:'posts_no_replies',includePins:'false',
+ }),options);
+ if(!Array.isArray(data?.feed)||data.feed.length>limit||(data.cursor!==undefined&&typeof data.cursor!=='string'))throw malformed();
+ const excluded={reposts:0,replies:0,pins:0,unavailable:0};
+ const posts=[],seen=new Set();
+ for(const row of data.feed){
+  if(row?.reason?.$type==='app.bsky.feed.defs#reasonRepost'){excluded.reposts++;continue;}
+  if(row?.reason?.$type==='app.bsky.feed.defs#reasonPin'){excluded.pins++;continue;}
+  if(!row||row.reason!==undefined)throw malformed();
+  const p=row.post;
+  const uri=typeof p?.uri==='string'?atRx.exec(p.uri):null;
+  if(!uri||!p.author||!p.record||seen.has(p.uri))throw malformed();
+  if(uri[1]!==did||p.author.did!==did){
+   throw new ReaderError('identity_mismatch','Bluesky returned a post by a different author.');
+  }
+  if(bskyAnonymousHidden(p.author.labels))throw denied();
+  seen.add(p.uri);
+  if(row.reply||p.record.reply){excluded.replies++;continue;}
+  if(bskyAnonymousHidden(p.labels)){excluded.unavailable++;continue;}
+  posts.push(bskyPost(p,null,0));
+ }
+ return {...mk('bluesky','https://bsky.app/profile/'+did),status:excluded.unavailable?'partial':posts.length?'ok':'empty',
+  actor:{did,handle},posts,limit,excluded,has_more:Boolean(data.cursor),coverage:'single_author_feed_page',sort:'appview_order'};
 }

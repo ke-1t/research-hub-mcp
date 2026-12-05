@@ -1,6 +1,6 @@
 # Research Hub MCP
 
-Research Hub MCP is a local, read-only stdio server for public feeds, Hacker News, Bluesky, and scholarly metadata. It exposes six tools and requires no API key, account, browser, or database.
+Research Hub MCP is a local, read-only stdio server for public feeds, Hacker News, Bluesky, and scholarly metadata. It exposes seven tools and requires no API key, account, browser, or database.
 
 | Tool | What it reads |
 | --- | --- |
@@ -8,6 +8,7 @@ Research Hub MCP is a local, read-only stdio server for public feeds, Hacker New
 | `read_hacker_news` | One item and a bounded reply tree from the official Hacker News API. |
 | `search_hacker_news` | One relevance-ranked page of stories from Algolia HN Search. |
 | `read_bluesky_post` | One public post and a bounded reply tree from Bluesky's public AppView. Media and quotes are references. |
+| `read_bluesky_author_feed` | One page of original public posts by a Bluesky handle or DID, up to 10 feed entries. |
 | `search_papers` | Bounded keyword search in Crossref, Europe PMC's PubMed-indexed collection, or both, plus opt-in arXiv title search. Defaults to Crossref. |
 | `get_paper` | Bibliographic metadata by DOI, PMID, or opt-in arXiv ID, including a requested version. |
 
@@ -35,7 +36,7 @@ In a client that supports local stdio MCP servers, set the command to your Node 
 }
 ```
 
-The client starts the process and should list six tools. To try it, call `read_rss_feed` with a public feed URL whose publisher permits your use and set `limit` to `1`.
+The client starts the process and should list seven tools. To try it, call `read_rss_feed` with a public feed URL whose publisher permits your use and set `limit` to `1`.
 
 To start the stdio server directly, run `npm start` from the source directory. An MCP client handles the protocol exchange over stdin and stdout.
 
@@ -80,6 +81,10 @@ For PubMed-indexed records, cite the returned Europe PMC source link. Publisher 
 To use arXiv, set `RESEARCH_HUB_ARXIV_ENABLED=1` in the environment of a single MCP server process you control. Choose `source: "arxiv"` for title phrase searches or pass an ID such as `arxiv:1706.03762v1` to `get_paper`. The `all` selector covers Crossref and Europe PMC.
 
 The process runs one arXiv request at a time and waits at least 3.1 seconds after it finishes before starting the next. Keep one connection and at least three seconds between requests across all machines and processes you control, including other arXiv API, OAI-PMH, and RSS clients. Each process enforces its own spacing, so coordinate other clients or leave the integration disabled. [arXiv coverage and limits](docs/providers.md#arxiv-coverage)
+
+### Bluesky author feed
+
+Call `read_bluesky_author_feed` with an `actor` such as `bsky.app` and a `limit` from 1 to 10 (default 5). The tool reads one AppView page and excludes replies, reposts, and pinned placements. It may return fewer posts than requested. Use `read_bluesky_post` with a returned post ID to read its thread. See the [Bluesky coverage and limits](docs/providers.md#bluesky-author-feed).
 
 ## Read the results
 
