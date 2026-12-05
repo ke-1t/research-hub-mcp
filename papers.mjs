@@ -269,13 +269,15 @@ export function createPaperClient({json=getJson,bytes=getBytes,arxivEnabled=proc
     return {status,query,limit,...(source==='pubmed'?{requested_source:source}:{}),coverage:'single_bounded_batch_per_source',retrieved_at:now(),sources,groups,
       ...(failed?{error:sources[0].error}:{})};
   }
-  async function getPaper({id,source,include_references=false,include_citations=false,citation_limit=4},deadline) {
+  async function getPaper({id,source,include_references=false,include_citations=false,citation_limit=4,citation_page},deadline) {
     const signal=deadline??AbortSignal.timeout(15_000);
     const input=id.trim();
     const pmid=input.replace(/^pmid:/i,'');
     const pmcid=pmcidPattern.test(input)?input.toUpperCase():null;
     const kinds=[...(include_references?['references']:[]),...(include_citations?['citations']:[])];
     try {
+      if(citation_page!==undefined&&!kinds.length)
+        throw new ReaderError('invalid_input','Use citation_page with include_references or include_citations.');
       if(kinds.length&&(source||(!pmidPattern.test(pmid)&&!pmcid))){
         throw new ReaderError('invalid_input','Europe PMC relationship lookups require a PMID or PMCID.');
       }
@@ -300,7 +302,7 @@ export function createPaperClient({json=getJson,bytes=getBytes,arxivEnabled=proc
         const relations={};
         for(const kind of kinds){
           const relationSignal=deadline??AbortSignal.timeout(15_000);
-          relations[kind]=await readEuropePmcRelations({source:'MED',id:ids[0],kind,limit:citation_limit,signal:relationSignal},
+          relations[kind]=await readEuropePmcRelations({source:'MED',id:ids[0],kind,limit:citation_limit,page:citation_page,signal:relationSignal},
             (url,options)=>europePmc(relationSignal,()=>json(url,options)));
         }
         return {status:Object.values(relations).some(relation=>relation.status==='error'||relation.status==='partial')?'partial':'ok',

@@ -38,6 +38,7 @@ test('reads one bounded references page and maps bibliographic fields and links 
   assert.equal(result.total,5);
   assert.equal(result.returned_count,1);
   assert.equal(result.truncated,true);
+  assert.ok(!('page' in result));
   assert.deepEqual(result.items[0],{
     source:'MED',id:'12997511',source_url:'https://europepmc.org/article/MED/12997511',
     doi:'10.1000/example',title:reference.title,authors:'Zamenhof S, Brawerman G, Chargaff E.',
@@ -111,6 +112,48 @@ test('reports incomplete bibliographic metadata without discarding the relations
   assert.deepEqual(result.items[0].missing_fields,['source','id','journal','year']);
 });
 
+test('reads only the requested page and reports continuation and a verified end',async()=>{
+  for (const kind of ['references','citations']) {
+    let calls=0;
+    const read=page=>readEuropePmcRelations({source:'MED',id:'100',kind,limit:2,page},async url=>{
+      calls++;
+      assert.equal(url.searchParams.get('page'),String(page));
+      assert.equal(url.searchParams.get('pageSize'),'2');
+      const items=page===2 ? [3,4] : page===3 ? [5] : [];
+      return {...response(kind,items.map(id=>({...reference,id:String(id),title:`Fixture ${id}`})),5,'100'),
+        request:{source:'MED',id:'100',pageSize:2,offSet:page-(kind==='citations'?1:0)}};
+    });
+    const middle=await read(2);
+    assert.equal(middle.page,2);
+    assert.equal(middle.next_page,3);
+    assert.deepEqual(middle.items.map(item=>item.id),['3','4']);
+    const last=await read(3);
+    assert.equal(last.next_page,null);
+    assert.equal(last.returned_count,1);
+    const end=await read(4);
+    assert.equal(end.status,'empty');
+    assert.equal(end.total,5);
+    assert.equal(end.next_page,null);
+    assert.equal(calls,3);
+  }
+});
+
+test('rejects a page mismatch and withholds continuation for a short page within coverage',async()=>{
+  const args={source:'MED',id:'100',kind:'references',limit:2,page:2};
+  const body=response('references',[{...reference,id:'3',title:'Fixture'}],5,'100');
+  const mismatch=await readEuropePmcRelations(args,async()=>({...body,
+    request:{source:'MED',id:'100',pageSize:2,offSet:1}}));
+  assert.equal(mismatch.error.kind,'invalid_upstream_response');
+  const unverified=await readEuropePmcRelations(args,async()=>({...body,
+    request:{source:'MED',id:'100',pageSize:2}}));
+  assert.equal(unverified.error.kind,'invalid_upstream_response');
+  const short=await readEuropePmcRelations(args,async()=>({...body,
+    request:{source:'MED',id:'100',pageSize:2,offSet:2}}));
+  assert.equal(short.status,'partial');
+  assert.equal(short.returned_count,1);
+  assert.equal(short.next_page,null);
+});
+
 test('validates bounded inputs before making a request',async()=>{
   let calls=0;
   for(const input of [
@@ -118,6 +161,8 @@ test('validates bounded inputs before making a request',async()=>{
     {source:'MED',id:'../other',kind:'references',limit:8},
     {source:'MED',id:'13054692',kind:'other',limit:8},
     {source:'MED',id:'13054692',kind:'references',limit:9},
+    {source:'MED',id:'13054692',kind:'references',page:0},
+    {source:'MED',id:'13054692',kind:'references',page:1001},
   ]){
     const result=await readEuropePmcRelations(input,async()=>{calls++;return {};});
     assert.equal(result.status,'error');

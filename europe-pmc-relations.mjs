@@ -5,6 +5,7 @@ const relationLists = { references:'referenceList', citations:'citationList' };
 const sourcePattern = /^[A-Z]{2,4}$/;
 const idPattern = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/;
 const doiPattern = /^10\.\d{4,9}\/[^\s\\\u0000-\u001f\u007f]+$/i;
+export const maxCitationPage = 1000;
 const bad = () => new ReaderError('invalid_upstream_response','The source returned an unexpected response.');
 const mismatch = () => new ReaderError('identity_mismatch','The source returned a different or conflicting identifier.');
 const now = () => new Date().toISOString();
@@ -96,18 +97,19 @@ function errorResult(error, relation) {
     retrieved_at:now(),error:failure(error)};
 }
 
-export async function readEuropePmcRelations({source,id,kind,limit=8,signal}={}, request=getJson) {
+export async function readEuropePmcRelations({source,id,kind,limit=8,page,signal}={}, request=getJson) {
   try {
     if (typeof source !== 'string' || !sourcePattern.test(source) ||
         typeof id !== 'string' || !idPattern.test(id) ||
         !Object.hasOwn(relationLists,kind) ||
         !Number.isSafeInteger(limit) || limit < 1 || limit > 8 ||
+        (page !== undefined && (!Number.isSafeInteger(page) || page < 1 || page > maxCitationPage)) ||
         typeof request !== 'function') {
-      throw new ReaderError('invalid_input','Supply a Europe PMC source, ID, relation kind, and a limit from 1 to 8.');
+      throw new ReaderError('invalid_input','Supply a Europe PMC source, ID, relation kind, a limit from 1 to 8 and a page from 1 to 1000.');
     }
 
     const url = new URL(`${endpoint}/${encodeURIComponent(source)}/${encodeURIComponent(id)}/${kind}`);
-    url.search = new URLSearchParams({format:'json',page:'1',pageSize:String(limit)}).toString();
+    url.search = new URLSearchParams({format:'json',page:String(page??1),pageSize:String(limit)}).toString();
     const data = await request(url,{signal});
     if (!data || typeof data !== 'object' || Array.isArray(data)) throw bad();
 
@@ -116,18 +118,27 @@ export async function readEuropePmcRelations({source,id,kind,limit=8,signal}={},
       if (!returnedRequest || typeof returnedRequest !== 'object' || Array.isArray(returnedRequest)) throw bad();
       if ((returnedRequest.source !== undefined && returnedRequest.source !== source) ||
           (returnedRequest.id !== undefined && String(returnedRequest.id) !== id)) throw mismatch();
+      if (page !== undefined) {
+        // REST accepts one-based page values. These two modules echo different offset bases.
+        const expectedOffset = kind === 'references' ? page : page - 1;
+        if ((returnedRequest.offSet != null && String(returnedRequest.offSet) !== String(expectedOffset)) ||
+            (returnedRequest.pageSize != null && String(returnedRequest.pageSize) !== String(limit))) throw bad();
+      }
     }
+    if (page > 1 && returnedRequest?.offSet == null) throw bad();
 
     const total = data.hitCount;
     const list = data[relationLists[kind]]?.[kind === 'references' ? 'reference' : 'citation'];
-    if (!Number.isSafeInteger(total) || total < 0 || !Array.isArray(list) ||
-        list.length > limit || total < list.length || (total === 0) !== (list.length === 0)) throw bad();
+    if (!Number.isSafeInteger(total) || total < 0 || !Array.isArray(list)) throw bad();
+    const start = ((page??1) - 1) * limit;
+    const expectedCount = Math.max(0, Math.min(limit, total - start));
+    if (list.length > expectedCount || (expectedCount === 0) !== (list.length === 0)) throw bad();
 
     const items = list.map(item => bibliographicItem(item,kind));
     const retrievedAt = now();
     const incomplete = total > items.length || items.some(item => item.missing_fields.length);
     return {
-      status:total === 0 ? 'empty' : incomplete ? 'partial' : 'ok',
+      status:items.length === 0 ? 'empty' : incomplete ? 'partial' : 'ok',
       provider:'europe_pmc',
       relation:kind,
       target:{source,id,source_url:articleUrl(source,id)},
@@ -135,6 +146,8 @@ export async function readEuropePmcRelations({source,id,kind,limit=8,signal}={},
       limit,
       returned_count:items.length,
       truncated:total > items.length,
+      ...(page !== undefined ? {page,next_page:
+        page < maxCitationPage && items.length === limit && start + items.length < total ? page + 1 : null} : {}),
       items,
       retrieved_at:retrievedAt,
     };
