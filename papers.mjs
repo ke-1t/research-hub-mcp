@@ -1,14 +1,17 @@
-import { setTimeout as delay } from 'node:timers/promises';
 import { DomUtils, parseDocument } from 'htmlparser2';
-import { getBytes, getJson, ReaderError } from './network.mjs';
+import { getBytes, getJson, pace, ReaderError } from './network.mjs';
 import { arxivId, parseArxivFeed } from './arxiv.mjs';
+import { readEuropePmcRelations } from './europe-pmc-relations.mjs';
 
 const crossrefUrl = 'https://api.crossref.org/works';
 const europePmcUrl = 'https://www.ebi.ac.uk/europepmc/webservices/rest/search';
+const dataciteUrl = 'https://api.datacite.org/dois';
+const dataciteFields = 'doi,titles,creators,publicationYear,types,publisher,state';
 const arxivUrl = 'https://export.arxiv.org/api/query';
 const identityKeys = ['doi','pmid','arxiv'];
 export const maxArxivStart = 1000;
 const pmidPattern = /^[1-9]\d{0,15}$/;
+const pmcidPattern = /^PMC[1-9]\d{0,15}$/i;
 const bad = () => new ReaderError('invalid_upstream_response','The source returned an unexpected response.');
 const mismatch = () => new ReaderError('identity_mismatch','The source returned a different or conflicting identifier.');
 const missing = () => new ReaderError('not_found','The source did not return this bibliographic record.');
@@ -24,33 +27,6 @@ function canonicalDoi(input) {
 }
 const encodedDoi = doi => doi.split('/').map(encodeURIComponent).join('/');
 const europePmcRecordUrl = pmid => 'https://europepmc.org/article/MED/'+pmid;
-
-function pace(interval, {waitAfterRequest=false}={}) {
-  let tail=Promise.resolve(),nextAt=0,blockedUntil=0,pending=0;
-  return async (signal,request)=>{
-    if(pending>=8)throw new ReaderError('busy','Too many requests are waiting for this provider.');
-    pending++;
-    const task=tail.then(async()=>{
-      signal.throwIfAborted();
-      if(Date.now()<blockedUntil)throw new ReaderError('rate_limited','The provider is in a cooldown after an earlier rate limit.',429);
-      while(nextAt>performance.now())await delay(Math.ceil(nextAt-performance.now()),undefined,{signal});
-      if(!waitAfterRequest)nextAt=performance.now()+interval;
-      try{return await request();}
-      catch(error){
-        if(error instanceof ReaderError&&error.kind==='rate_limited'){
-          const header=String(error.retryAfter??'');
-          const remaining=/^\d+$/.test(header)?Number(header)*1000:Date.parse(header)-Date.now();
-          blockedUntil=Date.now()+Math.max(1000,Number.isFinite(remaining)?remaining:60_000);
-        }
-        throw error;
-      }finally{
-        if(waitAfterRequest)nextAt=performance.now()+interval;
-      }
-    });
-    tail=task.catch(()=>{});
-    try{return await task;}finally{pending--;}
-  };
-}
 
 function failure(error) {
   if(error instanceof ReaderError)return {kind:error.kind,message:error.message,...(error.upstreamStatus?{upstream_status:error.upstreamStatus}:{})};
@@ -98,6 +74,27 @@ function crossrefRecord(item) {
     title:clean(list(item.title)[0]),journal:clean(list(item['container-title'])[0]),
     authors:list(item.author).map(a=>clip(a?.name||[a?.given,a?.family].filter(v=>typeof v==='string').join(' '),150)).filter(Boolean),
     publication_dates,editorial:editorial(notices,clip(item.type,80)?[clip(item.type,80)]:[]),
+  });
+}
+
+function dataciteRecord(item) {
+  const a=item?.attributes;
+  const doi=canonicalDoi(item?.id);
+  if(item?.type!=='dois'||!doi||canonicalDoi(a?.doi)!==doi)throw mismatch();
+  if(a.state==='registered'||a.state==='draft'){
+    throw new ReaderError('not_found','DataCite did not supply public metadata for this DOI.');
+  }
+  if(a.state!=='findable')throw bad();
+  const year=a.publicationYear;
+  const titles=list(a.titles);
+  return record({
+    source:'datacite',source_url:'https://doi.org/'+encodedDoi(doi),ids:{doi,pmid:null},
+    title:clean(titles.find(title=>!title?.titleType&&typeof title?.title==='string')?.title??titles[0]?.title),
+    journal:null,publisher:clip(typeof a.publisher==='string'?a.publisher:a.publisher?.name),
+    resource_type:clip(a.types?.resourceTypeGeneral,80),
+    authors:list(a.creators).map(creator=>clip(creator?.name,150)).filter(Boolean),
+    publication_dates:Number.isInteger(year)&&year>=1&&year<=9999?[{kind:'publication_year',parts:[year]}]:[],
+    editorial:editorial([]),
   });
 }
 
@@ -179,6 +176,7 @@ export function createPaperClient({json=getJson,bytes=getBytes,arxivEnabled=proc
   intervals={crossref:1100,europe_pmc:1100}}={}) {
   const crossref=pace(intervals.crossref);
   const europePmc=pace(intervals.europe_pmc);
+  const datacite=pace(intervals.datacite??1100);
   const arxiv=pace(intervals.arxiv??3100,{waitAfterRequest:true});
 
   async function queryArxiv(query,signal) {
@@ -222,6 +220,19 @@ export function createPaperClient({json=getJson,bytes=getBytes,arxivEnabled=proc
       return {records,total,missing_ids:ids.filter((_,index)=>isBook(items[index])),
         omitted_count:Math.min(limit,total)-items.length};
     }
+    if(source==='datacite'){
+      if(!/[\p{L}\p{N}]/u.test(query))throw new ReaderError('invalid_input','Supply at least one searchable word.');
+      const url=new URL(dataciteUrl);
+      url.search=new URLSearchParams({query:'titles.title:'+JSON.stringify(query),
+        'page[size]':String(limit),'fields[dois]':dataciteFields}).toString();
+      const data=await datacite(signal,()=>json(url,{signal}));
+      const items=data?.data;
+      const total=data?.meta?.total;
+      if(!Array.isArray(items)||items.length>limit||!Number.isSafeInteger(total)||total<items.length)throw bad();
+      const records=items.map(dataciteRecord);
+      if(new Set(records.map(item=>item.ids.doi)).size!==records.length)throw mismatch();
+      return {records,total,missing_ids:[],omitted_count:Math.min(limit,total)-items.length};
+    }
     const url=new URL(crossrefUrl);
     url.search=new URLSearchParams({'query.bibliographic':query,rows:String(limit)}).toString();
     const data=await crossref(signal,()=>json(url,{signal}));
@@ -249,16 +260,42 @@ export function createPaperClient({json=getJson,bytes=getBytes,arxivEnabled=proc
     return {status,query,limit,...(source==='pubmed'?{requested_source:source}:{}),coverage:'single_bounded_batch_per_source',retrieved_at:now(),sources,groups,
       ...(failed?{error:sources[0].error}:{})};
   }
-  async function getPaper({id},signal=AbortSignal.timeout(15_000)) {
+  async function getPaper({id,source,include_references=false,include_citations=false,citation_limit=4},deadline) {
+    const signal=deadline??AbortSignal.timeout(15_000);
     const input=id.trim();
     const pmid=input.replace(/^pmid:/i,'');
+    const pmcid=pmcidPattern.test(input)?input.toUpperCase():null;
+    const kinds=[...(include_references?['references']:[]),...(include_citations?['citations']:[])];
     try {
-      if(pmidPattern.test(pmid)){
-        const {items,ids,total}=await searchEuropePmc('EXT_ID:'+pmid,2,signal);
+      if(kinds.length&&(source||(!pmidPattern.test(pmid)&&!pmcid))){
+        throw new ReaderError('invalid_input','Europe PMC relationship lookups require a PMID or PMCID.');
+      }
+      if(source==='datacite'){
+        const doi=canonicalDoi(input.replace(/^doi:/i,''));
+        if(!doi)throw new ReaderError('invalid_input','Use a DOI for DataCite lookup.');
+        const url=new URL(dataciteUrl+'/'+encodedDoi(doi));
+        url.searchParams.set('fields[dois]',dataciteFields);
+        const data=await datacite(signal,()=>json(url,{signal}));
+        const result=dataciteRecord(data?.data);
+        if(result.ids.doi!==doi)throw mismatch();
+        return {status:'ok',record:result};
+      }
+      if(pmidPattern.test(pmid)||pmcid){
+        const {items,ids,total}=await searchEuropePmc(pmcid?'PMCID:'+pmcid:'EXT_ID:'+pmid,2,signal);
         if(total===0)throw missing();
-        if(total!==1||ids.length!==1||ids[0]!==pmid)throw mismatch();
-        if(isBook(items[0]))throw new ReaderError('unsupported_record','This PMID refers to a book record outside the reader scope.');
-        return {status:'ok',record:europePmcRecord(items[0],pmid)};
+        if(total!==1||ids.length!==1||(pmcid?items[0].pmcid!==pmcid:ids[0]!==pmid))throw mismatch();
+        if(isBook(items[0]))throw new ReaderError('unsupported_record','This identifier refers to a book record outside the reader scope.');
+        const result=europePmcRecord(items[0],ids[0]);
+        if(pmcid)result.ids.pmcid=pmcid;
+        if(!kinds.length)return {status:'ok',record:result};
+        const relations={};
+        for(const kind of kinds){
+          const relationSignal=deadline??AbortSignal.timeout(15_000);
+          relations[kind]=await readEuropePmcRelations({source:'MED',id:ids[0],kind,limit:citation_limit,signal:relationSignal},
+            (url,options)=>europePmc(relationSignal,()=>json(url,options)));
+        }
+        return {status:Object.values(relations).some(relation=>relation.status==='error'||relation.status==='partial')?'partial':'ok',
+          record:result,relations};
       }
       const arxivKey=arxivId(input);
       if(arxivKey){
@@ -271,7 +308,7 @@ export function createPaperClient({json=getJson,bytes=getBytes,arxivEnabled=proc
         return {status:'ok',record:arxivRecord(item)};
       }
       const doi=canonicalDoi(input.replace(/^doi:/i,''));
-      if(!doi)throw new ReaderError('invalid_input','Use a DOI, PMID, or arXiv ID.');
+      if(!doi)throw new ReaderError('invalid_input','Use a DOI, PMID, PMCID or arXiv ID.');
       const url=new URL(crossrefUrl+'/'+encodedDoi(doi));
       const data=await crossref(signal,()=>json(url,{signal}));
       if(data?.status!=='ok')throw bad();

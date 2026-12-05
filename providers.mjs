@@ -61,7 +61,7 @@ function feedKey(tag) {
   if (tag.uri === '' || tag.uri === atom || tag.uri === rss1) return tag.local;
   return '';
 }
-export function readFeed(xml,url,limit) {
+export function readFeed(xml,url,limit,query) {
   const parser = new SaxesParser({xmlns:true});
   const stamp = retrieved();
   const stack = [];
@@ -144,5 +144,9 @@ export function readFeed(xml,url,limit) {
   });
   parser.write(xml).close();
   if (!format) throw malformed();
-  return {source_url:url.href,published_at:null,retrieved_at:stamp,items,truncated:observed>limit};
+  const result={source_url:url.href,published_at:null,retrieved_at:stamp,items,truncated:observed>limit};
+  if(query===undefined)return result;
+  const literal=query.toLowerCase();
+  const matches=items.filter(({title,body})=>title?.toLowerCase().includes(literal)||body.toLowerCase().includes(literal));
+  return {...result,items:matches,query,entries_scanned:items.length};
 }

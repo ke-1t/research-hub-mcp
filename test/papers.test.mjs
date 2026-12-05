@@ -17,7 +17,7 @@ const med={source:'MED',id:'42',pmid:'42',doi,title:'A synthetic title',
     {type:'Erratum for',source:'MED',id:'45'},
   ]},abstractText:'Do not expose this abstract.',fullTextUrlList:{fullTextUrl:[{url:'https://example.invalid/full'}]}};
 const ep=(items,total=items.length)=>({hitCount:total,resultList:{result:items}});
-const reader=json=>createPaperClient({json,intervals:{crossref:0,europe_pmc:0}});
+const reader=json=>createPaperClient({json,intervals:{crossref:0,europe_pmc:0,datacite:0}});
 
 test('bibliographic grouping keeps Europe PMC provenance and editorial direction',async()=>{
   const c=reader(async url=>{
@@ -103,4 +103,73 @@ test('a genuine zero, provider throttle and the PubMed search alias stay distinc
   assert.equal((await c.getPaper({id:'42'})).error.kind,'not_found');
   assert.equal(crossrefCalls,2);
   assert.equal(epCalls,3);
+});
+
+test('DataCite returns public dataset metadata, with exact DOI identity and scoped search outcomes',async()=>{
+  const query=`Synthetic's "dataset"`;
+  const dataset={id:doi,type:'dois',attributes:{doi,state:'findable',titles:[{title:'Synthetic dataset'}],
+    publisher:{name:'Example repository'},creators:[{name:'Example Author'}],publicationYear:2026,
+    types:{resourceTypeGeneral:'Dataset'},url:'https://example.invalid/asset'}};
+  const data=(items,total=items.length)=>({meta:{total},data:items});
+  const c=reader(async url=>{
+    assert.equal(url.origin,'https://api.datacite.org');
+    assert.ok(url.searchParams.get('fields[dois]').includes('publicationYear'));
+    if(url.pathname==='/dois'){
+      assert.equal(url.searchParams.get('query'),'titles.title:'+JSON.stringify(query));
+      assert.equal(url.searchParams.get('page[size]'),'2');
+      return data([dataset],2);
+    }
+    assert.equal(url.pathname,'/dois/'+doi);
+    return {data:dataset};
+  });
+  const batch=await c.searchPapers({query,source:'datacite',limit:2});
+  assert.equal(batch.status,'partial');
+  assert.equal(batch.sources[0].omitted_count,1);
+  const exact=await c.getPaper({id:'doi:'+doi.toUpperCase(),source:'datacite'});
+  assert.equal(exact.record.source,'datacite');
+  assert.equal(exact.record.publisher,'Example repository');
+  assert.equal(exact.record.resource_type,'Dataset');
+  assert.deepEqual(exact.record.publication_dates,[{kind:'publication_year',parts:[2026]}]);
+  assert.ok(!JSON.stringify(exact).includes('example.invalid/asset'));
+  const wrong=reader(async()=>({data:{...dataset,id:'10.1234/other'}}));
+  assert.equal((await wrong.getPaper({id:doi,source:'datacite'})).error.kind,'identity_mismatch');
+  const unavailable=reader(async()=>({data:{...dataset,attributes:{...dataset.attributes,state:'registered'}}}));
+  assert.equal((await unavailable.getPaper({id:doi,source:'datacite'})).error.kind,'not_found');
+  const zero=reader(async()=>data([]));
+  assert.equal((await zero.searchPapers({query:'synthetic dataset',source:'datacite'})).status,'empty');
+  const limited=reader(async()=>{throw new ReaderError('rate_limited','Rate limited',429);});
+  assert.equal((await limited.searchPapers({query:'synthetic dataset',source:'datacite'})).error.kind,'rate_limited');
+});
+
+test('PMCID lookup requires an exact Europe PMC MED link and reports the matched PMCID',async()=>{
+  const a=reader(async url=>{
+    assert.equal(url.searchParams.get('query'),'PMCID:PMC123 AND SRC:MED');
+    return ep([{...med,pmcid:'PMC123'}]);
+  });
+  const status=await a.getPaper({id:'pmc123'});
+  assert.equal(status.status,'ok');
+  assert.deepEqual(status.record.ids,{pmid:'42',pmcid:'PMC123',doi});
+  const wrong=reader(async()=>ep([{...med,pmcid:'PMC456'}]));
+  assert.equal((await wrong.getPaper({id:'PMC123'})).error.kind,'identity_mismatch');
+});
+
+test('Europe PMC relations are opt-in and partial failures retain the exact paper record',async()=>{
+  const requests=[];
+  const c=reader(async url=>{
+    requests.push(url.pathname);
+    if(url.pathname.endsWith('/search'))return ep([med]);
+    assert.equal(url.searchParams.get('pageSize'),'2');
+    if(url.pathname.endsWith('/references'))return {hitCount:0,referenceList:{reference:[]}};
+    throw new ReaderError('upstream_denied','Restricted',403);
+  });
+  const exact=await c.getPaper({id:'42'});
+  assert.equal(exact.relations,undefined);
+  assert.equal(requests.length,1);
+  const result=await c.getPaper({id:'42',include_references:true,include_citations:true,citation_limit:2});
+  assert.equal(result.status,'partial');
+  assert.equal(result.record.ids.pmid,'42');
+  assert.equal(result.relations.references.status,'empty');
+  assert.equal(result.relations.citations.error.upstream_status,403);
+  assert.deepEqual(requests.slice(2),['/europepmc/webservices/rest/MED/42/references','/europepmc/webservices/rest/MED/42/citations']);
+  assert.equal((await c.getPaper({id:doi,include_citations:true})).error.kind,'invalid_input');
 });

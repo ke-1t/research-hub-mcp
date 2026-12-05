@@ -75,3 +75,18 @@ test('reads an RSS 1.0 item and its Dublin Core publication date', () => {
   assert.equal(result.items[0].body,'Example text');
   assert.equal(result.truncated,false);
 });
+
+test('feed keyword matches only titles and visible bodies within the sampled entries', () => {
+  const xml='<rss><channel>' +
+    '<item><title>First</title><description>Source &amp; proof</description></item>' +
+    '<item><title>Other</title><description>Off-topic</description></item>' +
+    '<item><title>Source match outside sample</title></item></channel></rss>';
+  const url=new URL('https://example.org/feed');
+  const result=readFeed(xml,url,2,'SOURCE &amp;');
+  assert.equal(result.entries_scanned,2);
+  assert.deepEqual(result.items,[]);
+  assert.equal(result.truncated,true);
+  const matches=readFeed(xml,url,2,'SOURCE &');
+  assert.deepEqual(matches.items.map(item=>item.title),['First']);
+  assert.equal(readFeed(xml,url,2).entries_scanned,undefined);
+});

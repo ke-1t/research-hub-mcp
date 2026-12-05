@@ -44,6 +44,11 @@ test('Bluesky uses canonical post and reports blocked replies without fabricatin
  assert.equal(r.comments[0].unavailable_reason,'blocked');
  assert.equal(r.comments[0].original_text,null);
  await assert.rejects(readBluesky({post:uri,limit:2,depth:2},async()=>({thread:{post:{...post,uri:uri+'x'}}})),{kind:'invalid_upstream_response'});
+ const restricted={...post,labels:[{val:'!no-unauthenticated'}]};
+ await assert.rejects(readBluesky({post:uri},async()=>({thread:{post:restricted}})),{kind:'upstream_denied'});
+ const hidden=await readBluesky({post:uri},async()=>({thread:{post,replies:[{post:{...restricted,uri:uri+'2'}}]}}));
+ assert.equal(hidden.comments[0].unavailable_reason,'blocked');
+ assert.equal(hidden.comments[0].original_text,null);
 });
 
 const feedActor={handle:'fixture.example.org',did:'did:plc:example'};

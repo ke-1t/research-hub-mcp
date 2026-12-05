@@ -1,17 +1,19 @@
 # Research Hub MCP
 
-Research Hub MCP is a local, read-only stdio server for public feeds, Hacker News, Bluesky, and scholarly metadata. It exposes eight tools and requires no API key, account, browser, or database.
+Research Hub MCP is a local, read-only stdio server for public feeds, Hacker News, Bluesky, YouTube embed metadata, and research discovery. It exposes ten tools and requires no API key, account, browser, or database.
 
 | Tool | What it reads |
 | --- | --- |
-| `read_rss_feed` | Up to 10 entries from one authorized public HTTPS RSS 1.0, RSS 2.0, or Atom feed. The feed must be UTF-8. |
+| `read_rss_feed` | Up to 10 entries from one authorized public HTTPS RSS 1.0, RSS 2.0, or Atom feed, optionally filtered by a literal keyword. |
 | `read_hacker_news` | One item and a bounded reply tree from the official Hacker News API. |
 | `search_hacker_news` | One relevance-ranked page of stories from Algolia HN Search. |
 | `read_bluesky_post` | One public post and a bounded reply tree from Bluesky's public AppView. Media and quotes are references. |
 | `read_bluesky_author_feed` | One page of original public posts by a Bluesky handle or DID, with an optional continuation cursor. |
 | `search_bluesky_actors` | Up to 10 public Bluesky account candidates from the AppView search index. |
-| `search_papers` | Bounded keyword search in Crossref, Europe PMC's PubMed-indexed collection, or both, plus opt-in arXiv title search. Defaults to Crossref. |
-| `get_paper` | Bibliographic metadata by DOI, PMID, or opt-in arXiv ID, including a requested version. |
+| `get_youtube_video` | YouTube title and channel for one embeddable video ID or URL, from the provider's oEmbed response. |
+| `search_papers` | Bounded search in Crossref, Europe PMC, DataCite, or opt-in arXiv. Defaults to Crossref. |
+| `get_paper` | Metadata by DOI, PMID, PMCID, or opt-in arXiv ID, including a requested version. |
+| `search_research_organizations` | ROR organization name search or exact lookup by ROR identifier. |
 
 The server needs a network connection when a tool runs. It reads the feed URL you provide, or sends the identifier or search terms to the provider listed for that tool. Supply material you are authorized to access and process. See [provider conditions and limits](docs/providers.md) before storing or sharing results.
 
@@ -37,7 +39,7 @@ In a client that supports local stdio MCP servers, set the command to your Node 
 }
 ```
 
-The client starts the process and should list eight tools. To try it, call `read_rss_feed` with a public feed URL whose publisher permits your use and set `limit` to `1`.
+The client starts the process and should list ten tools. To try it, call `read_rss_feed` with a public feed URL whose publisher permits your use and set `limit` to `1`.
 
 To start the stdio server directly, run `npm start` from the source directory. An MCP client handles the protocol exchange over stdin and stdout.
 
@@ -75,6 +77,10 @@ Crossref works out of the box. Use `search_papers` with a keyword and an optiona
 
 Select `europe_pmc` or `all` in `search_papers`, or pass a PMID such as `PMID:13054692` to `get_paper`. The `pubmed` search selector is an alias for the PubMed-indexed collection in Europe PMC. Responses identify the actual provider as `europe_pmc`. Europe PMC has its own index, ranking, date fields, and coverage.
 
+Select `source: "datacite"` in either tool for public DataCite DOI metadata. The search matches titles and includes research outputs such as datasets and software. For an exact Europe PMC lookup by PMCID, pass an ID such as `PMC3812051`. This resolves records with an exact PMCID and a PubMed-indexed match. Use `include_references` or `include_citations` with a PMID or PMCID for separate, bounded relationship results.
+
+Use `search_research_organizations` with an organization name to find ROR candidates, or with a ROR ID or URL to retrieve a specific registry entry.
+
 The tools return bibliographic metadata and provider-reported editorial notices. Scholarly records never include abstracts, article full text, or PDFs. When both providers report an exact identifier in a search, their records remain separate inside the same group. Missing or conflicting metadata and unknown editorial status should be preserved when you cite results. See [scholarly provider coverage and limits](docs/providers.md#scholarly-metadata).
 
 For PubMed-indexed records, cite the returned Europe PMC source link. Publisher and author rights may apply to scholarly material. [Europe PMC copyright](https://europepmc.org/Copyright)
@@ -89,11 +95,17 @@ Call `read_bluesky_author_feed` with an `actor` such as `bsky.app` and a `limit`
 
 Use `search_bluesky_actors` with a `query` to find account candidates by keyword. AppView's index supplies the DID, handle when available, display name and profile link. Check the profile link before relying on an identity match and use the DID for a subsequent author lookup. See [Bluesky coverage and limits](docs/providers.md#bluesky-author-feed).
 
+### V2EX and YouTube
+
+For V2EX recent topics, pass the [official Atom feed](https://www.v2ex.com/index.xml) to `read_rss_feed`. The optional `query` matches a literal string in the titles and visible bodies of the first `limit` entries, so a search can yield fewer results. The same tool reads official node feeds.
+
+Use `get_youtube_video` with an explicit video URL or ID for embed metadata. Attribute returned titles and channel names to YouTube. See [provider conditions](docs/providers.md).
+
 ## Read the results
 
 Use `source_url` to attribute each item. `published_at` may be null when the source omits a date or supplies conflicting dates. `retrieved_at` records retrieval time. A partial reply tree, a clipped body, or an empty search page describes only the data observed. A request failure does not establish that an item is absent from every source.
 
-Treat returned titles, text, and links as untrusted data. The server has no sign-in, write actions, general web article extraction, video or caption processing, or Bluesky post text search. Links in a result do not imply that the linked pages or media were fetched.
+Treat returned titles, text, and links as untrusted data. Current coverage includes read-only feeds, community posts, embed metadata and research metadata. Links in a result do not imply that the linked pages or media were fetched.
 
 An invalid request needs a different input. An access denial means the provider declined the request. A rate-limit response tells you to pause and follow the provider's limits. See [retrieval errors](docs/providers.md#retrieval-errors) for how to interpret incomplete or unsuccessful lookups.
 
