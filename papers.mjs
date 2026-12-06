@@ -1,5 +1,5 @@
 import { DomUtils, parseDocument } from 'htmlparser2';
-import { getBytes, getJson, pace, ReaderError } from './network.mjs';
+import { getBytes, getJson, pace, ReaderError, safeUrl } from './network.mjs';
 import { arxivId, parseArxivFeed } from './arxiv.mjs';
 import { readEuropePmcRelations } from './europe-pmc-relations.mjs';
 import { readLicensedPaper } from './licensed-paper.mjs';
@@ -9,6 +9,13 @@ const europePmcUrl = 'https://www.ebi.ac.uk/europepmc/webservices/rest/search';
 const dataciteUrl = 'https://api.datacite.org/dois';
 const dataciteFields = 'doi,titles,creators,publicationYear,types,publisher,state';
 const dataciteResourceTypes = new Map([['dataset','Dataset'],['software','Software']]);
+const dataciteRelationTypes = new Set(['IsSupplementTo','IsSupplementedBy','IsPartOf','HasPart','IsVersionOf','IsNewVersionOf']);
+const dataciteIdentifierTypes = new Set([
+  'ARK','arXiv','bibcode','CSTR','DOI','EAN13','EISSN','Handle','IGSN','ISBN','ISSN','ISTC','LISSN',
+  'LSID','PMID','PURL','RAiD','RRID','SWHID','UPC','URL','URN','w3id',
+]);
+const dataciteUrlIdentifierTypes = new Set(['URL','PURL','w3id']);
+const maxDataciteRelations = 20;
 const arxivUrl = 'https://export.arxiv.org/api/query';
 const identityKeys = ['doi','pmid','arxiv'];
 export const maxArxivStart = 1000;
@@ -98,6 +105,50 @@ function dataciteRecord(item) {
     publication_dates:Number.isInteger(year)&&year>=1&&year<=9999?[{kind:'publication_year',parts:[year]}]:[],
     editorial:editorial([]),
   });
+}
+
+function dataciteRelatedIdentifiers(sourceDoi, rows) {
+  const result={source:'datacite',source_doi:sourceDoi,direction:'source_to_related',
+    status:'empty',reported_count:null,invalid_count:0,out_of_scope_count:0,truncated:false,items:[]};
+  if(!Array.isArray(rows)){
+    result.status=rows===undefined?'missing':'invalid';
+    return result;
+  }
+  result.reported_count=rows.length;
+  for(const row of rows){
+    const {relationType,relatedIdentifierType,relatedIdentifier}=row??{};
+    if(typeof relationType!=='string'||!/^[A-Z][A-Za-z]{0,59}$/.test(relationType)){
+      result.invalid_count++;
+      continue;
+    }
+    if(!dataciteRelationTypes.has(relationType)){
+      result.out_of_scope_count++;
+      continue;
+    }
+    if(!dataciteIdentifierTypes.has(relatedIdentifierType)||
+       typeof relatedIdentifier!=='string'||!relatedIdentifier||relatedIdentifier.length>2048||
+       /[\s\\\p{C}]/u.test(relatedIdentifier)){
+      result.invalid_count++;
+      continue;
+    }
+    const doi=relatedIdentifierType==='DOI'?canonicalDoi(relatedIdentifier):null;
+    if((relatedIdentifierType==='DOI'&&(!doi||doi===sourceDoi))||
+       (relatedIdentifierType==='PMID'&&!pmidPattern.test(relatedIdentifier))||
+       (dataciteUrlIdentifierTypes.has(relatedIdentifierType)&&
+        (!safeUrl(relatedIdentifier)||relatedIdentifier.includes('#')))){
+      result.invalid_count++;
+      continue;
+    }
+    if(result.items.length===maxDataciteRelations){
+      result.truncated=true;
+      continue;
+    }
+    result.items.push({relation_type:relationType,identifier:relatedIdentifier,identifier_type:relatedIdentifierType});
+  }
+  if(result.truncated||result.invalid_count)result.status='partial';
+  else if(result.items.length)result.status='ok';
+  else if(result.out_of_scope_count)result.status='out_of_scope';
+  return result;
 }
 
 function europePmcId(item) {
@@ -270,13 +321,20 @@ export function createPaperClient({json=getJson,bytes=getBytes,arxivEnabled=proc
     return {status,query,limit,...(source==='pubmed'?{requested_source:source}:{}),coverage:'single_bounded_batch_per_source',retrieved_at:now(),sources,groups,
       ...(failed?{error:sources[0].error}:{})};
   }
-  async function getPaper({id,source,include_references=false,include_citations=false,citation_limit=4,citation_page},deadline) {
+  async function getPaper({id,source,include_references=false,include_citations=false,include_related_identifiers=false,
+    citation_limit=4,citation_page},deadline) {
     const signal=deadline??AbortSignal.timeout(15_000);
     const input=id.trim();
     const pmid=input.replace(/^pmid:/i,'');
     const pmcid=pmcidPattern.test(input)?input.toUpperCase():null;
     const kinds=[...(include_references?['references']:[]),...(include_citations?['citations']:[])];
     try {
+      if(typeof include_related_identifiers!=='boolean'){
+        throw new ReaderError('invalid_input','Use true or false for include_related_identifiers.');
+      }
+      if(include_related_identifiers&&source!=='datacite'){
+        throw new ReaderError('invalid_input','Use include_related_identifiers only with source datacite.');
+      }
       if(citation_page!==undefined&&!kinds.length)
         throw new ReaderError('invalid_input','Use citation_page with include_references or include_citations.');
       if(kinds.length&&(source||(!pmidPattern.test(pmid)&&!pmcid))){
@@ -286,10 +344,15 @@ export function createPaperClient({json=getJson,bytes=getBytes,arxivEnabled=proc
         const doi=canonicalDoi(input.replace(/^doi:/i,''));
         if(!doi)throw new ReaderError('invalid_input','Use a DOI for DataCite lookup.');
         const url=new URL(dataciteUrl+'/'+encodedDoi(doi));
-        url.searchParams.set('fields[dois]',dataciteFields);
+        url.searchParams.set('fields[dois]',include_related_identifiers?dataciteFields+',relatedIdentifiers':dataciteFields);
         const data=await datacite(signal,()=>json(url,{signal}));
         const result=dataciteRecord(data?.data);
         if(result.ids.doi!==doi)throw mismatch();
+        if(include_related_identifiers){
+          const related=dataciteRelatedIdentifiers(doi,data.data.attributes.relatedIdentifiers);
+          const status=['missing','invalid','partial'].includes(related.status)?'partial':'ok';
+          return {status,record:result,relations:{related_identifiers:related}};
+        }
         return {status:'ok',record:result};
       }
       if(pmidPattern.test(pmid)||pmcid){
