@@ -20,15 +20,15 @@ function parseTrack(bytes) {
   try{text=new TextDecoder('utf-8',{fatal:true}).decode(bytes);}catch{throw invalid();}
   const [header,...blocks]=text.replace(/\r\n?/g,'\n').trimEnd().split(/\n{2,}/);
   const [signature,...metadata]=header.split('\n');
-  if(!/^WEBVTT(?:[ \t].*)?$/.test(signature)||header.includes('-->')||
-     metadata.some(line=>/^X-TIMESTAMP-MAP\b/i.test(line)))throw invalid();
+  if(!/^WEBVTT(?:[ \t].*)?$/.test(signature)||
+     metadata.some(line=>line.includes('-->')||/^X-TIMESTAMP-MAP\b/i.test(line)))throw invalid();
 
   const cues=[];
   let skipped=0;
   let previousStart=0;
   for(const block of blocks){
     const lines=block.split('\n');
-    if(/^NOTE(?:[ \t]|$)/.test(lines[0])||(['STYLE','REGION'].includes(lines[0])&&!lines[1]?.includes('-->')))continue;
+    if(!block.includes('-->')&&/^(?:NOTE(?:[ \t]|$)|(?:STYLE|REGION)[ \t]*$)/.test(lines[0]))continue;
     const timingIndex=lines[0].includes('-->')?0:1;
     const timing=/^(\S+)[ \t]+-->[ \t]+(\S+)(?:[ \t]+.*)?$/.exec(lines[timingIndex]??'');
     const start=timing?timestamp(timing[1]):null;
@@ -36,7 +36,11 @@ function parseTrack(bytes) {
     if(start===null||end===null||end<=start||start<previousStart){skipped++;continue;}
 
     const payload=lines.slice(timingIndex+1).join('\n');
-    const plain=DomUtils.textContent(parseDocument(payload.replace(/<\d{2,}(?::\d{2}){1,2}\.\d{3}>/g,''))).trim();
+    const document=parseDocument(payload.replace(/<\d{2,}(?::\d{2}){1,2}\.\d{3}>/g,''));
+    for(const annotation of DomUtils.findAll(node=>node.name==='rt',document.children)){
+      DomUtils.removeElement(annotation);
+    }
+    const plain=DomUtils.textContent(document).trim();
     if(!plain){skipped++;continue;}
     let content=plain.slice(0,maxCueChars);
     if(/[\uD800-\uDBFF]$/.test(content))content=content.slice(0,-1);

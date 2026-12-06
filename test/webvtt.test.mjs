@@ -64,3 +64,13 @@ test('restricts source URLs and redirects, checks media type and propagates acce
       error=>error instanceof ReaderError&&error.kind===kind&&error.upstreamStatus===status);
   }
 });
+
+test('accepts a descriptive header and NOTE cue ID, retaining ruby base text',async()=>{
+  const text='WEBVTT opening --> closing\n\nSTYLE \t\n::cue { color: white }\n\n'+
+    'NOTE omitted comment\n\nNOTE Intro\n00:01.000 --> 00:02.000\n'+
+    '<ruby>漢<rt>かん</rt>字<rt>じ</rt></ruby>を読む';
+  const out=await readWebVtt({url},source(text));
+  assert.equal(out.status,'ok');
+  assert.equal(out.skipped_blocks,0);
+  assert.deepEqual(out.cues,[{start_ms:1000,end_ms:2000,text:'漢字を読む',text_truncated:false}]);
+});
