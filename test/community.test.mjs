@@ -273,3 +273,38 @@ test('Bluesky quotes omit detached and blocked display embeds even when raw refe
  assert.deepEqual(result.excluded,{unavailable:2,invalid:1});
  assert.equal(result.next_cursor,'next visible page');
 });
+
+test('Hacker News searches indexed comments only, with optional story scope and separate source links',async()=>{
+ const args={query:'compiler',kind:'comment',story_id:'42',page:1,limit:3};
+ const result=await searchHackerNews(args,async url=>{
+  assert.equal(url.origin+url.pathname,'https://hn.algolia.com/api/v1/search');
+  assert.deepEqual(Object.fromEntries(url.searchParams),{query:'compiler',page:'1',tags:'comment,story_42',hitsPerPage:'3'});
+  return {page:1,nbPages:3,hits:[
+   {objectID:'43',story_id:42,story_title:'Fixture Story',comment_text:'A &amp; B',_tags:['comment']},
+   {objectID:'44',story_id:41,comment_text:'Different story',_tags:['comment']},
+   {objectID:'45',story_id:42,comment_text:'Previously indexed',_tags:['comment'],deleted:true},
+  ]};
+ });
+ assert.equal(result.status,'partial');
+ assert.equal(result.coverage,'comment_index_page');
+ assert.equal(result.next_page,2);
+ assert.equal(result.omitted_count,2);
+ assert.equal(result.results[0].source_url,'https://news.ycombinator.com/item?id=43');
+ assert.equal(result.results[0].story_url,'https://news.ycombinator.com/item?id=42');
+ assert.equal(result.results[0].original_text,'A & B');
+ assert.equal(result.results[0].published_at,null);
+ assert.ok(!JSON.stringify(result).includes('Previously indexed'));
+});
+
+test('Hacker News comment index distinguishes empty and throttled results without altering story default',async()=>{
+ const result=await searchHackerNews({kind:'comment',query:'synthetic'},async url=>{
+  assert.equal(url.searchParams.get('tags'),'comment');
+  return {page:0,nbPages:0,hits:[]};
+ });
+ assert.deepEqual([result.status,result.omitted_count,result.next_page],['empty',0,null]);
+ await assert.rejects(searchHackerNews({query:'fixture',story_id:'42'},async()=>assert.fail('Unexpected request')),
+   {kind:'invalid_input'});
+ await assert.rejects(searchHackerNews({kind:'comment',query:'synthetic'},async()=>{
+  throw new ReaderError('rate_limited','fixture',429);
+ }),{kind:'rate_limited',upstreamStatus:429});
+});

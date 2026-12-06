@@ -7,7 +7,7 @@ Research Hub MCP is a local, read-only stdio server for public feeds, Hacker New
 | `discover_web_feeds` | Up to 5 RSS or Atom feed links declared by an authorized publisher page. |
 | `read_rss_feed` | Up to 10 entries from one authorized public HTTPS RSS 1.0, RSS 2.0, or Atom feed, optionally filtered by a literal keyword. |
 | `read_hacker_news` | One item and a bounded reply tree from the official Hacker News API. |
-| `search_hacker_news` | One relevance-ranked page of stories from Algolia HN Search. |
+| `search_hacker_news` | One relevance-ranked page of stories or comments from Algolia HN Search. |
 | `read_bluesky_post` | One public post and a bounded reply tree from Bluesky's public AppView. Media and quotes are references. |
 | `read_bluesky_quotes` | One page of public posts that quote a known Bluesky post, with a continuation cursor when available. |
 | `read_bluesky_author_feed` | One page of original public posts by a Bluesky handle or DID, with an optional continuation cursor. |
@@ -118,6 +118,10 @@ For PubMed-indexed records, cite the returned Europe PMC source link. Publisher 
 To use arXiv, set `RESEARCH_HUB_ARXIV_ENABLED=1` in the environment of a single MCP server process you control. Choose `source: "arxiv"` for title phrase searches or pass an ID such as `arxiv:1706.03762v1` to `get_paper`. The `all` selector covers Crossref and Europe PMC.
 
 The process runs one arXiv request at a time and waits at least 3.1 seconds after it finishes before starting the next. Keep one connection and at least three seconds between requests across all machines and processes you control, including other arXiv API, OAI-PMH, and RSS clients. Each process enforces its own spacing, so coordinate other clients or leave the integration disabled. [arXiv coverage and limits](docs/providers.md#arxiv-coverage)
+
+### Hacker News search
+
+Use `search_hacker_news` with a keyword to find stories. Set `kind: "comment"` to find indexed comments. Optionally supply a numeric `story_id` string to scope comment search to one story. Use the returned comment ID in `read_hacker_news` to check the current comment and its replies.
 
 ### Bluesky accounts and posts
 

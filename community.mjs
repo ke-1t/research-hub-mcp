@@ -70,17 +70,44 @@ export async function readHackerNews({item,limit=10,depth=2},fetch=getJson){
    coverage:'bounded_reply_tree',truncated};
 }
 
-export async function searchHackerNews({query,page=0,limit=5},fetch=getJson){
- const u=href('https://hn.algolia.com','/api/v1/search',{query,page,tags:'story',hitsPerPage:limit});
+export async function searchHackerNews({query,page=0,limit=5,kind='story',story_id},fetch=getJson){
+ if(!['story','comment'].includes(kind)||(story_id!==undefined&&
+    (kind!=='comment'||typeof story_id!=='string'||!num.test(story_id)))){
+  throw new ReaderError('invalid_input','Use a numeric story_id only when searching comments.');
+ }
+ const tags=story_id?kind+',story_'+story_id:kind;
+ const u=href('https://hn.algolia.com','/api/v1/search',{query,page,tags,hitsPerPage:limit});
  const d=await fetch(u);
  if(!Array.isArray(d?.hits)||d.page!==page||!Number.isSafeInteger(d.nbPages))throw malformed();
+ const next_page=page+1<d.nbPages&&page<19?page+1:null;
+ const metadata={...mk('hacker_news',story_id?hnUrl(story_id):hn+'/'),provider:'Algolia HN Search',query,page,next_page,limit,
+   sort:'relevance',truncated:page+1<d.nbPages};
+ if(kind==='comment'){
+  const results=[];
+  const seen=new Set();
+  for(const hit of d.hits.slice(0,limit)){
+   const id=hit?.objectID;
+   const story=String(hit?.story_id??'');
+   if(typeof id!=='string'||!num.test(id)||!num.test(story)||id===story||seen.has(id)||
+      (story_id&&story!==story_id)||!Array.isArray(hit._tags)||!hit._tags.includes('comment')||
+      hit.deleted===true||hit.dead===true)continue;
+   const text=plain(hit.comment_text)?.trim();
+   if(!text)continue;
+   seen.add(id);
+   results.push({source_id:id,source_url:hnUrl(id),story_id:story,story_url:hnUrl(story),
+     story_title:clip(hit.story_title,500),author:clip(hit.author,128),published_at:stamp(hit.created_at),
+     original_text:clip(text),text_truncated:text.length>1600});
+  }
+  const omitted_count=d.hits.length-results.length;
+  return {...metadata,coverage:'comment_index_page',status:omitted_count?'partial':results.length?'ok':'empty',
+    omitted_count,truncated:metadata.truncated||omitted_count>0,results};
+ }
  const results=d.hits.slice(0,limit).map(x=>{
   if(!num.test(x.objectID)||typeof x.title!=='string')throw malformed();
   return {source_id:x.objectID,source_url:hnUrl(x.objectID),title:clip(x.title,500),author:clip(x.author,128),published_at:stamp(x.created_at),
     original_language:null,original_text:html(x.story_text),text_truncated:(plain(x.story_text)?.length??0)>1600,external_url:safeUrl(x.url),reply_count:integer(x.num_comments)};
  });
- const next_page=page+1<d.nbPages&&page<19?page+1:null;
- return {...mk('hacker_news',hn+'/'),provider:'Algolia HN Search',query,page,next_page,limit,sort:'relevance',coverage:'search_page',truncated:page+1<d.nbPages,results};
+ return {...metadata,coverage:'search_page',results};
 }
 
 const atRx=/^at:\/\/(did:(?:plc|web):[A-Za-z0-9.:%_-]+|[A-Za-z0-9.-]+)\/app\.bsky\.feed\.post\/([A-Za-z0-9._~:-]{1,128})$/;
