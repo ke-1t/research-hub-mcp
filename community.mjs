@@ -178,6 +178,10 @@ function bskyAnonymousHidden(labels) {
    (!l.exp||!(Date.parse(l.exp)<=Date.now())));
 }
 
+const hiddenQuoteViews=new Set([
+ 'app.bsky.embed.record#viewBlocked','app.bsky.embed.record#viewDetached','app.bsky.embed.record#viewNotFound',
+]);
+
 export async function readBlueskyQuotes({post,limit=5,sort='latest',cursor},fetch=getJson) {
  const signal=AbortSignal.timeout(12_000);
  const uri=await resolveBlueskyPost(post,fetch,signal);
@@ -205,9 +209,15 @@ export async function readBlueskyQuotes({post,limit=5,sort='latest',cursor},fetc
    continue;
   }
   seen.add(entry.uri);
+  const embed=entry.embed;
+  const displayed=embed?.$type==='app.bsky.embed.recordWithMedia#view'?embed.record?.record:embed?.record;
   try{
-   if(bskyAnonymousHidden(entry.labels)||bskyAnonymousHidden(entry.author?.labels)){
+   if(bskyAnonymousHidden(entry.labels)||bskyAnonymousHidden(entry.author?.labels)||hiddenQuoteViews.has(displayed?.$type)){
     excluded.unavailable++;
+    continue;
+   }
+   if(displayed?.$type!=='app.bsky.embed.record#viewRecord'||displayed.uri!==uri){
+    excluded.invalid++;
     continue;
    }
    quotes.push({...bskyPost(entry,null,0),quote_url:postUrl(uri)});
