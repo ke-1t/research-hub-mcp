@@ -2,6 +2,7 @@ import { DomUtils, parseDocument } from 'htmlparser2';
 import { getBytes, getJson, pace, ReaderError } from './network.mjs';
 import { arxivId, parseArxivFeed } from './arxiv.mjs';
 import { readEuropePmcRelations } from './europe-pmc-relations.mjs';
+import { readLicensedPaper } from './licensed-paper.mjs';
 
 const crossrefUrl = 'https://api.crossref.org/works';
 const europePmcUrl = 'https://www.ebi.ac.uk/europepmc/webservices/rest/search';
@@ -328,7 +329,8 @@ export function createPaperClient({json=getJson,bytes=getBytes,arxivEnabled=proc
       return {status:'ok',record:result};
     }catch(error){return {status:'error',retrieved_at:now(),error:failure(error)};}
   }
-  return {searchPapers,getPaper};
+  const readPaper=input=>readLicensedPaper(input,{json,bytes,pace:europePmc});
+  return {searchPapers,getPaper,readPaper};
 }
 
-export const {searchPapers,getPaper}=createPaperClient();
+export const {searchPapers,getPaper,readPaper}=createPaperClient();
