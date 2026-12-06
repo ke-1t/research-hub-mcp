@@ -8,6 +8,7 @@ Research Hub MCP is a local, read-only stdio server for public feeds, Hacker New
 | `read_hacker_news` | One item and a bounded reply tree from the official Hacker News API. |
 | `search_hacker_news` | One relevance-ranked page of stories from Algolia HN Search. |
 | `read_bluesky_post` | One public post and a bounded reply tree from Bluesky's public AppView. Media and quotes are references. |
+| `read_bluesky_quotes` | One page of public posts that quote a known Bluesky post, with a continuation cursor when available. |
 | `read_bluesky_author_feed` | One page of original public posts by a Bluesky handle or DID, with an optional continuation cursor. |
 | `search_bluesky_actors` | Up to 10 public Bluesky account candidates from the AppView search index. |
 | `get_youtube_video` | YouTube title and channel for one embeddable video ID or URL, from the provider's oEmbed response. |
@@ -122,6 +123,8 @@ The process runs one arXiv request at a time and waits at least 3.1 seconds afte
 Call `read_bluesky_author_feed` with an `actor` such as `bsky.app` and a `limit` from 1 to 10 (default 5). It reads one AppView page and excludes replies, reposts, and pinned placements. When `has_more` is true, pass `next_cursor` as `cursor` for the same author to request the next page, even if this page yielded no posts. Use `read_bluesky_post` with a returned post ID to read its thread.
 
 Use `search_bluesky_actors` with a `query` to find account candidates by keyword. AppView's index supplies the DID, handle when available, display name and profile link. Check the profile link before relying on an identity match and use the DID for a subsequent author lookup. See [Bluesky coverage and limits](docs/providers.md#bluesky-author-feed).
+
+Use `read_bluesky_quotes` with the URL or AT URI of a known post to find public posts that quote it. Select `latest` or `top`. Pass any `next_cursor` with the same post and order. See [quote coverage](docs/providers.md#bluesky-quote-posts).
 
 ### V2EX and YouTube
 

@@ -17,10 +17,11 @@ test('stdio registers all public tools with bounded schemas', async () => {
     assert.equal(client.getServerVersion().version,manifest.version);
     const {tools}=await client.listTools();
     assert.deepEqual(tools.map(tool=>tool.name).sort(),
-      ['get_paper','get_youtube_video','read_bluesky_author_feed','read_bluesky_post','read_hacker_news','read_paper','read_rss_feed','read_webvtt_captions','search_bluesky_actors','search_earthquakes','search_hacker_news','search_papers','search_research_organizations']);
+      ['get_paper','get_youtube_video','read_bluesky_author_feed','read_bluesky_post','read_bluesky_quotes','read_hacker_news','read_paper','read_rss_feed','read_webvtt_captions','search_bluesky_actors','search_earthquakes','search_hacker_news','search_papers','search_research_organizations']);
     const expected={
       read_bluesky_author_feed:{required:'actor',properties:['actor','cursor','limit'],limit:[1,10]},
       search_bluesky_actors:{required:'query',properties:['limit','query'],limit:[1,10]},
+      read_bluesky_quotes:{required:'post',properties:['cursor','limit','post','sort'],limit:[1,10]},
       read_bluesky_post:{required:'post',properties:['depth','limit','post'],limit:[0,20],depth:[1,3]},
       read_hacker_news:{required:'item',properties:['depth','item','limit'],limit:[0,20],depth:[1,3]},
       read_webvtt_captions:{required:'url',properties:['limit','offset','track_revision','url'],limit:[1,10],offset:[0,50000]},
@@ -57,6 +58,8 @@ test('stdio registers all public tools with bounded schemas', async () => {
       ['read_bluesky_author_feed',{actor:'fixture.example.org',cursor:'invalid'}],
       ['search_bluesky_actors',{query:'   '}],
       ['read_bluesky_post',{post:'https://example.org/profile/example/post/42'}],
+      ['read_bluesky_quotes',{post:'https://example.org/profile/example/post/42'}],
+      ['read_bluesky_quotes',{post:'at://did:plc:fixture/app.bsky.feed.post/first',cursor:'bad\nvalue'}],
       ['read_hacker_news',{item:'https://example.org/item?id=42'}],
       ['search_hacker_news',{query:'   '}],
       ['search_earthquakes',{start_date:'2025-02-29',end_date:'2025-03-01'}],

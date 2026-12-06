@@ -8,7 +8,7 @@ import { maxWebVttOffset, readWebVtt } from './webvtt.mjs';
 import { getYouTubeVideo } from './youtube.mjs';
 import { searchResearchOrganizations } from './ror.mjs';
 import { searchEarthquakes } from './earthquakes.mjs';
-import { readHackerNews, searchHackerNews, readBluesky, readBlueskyAuthorFeed, searchBlueskyActors, blueskyCursorLength } from './community.mjs';
+import { readHackerNews, searchHackerNews, readBluesky, readBlueskyAuthorFeed, searchBlueskyActors, readBlueskyQuotes, blueskyCursorLength, blueskyQuoteCursor } from './community.mjs';
 import { searchPapers, getPaper, readPaper, maxArxivStart } from './papers.mjs';
 import { maxCitationPage } from './europe-pmc-relations.mjs';
 import manifest from './package.json' with { type: 'json' };
@@ -32,6 +32,11 @@ const definitions = {
   read_bluesky_post: {
     description:'Read a public Bluesky post and a bounded replies tree by bsky.app post URL or AT URI. Includes available quote and media references; does not download media. No search or reply pagination.',
     schema:z.strictObject({post:url,limit:replyLimit,depth:replyDepth}),run:readBluesky,
+  },
+  read_bluesky_quotes: {
+    description:'Read one bounded page of public posts that quote a supplied Bluesky post. Use next_cursor with the same post and order to continue.',
+    schema:z.strictObject({post:url,limit,sort:z.enum(['latest','top']).default('latest'),
+      cursor:z.string().regex(blueskyQuoteCursor).optional()}),run:readBlueskyQuotes,
   },
   read_bluesky_author_feed: {
     description:'Read one bounded page of original public top-level posts by a Bluesky handle or DID. Excludes replies, reposts and pinned placements. Pass next_cursor from the same author to continue one page at a time.',

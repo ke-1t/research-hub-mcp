@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {readHackerNews, searchHackerNews, readBluesky, readBlueskyAuthorFeed, searchBlueskyActors} from '../community.mjs';
+import {readHackerNews, searchHackerNews, readBluesky, readBlueskyAuthorFeed, searchBlueskyActors, readBlueskyQuotes} from '../community.mjs';
 import {ReaderError} from '../network.mjs';
 
 test('HN retains real parent IDs, distinguishes deleted nodes and bounds traversal',async()=>{
@@ -195,4 +195,81 @@ test('Bluesky author feed differentiates empty, hidden, missing, mismatched and 
   throw new ReaderError('rate_limited','Rate limited',429);
  }),{kind:'rate_limited',upstreamStatus:429});
  await assert.rejects(readBlueskyAuthorFeed({...args,limit:11},async()=>assert.fail('Unexpected request')),{kind:'invalid_input'});
+});
+
+const quoteTarget='at://did:plc:fixture/app.bsky.feed.post/target';
+const quoteRef=id=>'at://did:plc:another/app.bsky.feed.post/'+id;
+const quoteRecordView={$type:'app.bsky.embed.record#viewRecord',uri:quoteTarget};
+const quoteView=record=>({$type:'app.bsky.embed.record#view',record});
+const quoteMediaView=record=>({$type:'app.bsky.embed.recordWithMedia#view',record:quoteView(record)});
+const quotePost=(id,record={uri:quoteTarget})=>({
+ uri:quoteRef(id),author:{handle:'fixture.example.org'},
+ record:{text:'Synthetic quote',createdAt:'2025-01-01T00:00:00Z',embed:{record}},
+ embed:record.record?quoteMediaView(quoteRecordView):quoteView(quoteRecordView),
+});
+
+test('Bluesky quotes resolves a handle, verifies the target and preserves only matching quote records',async()=>{
+ const calls=[];
+ const out=await readBlueskyQuotes({post:'https://bsky.app/profile/fixture.example.org/post/target',
+   limit:4,sort:'top',cursor:'first page'},async (url,{signal})=>{
+   assert.equal(url.hostname,'public.api.bsky.app');
+   assert.ok(signal instanceof AbortSignal);
+   calls.push(url.pathname);
+   if(url.pathname.endsWith('resolveHandle')){
+     assert.equal(url.searchParams.get('handle'),'fixture.example.org');
+     return {did:'did:plc:fixture'};
+   }
+   if(url.pathname.endsWith('getPosts')){
+     assert.equal(url.searchParams.get('uris'),quoteTarget);
+     return {posts:[{uri:quoteTarget}]};
+   }
+   assert.deepEqual(Object.fromEntries(url.searchParams),{uri:quoteTarget,limit:'4',sort:'top',cursor:'first page'});
+   return {uri:quoteTarget,cursor:'second page',posts:[
+     quotePost('direct'),quotePost('with-media',{record:{uri:quoteTarget}}),
+     {...quotePost('hidden'),labels:[{val:'!no-unauthenticated'}]},
+     quotePost('wrong',{uri:quoteRef('different')}),
+   ]};
+ });
+ assert.deepEqual(calls,['/xrpc/com.atproto.identity.resolveHandle','/xrpc/app.bsky.feed.getPosts','/xrpc/app.bsky.feed.getQuotes']);
+ assert.equal(out.status,'partial');
+ assert.equal(out.target_id,quoteTarget);
+ assert.equal(out.next_cursor,'second page');
+ assert.deepEqual(out.excluded,{unavailable:1,invalid:1});
+ assert.deepEqual(out.quotes.map(quote=>quote.source_id),[quoteRef('direct'),quoteRef('with-media')]);
+ assert.ok(out.quotes.every(quote=>quote.quote_url===out.source_url));
+});
+
+test('Bluesky quotes distinguishes empty pages, unavailable or hidden targets, and provider denial',async()=>{
+ const args={post:quoteTarget};
+ const fetchQuote=reply=>async url=>url.pathname.endsWith('getPosts')?{posts:[{uri:quoteTarget}]}:reply;
+ assert.equal((await readBlueskyQuotes(args,fetchQuote({uri:quoteTarget,posts:[]}))).status,'empty');
+ await assert.rejects(readBlueskyQuotes(args,async()=>({posts:[]})),{kind:'not_found'});
+ await assert.rejects(readBlueskyQuotes(args,async()=>({
+   posts:[{uri:quoteTarget,author:{labels:[{val:'!hide'}]}}]
+ })),{kind:'upstream_denied'});
+ await assert.rejects(readBlueskyQuotes(args,fetchQuote({uri:quoteRef('wrong'),posts:[]})),{kind:'invalid_upstream_response'});
+ await assert.rejects(readBlueskyQuotes({...args,cursor:'same'},
+   fetchQuote({uri:quoteTarget,posts:[],cursor:'same'})),{kind:'invalid_upstream_response'});
+ for(const [kind,upstreamStatus] of [['upstream_denied',403],['rate_limited',429]]){
+  await assert.rejects(readBlueskyQuotes(args,async url=>{
+   if(url.pathname.endsWith('getPosts'))return {posts:[{uri:quoteTarget}]};
+   throw new ReaderError(kind,'fixture',upstreamStatus);
+  }),{kind,upstreamStatus});
+ }
+});
+
+
+test('Bluesky quotes omit detached and blocked display embeds even when raw references remain',async()=>{
+ const result=await readBlueskyQuotes({post:quoteTarget},async url=>{
+  if(url.pathname.endsWith('getPosts'))return {posts:[{uri:quoteTarget}]};
+  return {uri:quoteTarget,cursor:'next visible page',posts:[
+   {...quotePost('detached'),embed:quoteView({$type:'app.bsky.embed.record#viewDetached',uri:quoteTarget})},
+   {...quotePost('blocked'),embed:quoteMediaView({$type:'app.bsky.embed.record#viewBlocked',uri:quoteTarget})},
+   {...quotePost('mismatch'),embed:quoteView({...quoteRecordView,uri:quoteRef('different')})},
+  ]};
+ });
+ assert.equal(result.status,'partial');
+ assert.deepEqual(result.quotes,[]);
+ assert.deepEqual(result.excluded,{unavailable:2,invalid:1});
+ assert.equal(result.next_cursor,'next visible page');
 });

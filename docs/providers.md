@@ -10,7 +10,7 @@ Use this server for individual, authorized lookups. Public access does not grant
 | Publisher caption track | The client provides an authorized direct HTTPS `text/vtt` URL. The server contacts the publisher directly. | Up to 10 observed timestamped cues per page with a continuation tied to the track revision. Publisher reuse terms apply. |
 | Hacker News | Item ID sent to the official public Firebase API. | Up to 20 replies and depth 3. Deleted and dead rows omit text. A story that links off-site does not fetch that page. [Official Hacker News API](https://github.com/HackerNews/API) |
 | Algolia HN Search | Search query and page sent to the documented public HN Search API. | Up to 10 story results per page. Follow the provider's per-IP limits and stop on a rate-limit response. Content retains its original rights. [HN Search API](https://hn.algolia.com/api) |
-| Bluesky | Post identifier, author handle/DID, or account search query sent to the official public AppView. | One post with up to 20 replies and depth 3, one author page of up to 10 feed entries, or up to 10 account candidates. Image and video URLs are references only. [Official API](https://endpoints.bsky.app/) · [Rate limits](https://bsky.network/docs/rate-limits/) · [Bluesky Terms of Service](https://bsky.social/about/support/tos) |
+| Bluesky | Post identifier, author handle/DID, quote target, or account search query sent to the official public AppView. | One post with up to 20 replies and depth 3, one author page of up to 10 feed entries, up to 10 quote posts on one page, or up to 10 account candidates. Image and video URLs are references only. [Official API](https://endpoints.bsky.app/) · [Rate limits](https://bsky.network/docs/rate-limits/) · [Bluesky Terms of Service](https://bsky.social/about/support/tos) |
 
 ## Bluesky author feed
 
@@ -25,6 +25,12 @@ The Bluesky readers honor AppView's `!hide` and `!no-unauthenticated` labels. A 
 ### Bluesky account search
 
 `search_bluesky_actors` sends one anonymous request to `app.bsky.actor.searchActors` for up to 10 candidates. It preserves AppView's ranking, excludes entries hidden by visibility labels, and returns the indexed DID, handle, display name and profile URL. A reserved `handle.invalid` value is returned as a null handle. Use the DID for a subsequent author lookup. The provider can return approximate matches. A result is a candidate and carries no identity verification. The search covers accounts and returns a single bounded page.
+
+### Bluesky quote posts
+
+Supply a canonical Bluesky post URL or AT URI. The reader resolves a handle when needed and checks that AppView supplies the target to anonymous readers. It requests one AppView page ordered by newest first (`latest`) or likes (`top`), with a shared 12-second deadline. The reader validates each quote's target against AppView's display data and excludes restricted, detached, blocked or unavailable entries. Skipped entries make the page `partial`.
+
+Use `next_cursor` with the same post and order. Results reflect AppView's index and visibility rules. An empty page covers only that response. If AppView does not supply the target, the reader returns `not_found` without determining whether it was deleted. The same visibility, attribution and rate-limit guidance applies as for the author feed. [AppView quote API](https://github.com/bluesky-social/bsky/blob/main/lexicons/app/bsky/feed/getQuotes.json)
 
 ## Publisher captions
 
