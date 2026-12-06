@@ -11,7 +11,7 @@ Research Hub MCP is a local, read-only stdio server for public feeds, Hacker New
 | `read_bluesky_author_feed` | One page of original public posts by a Bluesky handle or DID, with an optional continuation cursor. |
 | `search_bluesky_actors` | Up to 10 public Bluesky account candidates from the AppView search index. |
 | `get_youtube_video` | YouTube title and channel for one embeddable video ID or URL, from the provider's oEmbed response. |
-| `search_papers` | Bounded search in Crossref, Europe PMC, DataCite, or opt-in arXiv. Defaults to Crossref. |
+| `search_papers` | Bounded search in Crossref, Europe PMC, DataCite, OpenAlex, or opt-in arXiv. Defaults to Crossref. |
 | `get_paper` | Metadata by DOI, PMID, PMCID, or opt-in arXiv ID, including a requested version. |
 | `read_paper` | A bounded excerpt from a Europe PMC article whose identity and CC BY 4.0 license can be verified. |
 | `search_research_organizations` | ROR organization name search or exact lookup by ROR identifier. |
@@ -97,6 +97,8 @@ Crossref works out of the box. Use `search_papers` with a keyword and an optiona
 Select `europe_pmc` or `all` in `search_papers`, or pass a PMID such as `PMID:13054692` to `get_paper`. The `pubmed` search selector is an alias for the PubMed-indexed collection in Europe PMC. Responses identify the actual provider as `europe_pmc`. Europe PMC has its own index, ranking, date fields, and coverage.
 
 Select `source: "datacite"` in either tool for public DataCite DOI metadata. To limit title search to datasets or software, pass `datacite_resource_type: "dataset"` or `"software"` with that source. For an exact Europe PMC lookup by PMCID, pass an ID such as `PMC3812051`. This resolves records with an exact PMCID and a PubMed-indexed match. Use `include_references` or `include_citations` with a PMID or PMCID for separate, bounded relationship results.
+
+Use `search_papers` with `source: "openalex"` to find indexed works, including conference papers and records without a DOI. The first results page carries the OpenAlex work link, available authors, venue, publication year, and OpenAlex citation count.
 
 Set `include_related_identifiers: true` with `source: "datacite"` in `get_paper` to see deposited relationships from that DOI to datasets, publications or other research outputs. Each relationship keeps the provider's type and target identifier. See [DataCite relationship coverage](docs/providers.md#datacite-relationships).
 

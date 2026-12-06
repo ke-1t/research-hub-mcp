@@ -49,6 +49,7 @@ Use the catalog for occasional historical lookups. This process spaces requests 
 | Source | Access | Coverage |
 | --- | --- | --- |
 | [Crossref REST API](https://www.crossref.org/documentation/retrieve-metadata/rest-api/) | Anonymous public pool over HTTPS. The server sends the search terms or exact DOI. | One relevance-ranked batch of up to 10 records, or one DOI. Includes deposited publication dates and reported update relations when available. |
+| [OpenAlex Works API](https://help.openalex.org/api/) | Anonymous HTTPS keyword search. The server sends the query and requests only bibliographic and citation metadata. | One page of up to 10 works from the core index, including records without a DOI. The OpenAlex metadata is CC0. |
 | [Europe PMC Articles REST API](https://europepmc.org/RestfulWebService) | Public HTTPS requests. The server sends the keywords or PMID. | Up to 10 first-page matches from `SRC:MED`, or an exact PMID. Keyword search matches all supplied words and uses Europe PMC's own index and ranking. |
 | [DataCite REST API](https://support.datacite.org/docs/rest-api) | Anonymous public API. The reader sends the title phrase or exact DOI and requests selected fields. | One bounded page or one Findable DOI. Includes deposited dataset and software metadata. [Rate limits](https://support.datacite.org/docs/rate-limit) · [CC0 metadata](https://support.datacite.org/docs/harvesting-datacite-doi-metadata) |
 | [ROR REST API](https://ror.readme.io/docs/rest-api) | Anonymous public API. The reader sends an organization name phrase or exact ROR ID. | One bounded search result or one registry entry. Returns the ROR display name, status, type and available locations. Name results are candidates. [ROR data and CC0](https://ror.org/about/) |
@@ -64,6 +65,12 @@ An exact PMCID lookup requires a unique PubMed-indexed record with the same PMCI
 With `source: "datacite"`, `search_papers` can filter the title search to records deposited as datasets or software. The filter uses DataCite's registered resource type. DataCite's CC0 waiver covers metadata. A DOI link leads to an asset or landing page with its own access and reuse conditions. A DOI absent from DataCite public results may be outside Findable coverage. [DataCite DOI filters](https://support.datacite.org/docs/api-queries)
 
 The metadata tools select citation fields and editorial notices and omit abstracts, article text, PDFs, and full-text links. Europe PMC's first publication date can be inferred by the provider from a partial date. Preserve the separately labeled journal issue date and avoid using a provider-inferred day as an exact source date. Use `source_url` for attribution and check the [Europe PMC copyright notice](https://europepmc.org/Copyright) and [Crossref metadata terms](https://www.crossref.org/documentation/retrieve-metadata/) before storing or sharing results.
+
+### OpenAlex search
+
+Select `source: "openalex"` in `search_papers`. Results are scoped to one relevance-ranked page of the default core index. The response includes the OpenAlex work link, any indexed DOI, publication year, author names, primary venue and its indexed citation count. A retraction flag is reported when OpenAlex sets it. Otherwise editorial status is unknown. Citation counts reflect OpenAlex's index. No abstracts or full text are requested.
+
+Calls use the provider's anonymous budget. The server spaces requests at least 1.1 seconds apart per process, includes queued time in the 15-second deadline, and honors the provider's backoff on HTTP 429. A provider result count describes its index. If OpenAlex stops the search at its own time limit, the result is `partial` with `provider_timed_out: true`, and the count and returned page cover only what it processed. [Authentication and rate limits](https://help.openalex.org/api/authentication/) · [Works attributes](https://help.openalex.org/data/works/attributes/)
 
 ### DataCite relationships
 

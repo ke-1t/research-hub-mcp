@@ -308,3 +308,57 @@ test('Europe PMC relations are opt-in and partial failures retain the exact pape
   assert.deepEqual(requests.slice(2),['/europepmc/webservices/rest/MED/42/references','/europepmc/webservices/rest/MED/42/citations']);
   assert.equal((await c.getPaper({id:doi,include_citations:true})).error.kind,'invalid_input');
 });
+
+test('OpenAlex search reads bounded metadata, including conference works without a DOI',async()=>{
+  const client=reader(async url=>{
+    assert.equal(url.origin+url.pathname,'https://api.openalex.org/works');
+    assert.deepEqual(Object.fromEntries(url.searchParams),{
+      search:'synthetic & title',page:'1',per_page:'2',
+      select:'id,doi,title,publication_year,primary_location,type,cited_by_count,authorships,is_retracted',
+    });
+    return {meta:{count:2},results:[
+      {id:'https://openalex.org/W123',doi:'https://doi.org/'+doi,title:'A synthetic work',
+        primary_location:{source:{type:'conference',display_name:'Fixture Conference'}},publication_year:2020,
+        type:'article',cited_by_count:0,authorships:[{author:{display_name:'Fixture Author'}}],
+        is_retracted:false,abstract_inverted_index:{private:[1]}},
+      {id:'https://openalex.org/W456',doi:null,title:'No DOI',is_retracted:true},
+    ]};
+  });
+  const out=await client.searchPapers({query:'synthetic & title',source:'openalex',limit:2});
+  assert.equal(out.status,'ok');
+  assert.equal(out.sources[0].source,'openalex');
+  const [first,second]=out.groups.map(group=>group.records[0]);
+  assert.equal(first.source_url,'https://openalex.org/W123');
+  assert.deepEqual(first.ids,{doi,pmid:null});
+  assert.equal(first.venue,'Fixture Conference');
+  assert.equal(first.journal,null);
+  assert.deepEqual(first.authors,['Fixture Author']);
+  assert.deepEqual(first.publication_dates,[{kind:'publication_year',parts:[2020]}]);
+  assert.equal(first.cited_by_count,0);
+  assert.equal(first.editorial.status,'unknown');
+  assert.equal(second.ids.doi,null);
+  assert.equal(second.editorial.status,'retracted');
+  assert.ok(!JSON.stringify(out).includes('abstract_inverted_index'));
+});
+
+test('OpenAlex distinguishes empty and incomplete pages, bad identity and throttling',async()=>{
+  const run=async response=>reader(async()=>{
+    if(response instanceof Error)throw response;
+    return response;
+  }).searchPapers({query:'fixture',source:'openalex'});
+  assert.equal((await run({meta:{count:0},results:[]})).status,'empty');
+  assert.equal((await run({meta:{count:2},results:[]})).status,'partial');
+  for(const results of [[],[{id:'https://openalex.org/W123'}]]){
+    const limited=await reader(async()=>({meta:{count:results.length,timed_out:true},results}))
+      .searchPapers({query:'fixture',source:'openalex',limit:1});
+    assert.equal(limited.status,'partial');
+    assert.equal(limited.sources[0].status,'partial');
+    assert.equal(limited.sources[0].provider_timed_out,true);
+    assert.equal(limited.sources[0].total,results.length);
+    assert.equal(limited.groups.length,results.length);
+  }
+  const wrong=await run({meta:{count:1},results:[{id:'https://example.org/W123'}]});
+  assert.equal(wrong.error.kind,'invalid_upstream_response');
+  const throttled=await run(new ReaderError('rate_limited','Limit reached.',429));
+  assert.deepEqual(throttled.error,{kind:'rate_limited',message:'Limit reached.',upstream_status:429});
+});
