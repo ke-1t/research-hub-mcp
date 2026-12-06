@@ -199,9 +199,13 @@ test('Bluesky author feed differentiates empty, hidden, missing, mismatched and 
 
 const quoteTarget='at://did:plc:fixture/app.bsky.feed.post/target';
 const quoteRef=id=>'at://did:plc:another/app.bsky.feed.post/'+id;
+const quoteRecordView={$type:'app.bsky.embed.record#viewRecord',uri:quoteTarget};
+const quoteView=record=>({$type:'app.bsky.embed.record#view',record});
+const quoteMediaView=record=>({$type:'app.bsky.embed.recordWithMedia#view',record:quoteView(record)});
 const quotePost=(id,record={uri:quoteTarget})=>({
  uri:quoteRef(id),author:{handle:'fixture.example.org'},
  record:{text:'Synthetic quote',createdAt:'2025-01-01T00:00:00Z',embed:{record}},
+ embed:record.record?quoteMediaView(quoteRecordView):quoteView(quoteRecordView),
 });
 
 test('Bluesky quotes resolves a handle, verifies the target and preserves only matching quote records',async()=>{
@@ -252,4 +256,20 @@ test('Bluesky quotes distinguishes empty pages, unavailable or hidden targets, a
    throw new ReaderError(kind,'fixture',upstreamStatus);
   }),{kind,upstreamStatus});
  }
+});
+
+
+test('Bluesky quotes omit detached and blocked display embeds even when raw references remain',async()=>{
+ const result=await readBlueskyQuotes({post:quoteTarget},async url=>{
+  if(url.pathname.endsWith('getPosts'))return {posts:[{uri:quoteTarget}]};
+  return {uri:quoteTarget,cursor:'next visible page',posts:[
+   {...quotePost('detached'),embed:quoteView({$type:'app.bsky.embed.record#viewDetached',uri:quoteTarget})},
+   {...quotePost('blocked'),embed:quoteMediaView({$type:'app.bsky.embed.record#viewBlocked',uri:quoteTarget})},
+   {...quotePost('mismatch'),embed:quoteView({...quoteRecordView,uri:quoteRef('different')})},
+  ]};
+ });
+ assert.equal(result.status,'partial');
+ assert.deepEqual(result.quotes,[]);
+ assert.deepEqual(result.excluded,{unavailable:2,invalid:1});
+ assert.equal(result.next_cursor,'next visible page');
 });
