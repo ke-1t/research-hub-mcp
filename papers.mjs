@@ -112,7 +112,8 @@ function dataciteArxivIdentifier(value) {
   const match=/^https:\/\/arxiv\.org\/(abs|pdf|html)\/([^?#]+)$/.exec(value);
   if(!match)return false;
   const [,format,id]=match;
-  return Boolean(arxivId(format==='pdf'?id.replace(/\.pdf$/,''):id));
+  const articleId=format==='pdf'?id.replace(/\.pdf$/,''):id;
+  return !articleId.includes(':')&&Boolean(arxivId(articleId));
 }
 
 function dataciteRelatedIdentifiers(sourceDoi, rows) {

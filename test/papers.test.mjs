@@ -240,10 +240,10 @@ test('DataCite distinguishes missing, empty, invalid, out-of-scope and capped re
 });
 
 test('DataCite retains official arXiv article URLs as deposited identifiers',async()=>{
-  const valid=['https://arxiv.org/abs/0706.0001','https://arxiv.org/pdf/hep-th/9901001v2.pdf',
+  const valid=['arXiv:0706.0001','https://arxiv.org/abs/0706.0001','https://arxiv.org/pdf/hep-th/9901001v2.pdf',
     'https://arxiv.org/html/2501.00001v1'];
   const malformed=['https://example.org/abs/0706.0001','https://arxiv.org/abs/0706.0001?token=fixture',
-    'https://arxiv.org/abs/0706.0001.pdf'];
+    'https://arxiv.org/abs/0706.0001.pdf','https://arxiv.org/abs/arXiv:0706.0001'];
   const relatedIdentifiers=[...valid,...malformed].map(relatedIdentifier=>({
     relationType:'IsSupplementTo',relatedIdentifierType:'arXiv',relatedIdentifier,
   }));
