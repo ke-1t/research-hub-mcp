@@ -4,6 +4,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod';
 import { fetchFeed, publicUrl, ReaderError } from './network.mjs';
 import { readFeed } from './providers.mjs';
+import { discoverFeeds } from './feed-discovery.mjs';
 import { maxWebVttOffset, readWebVtt } from './webvtt.mjs';
 import { getYouTubeVideo } from './youtube.mjs';
 import { searchResearchOrganizations } from './ror.mjs';
@@ -64,6 +65,10 @@ const definitions = {
     description:'Find USGS catalog earthquake events for an inclusive UTC date window of up to 31 days. Returns up to 10 recent matching events with source links, magnitude and available coordinates.',
     schema:z.strictObject({start_date:z.iso.date(),end_date:z.iso.date(),min_magnitude:z.number().min(0).max(10).default(5),limit}),
     run:searchEarthquakes,
+  },
+  discover_web_feeds: {
+    description:'Find up to five publisher-declared RSS or Atom feed URLs in the head of one authorized HTTPS page. Pass a returned URL to read_rss_feed to read entries.',
+    schema:z.strictObject({url}),run:({url})=>discoverFeeds(url),
   },
   read_rss_feed: {
     description:'Read entries from a public HTTPS RSS or Atom feed. Optional query matches a literal string in the first limit titles and visible bodies. UTF-8 only; no authentication.',

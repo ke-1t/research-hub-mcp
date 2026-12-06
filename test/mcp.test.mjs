@@ -17,8 +17,9 @@ test('stdio registers all public tools with bounded schemas', async () => {
     assert.equal(client.getServerVersion().version,manifest.version);
     const {tools}=await client.listTools();
     assert.deepEqual(tools.map(tool=>tool.name).sort(),
-      ['get_paper','get_youtube_video','read_bluesky_author_feed','read_bluesky_post','read_bluesky_quotes','read_hacker_news','read_paper','read_rss_feed','read_webvtt_captions','search_bluesky_actors','search_earthquakes','search_hacker_news','search_papers','search_research_organizations']);
+      ['discover_web_feeds','get_paper','get_youtube_video','read_bluesky_author_feed','read_bluesky_post','read_bluesky_quotes','read_hacker_news','read_paper','read_rss_feed','read_webvtt_captions','search_bluesky_actors','search_earthquakes','search_hacker_news','search_papers','search_research_organizations']);
     const expected={
+      discover_web_feeds:{required:'url',properties:['url']},
       read_bluesky_author_feed:{required:'actor',properties:['actor','cursor','limit'],limit:[1,10]},
       search_bluesky_actors:{required:'query',properties:['limit','query'],limit:[1,10]},
       read_bluesky_quotes:{required:'post',properties:['cursor','limit','post','sort'],limit:[1,10]},
@@ -64,6 +65,7 @@ test('stdio registers all public tools with bounded schemas', async () => {
       ['search_hacker_news',{query:'   '}],
       ['search_earthquakes',{start_date:'2025-02-29',end_date:'2025-03-01'}],
       ['search_earthquakes',{start_date:'2025-01-01',end_date:'2025-02-01'}],
+      ['discover_web_feeds',{url:'https://localhost/page'}],
       ['read_rss_feed',{url:'https://example.org/feed',limit:11}],
       ['read_webvtt_captions',{url:'https://youtu.be/example'}],
       ['read_webvtt_captions',{url:'https://example.org/track.vtt',offset:1}],

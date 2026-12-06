@@ -4,13 +4,20 @@ Use this server for individual, authorized lookups. Public access does not grant
 
 | Source | Input sent and access | Limits and reuse |
 | --- | --- | --- |
+| Publisher page with feed declarations | The client provides one authorized HTTPS HTML page URL. Research Hub retrieves the page directly and reads its active head for feed links. | At most five RSS or Atom candidates, preserving declaration order. The tool returns links and available titles. |
 | Publisher's RSS or Atom feed | The client provides an authorized public HTTPS feed URL. Research Hub requests it directly with no account. | Up to 10 observed entries, up to 1,200 characters of plain text per entry, and up to three validated redirects. The optional literal filter scans only that sample, including only its retained text. Feed syndication and downstream use depend on the publisher's terms. |
-| V2EX | Official latest or node Atom feeds through `read_rss_feed`. | Recent sample only. Full-site search, hot lists, direct topics and replies are outside the feed scope. The documented V2 API uses a personal access token. [Official feeds](https://www.v2ex.com/planet/blog.v2ex.com/83F9D05A-BD28-49F1-8106-FFF63920C532) · [V2EX API](https://www.v2ex.com/help/api) |
+| V2EX | Official latest and node Atom feeds or [popular-topic RSS](https://www.v2ex.com/feed/tab/hot.xml) through `read_rss_feed`. | Recent or dated popular-feed sample only. Full-site search, direct topics and replies are outside the feed scope. The documented V2 API uses a personal access token. [Official feeds](https://www.v2ex.com/planet/blog.v2ex.com/83F9D05A-BD28-49F1-8106-FFF63920C532) · [V2EX API](https://www.v2ex.com/help/api) |
 | YouTube | One explicit video ID sent to YouTube's oEmbed endpoint. | Returns video ID, title, channel and YouTube link. Description and publication date are unknown. The reader verifies the embed ID without loading the embed. Attribute this metadata to YouTube. An unavailable embed does not establish that a video was deleted. [oEmbed provider](https://oembed.org/providers/youtube) · [YouTube developer policies](https://developers.google.com/youtube/terms/developer-policies) |
 | Publisher caption track | The client provides an authorized direct HTTPS `text/vtt` URL. The server contacts the publisher directly. | Up to 10 observed timestamped cues per page with a continuation tied to the track revision. Publisher reuse terms apply. |
 | Hacker News | Item ID sent to the official public Firebase API. | Up to 20 replies and depth 3. Deleted and dead rows omit text. A story that links off-site does not fetch that page. [Official Hacker News API](https://github.com/HackerNews/API) |
 | Algolia HN Search | Search query and page sent to the documented public HN Search API. | Up to 10 story results per page. Follow the provider's per-IP limits and stop on a rate-limit response. Content retains its original rights. [HN Search API](https://hn.algolia.com/api) |
 | Bluesky | Post identifier, author handle/DID, quote target, or account search query sent to the official public AppView. | One post with up to 20 replies and depth 3, one author page of up to 10 feed entries, up to 10 quote posts on one page, or up to 10 account candidates. Image and video URLs are references only. [Official API](https://endpoints.bsky.app/) · [Rate limits](https://bsky.network/docs/rate-limits/) · [Bluesky Terms of Service](https://bsky.social/about/support/tos) |
+
+## Publisher feed discovery
+
+`discover_web_feeds` reads one publisher page with a 1 MiB response cap, at most three validated HTTPS redirects, and a shared 12-second deadline. Use publisher pages available for automated reading. The tool reports links declared with `rel="alternate"` and an RSS or Atom media type in the page head. Candidates include their advertised format and optional title. The page URL and retrieval time identify where the links were found.
+
+The tool checks public HTTPS URLs, filters URL userinfo, known credential parameters and restricted hosts, and ignores scripts and page body. It sends requests only for the page and its redirects. Use `read_rss_feed` to validate a candidate and read its entries. `empty` means the observed head had no eligible declarations. A capped result is `partial`. Recognized verification pages and HTTP refusals return errors. [HTML feed autodiscovery standard](https://html.spec.whatwg.org/multipage/links.html#rel-alternate)
 
 ## Bluesky author feed
 
@@ -47,6 +54,8 @@ The server rejects non-public addresses and credential-bearing URLs in the feed 
 | Error | Meaning |
 | --- | --- |
 | `invalid_input`, `unsafe_url` | The supplied input is outside the tool's accepted schema or access boundary. |
+| `verification_required` | A publisher returned a recognized browser or automated-access check. |
+| `track_changed` | A caption continuation references a different track revision. Restart at the first page. |
 | `not_found`, `thread_unavailable` | The selected source did not supply the item or thread for this request. |
 | `upstream_denied`, `rate_limited` | The provider declined access or applied a rate limit. Follow its published conditions before making more requests. |
 | `timeout`, `invalid_upstream_response`, `upstream_error` | The request exceeded its time limit or the provider returned an unusable response. |

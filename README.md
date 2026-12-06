@@ -4,6 +4,7 @@ Research Hub MCP is a local, read-only stdio server for public feeds, Hacker New
 
 | Tool | What it reads |
 | --- | --- |
+| `discover_web_feeds` | Up to 5 RSS or Atom feed links declared by an authorized publisher page. |
 | `read_rss_feed` | Up to 10 entries from one authorized public HTTPS RSS 1.0, RSS 2.0, or Atom feed, optionally filtered by a literal keyword. |
 | `read_hacker_news` | One item and a bounded reply tree from the official Hacker News API. |
 | `search_hacker_news` | One relevance-ranked page of stories from Algolia HN Search. |
@@ -19,7 +20,7 @@ Research Hub MCP is a local, read-only stdio server for public feeds, Hacker New
 | `search_research_organizations` | ROR organization name search or exact lookup by ROR identifier. |
 | `search_earthquakes` | A bounded page of USGS catalog earthquake events for a UTC date range. |
 
-The server needs a network connection when a tool runs. It reads the feed URL you provide, or sends the identifier or search terms to the provider listed for that tool. Supply material you are authorized to access and process. See [provider conditions and limits](docs/providers.md) before storing or sharing results.
+The server needs a network connection when a tool runs. It reads the publisher page, feed or caption URL you supply, or sends the identifier or search terms to the provider listed for that tool. Supply material you are authorized to access and process. See [provider conditions and limits](docs/providers.md) before storing or sharing results.
 
 ## Install and connect
 
@@ -126,9 +127,13 @@ Use `search_bluesky_actors` with a `query` to find account candidates by keyword
 
 Use `read_bluesky_quotes` with the URL or AT URI of a known post to find public posts that quote it. Select `latest` or `top`. Pass any `next_cursor` with the same post and order. See [quote coverage](docs/providers.md#bluesky-quote-posts).
 
+### Web feeds
+
+If you have a publisher page URL, call `discover_web_feeds` to find RSS and Atom links published in its HTML head. Pass one of the discovered URLs to `read_rss_feed` for entries. Some publishers omit feed declarations or use formats outside this reader's scope. See [web feed discovery](docs/providers.md#publisher-feed-discovery).
+
 ### V2EX and YouTube
 
-For V2EX recent topics, pass the [official Atom feed](https://www.v2ex.com/index.xml) to `read_rss_feed`. The optional `query` matches a literal string in the titles and visible bodies of the first `limit` entries, so a search can yield fewer results. The same tool reads official node feeds.
+For V2EX recent topics, pass the [official Atom feed](https://www.v2ex.com/index.xml) to `read_rss_feed`. The optional `query` matches a literal string in the titles and visible bodies of the first `limit` entries, so a search can yield fewer results. The same tool reads official node feeds and the [popular-topic RSS feed](https://www.v2ex.com/feed/tab/hot.xml). For a past UTC date, append a provider date parameter such as `?date=20261110`. The reader returns a sample of the feed, independent of the number of topics the site publishes.
 
 Use `get_youtube_video` with an explicit video URL or ID for embed metadata. Attribute returned titles and channel names to YouTube. See [provider conditions](docs/providers.md).
 
