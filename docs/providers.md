@@ -38,6 +38,12 @@ The server rejects non-public addresses and credential-bearing URLs in the feed 
 
 A reply tree may include per-item unavailability reasons. Preserve those when reporting results.
 
+## USGS earthquake catalog
+
+`search_earthquakes` sends one anonymous FDSN catalog request for an explicit date window of up to 31 UTC dates. It requests up to 10 earthquake events in descending event time. Responses report the catalog event ID and source link, event time, magnitude, and available location and depth. `limit_reached` means that the observed page filled the requested limit. The tool does not request a total or additional pages. Invalid or duplicate rows are omitted and counted, and a page with no matches returns `empty`. Locations, magnitudes and catalog coverage can change as contributing networks update their estimates.
+
+Use the catalog for occasional historical lookups. This process spaces requests at least 1.1 seconds apart and includes queue time in the 15-second deadline. On HTTP 429 it pauses the provider according to `Retry-After`, or for one minute when no usable header is supplied. USGS recommends its real-time feeds for automated monitoring. Cite USGS and follow any contributing-source notices on the event page when reusing the data. [Catalog API](https://earthquake.usgs.gov/fdsnws/event/1/) · [Real-time feeds](https://earthquake.usgs.gov/earthquakes/feed/v1.0/) · [USGS credits](https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits)
+
 ## Scholarly metadata
 
 | Source | Access | Coverage |

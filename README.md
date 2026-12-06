@@ -1,6 +1,6 @@
 # Research Hub MCP
 
-Research Hub MCP is a local, read-only stdio server for public feeds, Hacker News, Bluesky, YouTube embed metadata, and research discovery. It exposes eleven tools and requires no API key, account, browser, or database.
+Research Hub MCP is a local, read-only stdio server for public feeds, Hacker News, Bluesky, YouTube embed metadata, and research discovery. It requires no API key, account, browser, or database.
 
 | Tool | What it reads |
 | --- | --- |
@@ -15,6 +15,7 @@ Research Hub MCP is a local, read-only stdio server for public feeds, Hacker New
 | `get_paper` | Metadata by DOI, PMID, PMCID, or opt-in arXiv ID, including a requested version. |
 | `read_paper` | A bounded excerpt from a Europe PMC article whose identity and CC BY 4.0 license can be verified. |
 | `search_research_organizations` | ROR organization name search or exact lookup by ROR identifier. |
+| `search_earthquakes` | A bounded page of USGS catalog earthquake events for a UTC date range. |
 
 The server needs a network connection when a tool runs. It reads the feed URL you provide, or sends the identifier or search terms to the provider listed for that tool. Supply material you are authorized to access and process. See [provider conditions and limits](docs/providers.md) before storing or sharing results.
 
@@ -50,7 +51,7 @@ Set the command to the first path and pass the second path as one argument. Keep
 }
 ```
 
-The client starts the process and should list eleven tools. Try `read_hacker_news` with `{"item":"8863","limit":0}`. The result should identify the Hacker News item and include its source URL and retrieval time.
+The client starts the process and lists the tools included in the installed version. Try `read_hacker_news` with `{"item":"8863","limit":0}`. The result should identify the Hacker News item and include its source URL and retrieval time.
 
 ### Codex CLI
 
@@ -124,6 +125,10 @@ Use `search_bluesky_actors` with a `query` to find account candidates by keyword
 For V2EX recent topics, pass the [official Atom feed](https://www.v2ex.com/index.xml) to `read_rss_feed`. The optional `query` matches a literal string in the titles and visible bodies of the first `limit` entries, so a search can yield fewer results. The same tool reads official node feeds.
 
 Use `get_youtube_video` with an explicit video URL or ID for embed metadata. Attribute returned titles and channel names to YouTube. See [provider conditions](docs/providers.md).
+
+## Earthquake catalog
+
+Use `search_earthquakes` with `start_date` and `end_date` in `YYYY-MM-DD` format. Both UTC dates are included and the window is at most 31 days. For example, pass `{"start_date":"2026-01-01","end_date":"2026-01-07","min_magnitude":6,"limit":5}`. The tool returns one newest-first page from the USGS catalog. See [coverage and limits](docs/providers.md#usgs-earthquake-catalog).
 
 ## Read the results
 
