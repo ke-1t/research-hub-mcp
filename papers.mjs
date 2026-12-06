@@ -134,6 +134,7 @@ function dataciteRelatedIdentifiers(sourceDoi, rows) {
     const doi=relatedIdentifierType==='DOI'?canonicalDoi(relatedIdentifier):null;
     if((relatedIdentifierType==='DOI'&&(!doi||doi===sourceDoi))||
        (relatedIdentifierType==='PMID'&&!pmidPattern.test(relatedIdentifier))||
+       (relatedIdentifierType==='arXiv'&&!arxivId(relatedIdentifier))||
        (dataciteUrlIdentifierTypes.has(relatedIdentifierType)&&
         (!safeUrl(relatedIdentifier)||relatedIdentifier.includes('#')))){
       result.invalid_count++;

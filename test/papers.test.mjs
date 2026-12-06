@@ -218,8 +218,10 @@ test('DataCite distinguishes missing, empty, invalid, out-of-scope and capped re
     {raw:[{...relation,relationType:'IsCitedBy'}],status:'out_of_scope',count:0,invalid:0,excluded:1},
     {raw:[relation,{...relation,relatedIdentifier:doi},{...relation,relatedIdentifier:'non-doi'},
         {...relation,relatedIdentifier:'javascript:example()',relatedIdentifierType:'URL'},
-        {...relation,relatedIdentifier:'https://example.org/record?token=fixture',relatedIdentifierType:'URL'}],
-      status:'partial',count:1,invalid:4,excluded:0},
+        {...relation,relatedIdentifier:'https://example.org/record?token=fixture',relatedIdentifierType:'URL'},
+        {...relation,relatedIdentifier:'10.1234/mislabeled',relatedIdentifierType:'arXiv'},
+        {...relation,relatedIdentifier:'arXiv:0706.0001',relatedIdentifierType:'arXiv'}],
+      status:'partial',count:2,invalid:5,excluded:0},
     {raw:Array.from({length:21},(_,index)=>({...relation,relatedIdentifier:`10.1234/target.${index}`})),
       status:'partial',count:20,invalid:0,excluded:0,truncated:true},
   ];
