@@ -20,14 +20,24 @@ The server needs a network connection when a tool runs. It reads the feed URL yo
 
 ## Install and connect
 
-Use Node.js 26 and npm. The tests have passed on macOS arm64 with Node.js 26.7.0. The repository's CI checks the same Node.js version on Ubuntu Linux. From the source directory, run:
+Use Git, Node.js 26 and npm. The tests have passed with Node.js 26.7.0 on macOS arm64, macOS x64 under Rosetta, and Ubuntu Linux in CI. Clone the [v1.0.0 release](https://github.com/ke-1t/research-hub-mcp/releases/tag/v1.0.0) and install its locked dependencies:
 
 ```sh
+node -v
+git clone --branch v1.0.0 --depth 1 https://github.com/ke-1t/research-hub-mcp.git
+cd research-hub-mcp
 npm ci --ignore-scripts
 npm test
 ```
 
-In a client that supports local stdio MCP servers, set the command to your Node executable and pass the absolute path to `server.mjs`. The example uses the common `mcpServers` format. Replace both paths with paths on your machine.
+From the clone directory, print the two absolute paths for your client configuration:
+
+```sh
+node -p "process.execPath"
+node -p "require('node:path').resolve('server.mjs')"
+```
+
+Set the command to the first path and pass the second path as one argument. Keep each path quoted in the client configuration, including paths with spaces. The example uses the common `mcpServers` format.
 
 ```json
 {
@@ -40,13 +50,11 @@ In a client that supports local stdio MCP servers, set the command to your Node 
 }
 ```
 
-The client starts the process and should list eleven tools. To try it, call `read_rss_feed` with a public feed URL whose publisher permits your use and set `limit` to `1`.
-
-To start the stdio server directly, run `npm start` from the source directory. An MCP client handles the protocol exchange over stdin and stdout.
+The client starts the process and should list eleven tools. Try `read_hacker_news` with `{"item":"8863","limit":0}`. The result should identify the Hacker News item and include its source URL and retrieval time.
 
 ### Codex CLI
 
-This configuration was verified with Codex CLI 0.171.0. Add the entry to your `config.toml` under a unique server name. Replace both paths with absolute paths on your machine.
+This configuration was verified with Codex CLI 0.171.0. Add the entry to the Codex configuration at `~/.codex/config.toml`, or under `CODEX_HOME` if you set it. Use a unique server name and replace both paths.
 
 ```toml
 [mcp_servers.research-hub]
@@ -72,9 +80,14 @@ This OpenCode 1.x configuration was verified with 1.18.21. Add the server under 
 }
 ```
 
-Run `opencode mcp list` to check the connection. OpenCode prefixes exposed tool names with the server name, such as `research-hub_read_rss_feed`.
+Run `opencode mcp list` from the project containing the configuration. OpenCode prefixes exposed tool names with the server name, such as `research-hub_read_rss_feed`.
 
 These examples give the MCP client 50 seconds to wait for a tool result (`tool_timeout_sec` uses seconds and OpenCode 1.x `timeout` uses milliseconds). This leaves room for the server to report its own 40-second deadline for a licensed excerpt.
+
+### Troubleshooting
+
+- If the server is missing or fails to start, check that the client loaded the intended configuration, the Node path reports version 26, and `npm ci --ignore-scripts` completed in the clone. Start the server with the Node executable and the script path as shown above. `npm start` prints a banner to stdout, which the client uses for MCP messages.
+- If a result is `partial`, use the returned data with its coverage information and check any per-source error. For `rate_limited` (HTTP 429), pause and follow the provider's limits before retrying. For `timeout`, check the client's deadline and allow for a slow provider. See [retrieval errors](docs/providers.md#retrieval-errors).
 
 ### Scholarly metadata
 
