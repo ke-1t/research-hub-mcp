@@ -44,6 +44,8 @@ test('stdio initializes and registers exactly the eleven public tools with bound
       assert.deepEqual(tool.annotations,{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:true});
     }
     assert.deepEqual(tools.find(tool=>tool.name==='search_papers').inputSchema.properties.datacite_resource_type.enum,['dataset','software']);
+    assert.deepEqual(tools.find(tool=>tool.name==='search_papers').inputSchema.properties.source.enum,
+      ['crossref','europe_pmc','pubmed','all','arxiv','datacite','dblp']);
 
     const unsafe=await client.callTool({name:'read_rss_feed',arguments:{url:'https://127.0.0.1/feed'}});
     assert.equal(unsafe.isError,true);
