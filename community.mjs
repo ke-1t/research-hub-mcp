@@ -88,6 +88,7 @@ const actorDid=/^did:(?:plc|web):[A-Za-z0-9.:%_-]+$/;
 const actorHandle=/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
 const invalidHandle='handle.invalid';
 export const blueskyCursorLength=30;
+export const blueskyQuoteCursor=/^[^\u0000-\u001f\u007f]{1,1024}$/;
 const bskyProfileUrl=did=>'https://bsky.app/profile/'+did;
 const postUrl=(uri)=>{const m=atRx.exec(uri);return m?'https://bsky.app/profile/'+m[1]+'/post/'+m[2]:null;};
 function bskyInput(post){
@@ -113,15 +114,20 @@ function bskyPost(p,parent,depth){
   original_text:clip(p.record.text),text_truncated:p.record.text.length>1600,reply_count:integer(p.replyCount),quote_url:postUrl(quote),media,unavailable_reason:null};
 }
 
-export async function readBluesky({post,limit=10,depth=2},fetch=getJson){
+async function resolveBlueskyPost(post,fetch,signal){
  let uri=bskyInput(post);
  const m=atRx.exec(uri);
- const signal=AbortSignal.timeout(12_000);
  if(!m[1].startsWith('did:')){
    const d=await fetch(href(api,'/xrpc/com.atproto.identity.resolveHandle',{handle:m[1]}),{signal});
    uri='at://'+d?.did+'/app.bsky.feed.post/'+m[2];
    if(!/^did:(plc|web):/.test(d?.did)||!atRx.test(uri))throw malformed();
  }
+ return uri;
+}
+
+export async function readBluesky({post,limit=10,depth=2},fetch=getJson){
+ const signal=AbortSignal.timeout(12_000);
+ const uri=await resolveBlueskyPost(post,fetch,signal);
  let d;
  try{d=await fetch(href(api,'/xrpc/app.bsky.feed.getPostThread',{uri,depth:String(depth),parentHeight:'0'}),{signal});}
  catch(e){if(e instanceof ReaderError&&e.upstreamStatus===400)
@@ -170,6 +176,49 @@ function bskyAnonymousHidden(labels) {
  if(!Array.isArray(labels))throw malformed();
  return labels.some(l=>['!hide','!no-unauthenticated'].includes(l?.val)&&l.neg!==true&&
    (!l.exp||!(Date.parse(l.exp)<=Date.now())));
+}
+
+export async function readBlueskyQuotes({post,limit=5,sort='latest',cursor},fetch=getJson) {
+ const signal=AbortSignal.timeout(12_000);
+ const uri=await resolveBlueskyPost(post,fetch,signal);
+ const target=await fetch(href(api,'/xrpc/app.bsky.feed.getPosts',{uris:uri}),{signal});
+ if(!Array.isArray(target?.posts))throw malformed();
+ if(!target.posts.length)throw new ReaderError('not_found','AppView did not supply the target post.');
+ if(target.posts.length!==1||target.posts[0]?.uri!==uri)throw malformed();
+ if(bskyAnonymousHidden(target.posts[0].labels)||bskyAnonymousHidden(target.posts[0].author?.labels)){
+  throw new ReaderError('upstream_denied','Bluesky marks the target post unavailable to logged-out readers.');
+ }
+
+ const params={uri,limit:String(limit),sort,...(cursor?{cursor}:{})};
+ const response=await fetch(href(api,'/xrpc/app.bsky.feed.getQuotes',params),{signal});
+ if(response?.uri!==uri||!Array.isArray(response.posts)||response.posts.length>limit||
+    (response.cursor!==undefined&&(typeof response.cursor!=='string'||!blueskyQuoteCursor.test(response.cursor)||
+      response.cursor===cursor)))throw malformed();
+ const seen=new Set([uri]);
+ const quotes=[];
+ const excluded={unavailable:0,invalid:0};
+ for(const entry of response.posts){
+  const quoted=entry?.record?.embed?.record;
+  if(typeof entry?.uri!=='string'||!atRx.test(entry.uri)||seen.has(entry.uri)||
+     typeof entry.record?.text!=='string'||(quoted?.record?.uri??quoted?.uri)!==uri){
+   excluded.invalid++;
+   continue;
+  }
+  seen.add(entry.uri);
+  try{
+   if(bskyAnonymousHidden(entry.labels)||bskyAnonymousHidden(entry.author?.labels)){
+    excluded.unavailable++;
+    continue;
+   }
+   quotes.push({...bskyPost(entry,null,0),quote_url:postUrl(uri)});
+  }catch(error){
+   if(!(error instanceof ReaderError))throw error;
+   excluded.invalid++;
+  }
+ }
+ return {...mk('bluesky',postUrl(uri)),target_id:uri,sort,limit,quotes,excluded,
+   status:excluded.invalid||excluded.unavailable?'partial':quotes.length?'ok':'empty',
+   coverage:'one_appview_quote_page',next_cursor:response.cursor??null};
 }
 
 function bskyAuthorBadRequest(data) {
