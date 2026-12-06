@@ -53,7 +53,7 @@ const restricted = ['localhost','local','internal','lan','home','test','invalid'
   'youtube.com','youtu.be','youtube-nocookie.com','googlevideo.com','ytimg.com',
   'x.com','twitter.com','t.co','fixupx.com','fxtwitter.com','vxtwitter.com',
   'r.jina.ai','s.jina.ai'];
-const secretKey = /^(?:access[-_]?token|api[-_]?key|auth(?:orization)?|bearer|cookie|jwt|password|session(?:id)?|sig(?:nature)?|token|x-amz-.+)$/i;
+const secretKey = /^(?:access[-_]?token|api[-_]?key|auth(?:orization)?|bearer|cookie|jwt|password|session(?:id)?|sig(?:nature)?|token|x-amz-.+|x-goog-(?:credential|signature)|googleaccessid|awsaccesskeyid)$/i;
 const hostnameRe = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,62}$/;
 const unsafe = () => new ReaderError('unsafe_url','Use a public HTTPS URL without credentials or a custom port.');
 

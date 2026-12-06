@@ -46,6 +46,7 @@ test('filters unsafe destinations, deduplicates and caps unique feed URLs',async
     '<link rel="alternate" type="application/rss+xml" href="https://user:pass@example.org/private">',
     '<link rel="alternate" type="application/rss+xml" href="https://example.org:8443/feed">',
     '<link rel="alternate" type="application/rss+xml" href="https://example.org/feed?access_token=secret">',
+    '<link rel="alternate" type="application/rss+xml" href="https://example.org/feed?X-Goog-Signature=fixture">',
     ...Array.from({length:7},(_,i)=>`<link rel="alternate" type="application/rss+xml" href="/feed/${i<2?'0':i}">`),
   ].join('');
   const result=await discoverFeeds('https://example.org/page',async()=>html(`<html><head>${links}</head></html>`));
