@@ -34,7 +34,7 @@ Use `next_cursor` with the same post and order. Results reflect AppView's index 
 
 ## Publisher captions
 
-`read_webvtt_captions` reads a standalone UTF-8 [WebVTT file](https://www.w3.org/TR/webvtt1/) directly with a 1 MiB response cap, a 15-second deadline and at most three same-origin redirects. It uses the same HTTPS and public-address checks as the feed reader. Supply a publisher-authorized track, with no URL secrets. The reader does not request video pages, media, playlists, signed-in caption endpoints, or captions split across streaming segments.
+`read_webvtt_captions` reads a standalone UTF-8 [WebVTT file](https://www.w3.org/TR/webvtt1/) directly with a 1 MiB response cap, a 15-second deadline and at most three same-origin redirects. It uses the same HTTPS and public-address checks as the feed reader. Supply a publisher-authorized URL intended for anonymous access. The server rejects userinfo and recognized credential or signature parameters. The caller is responsible for avoiding secrets embedded in opaque URLs. The reader does not request video pages, media, playlists, signed-in caption endpoints, or captions split across streaming segments.
 
 Each cue has track-relative `start_ms` and `end_ms`. Plain text omits cue markup, ruby pronunciation annotations and layout. It may clip at 600 characters. Malformed cue blocks are counted in `skipped_blocks`. An empty track, a damaged track with some readable cues, and an upstream error are distinct. A caller can request another page with the same URL, `next_offset` as `offset`, and the returned `track_revision`. If the source changes between calls, restart at the first page. Reaching the end covers the observed track, which may omit parts of the recording.
 

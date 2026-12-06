@@ -53,6 +53,8 @@ test('restricts source URLs and redirects, checks media type and propagates acce
   const redirect={bytes:async()=>{calls++;return {location:'https://other.example.org/track.vtt'};}};
   await assert.rejects(readWebVtt({url:'https://youtube.com/api/timedtext'},redirect),{kind:'unsafe_url'});
   await assert.rejects(readWebVtt({url:'https://captions.example.org/track?token=fixture'},redirect),{kind:'unsafe_url'});
+  await assert.rejects(readWebVtt({url:'https://captions.example.org/track?X-Goog-Signature=fixture'},redirect),
+    {kind:'unsafe_url'});
   assert.equal(calls,0);
   await assert.rejects(readWebVtt({url},redirect),{kind:'unsafe_url'});
   assert.equal(calls,1);
