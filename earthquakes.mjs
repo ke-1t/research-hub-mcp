@@ -15,7 +15,7 @@ function eventRecord(feature,{start,end,minMagnitude}){
   const {id,properties,geometry}=feature??{};
   if(feature?.type!=='Feature'||typeof id!=='string'||!/^[a-z0-9_-]{1,64}$/i.test(id)||
       properties?.type!=='earthquake'||!Number.isSafeInteger(properties.time)||
-      properties.time<start||properties.time>end||!Number.isFinite(properties.mag)||
+      properties.time<start||properties.time>=end||!Number.isFinite(properties.mag)||
       properties.mag<minMagnitude)return null;
   const source_url=origin+'/earthquakes/eventpage/'+id;
   if(properties.url!==source_url&&properties.url!==source_url+'/')return null;
@@ -35,10 +35,12 @@ export async function searchEarthquakes({start_date,end_date,min_magnitude=5,lim
       !Number.isInteger(limit)||limit<1||limit>10){
     throw new ReaderError('invalid_input','Use an inclusive window of at most 31 UTC dates, a minimum magnitude from 0 to 10, and a limit from 1 to 10.');
   }
-  const end=last+day-1;
+  // The catalog can discard fractional seconds and treats its end time as inclusive.
+  const end=last+day;
+  const responseLimit=limit+1;
   const url=new URL(endpoint);
   url.search=new URLSearchParams({format:'geojson',eventtype:'earthquake',orderby:'time',
-    starttime:new Date(start).toISOString(),endtime:new Date(end).toISOString(),minmagnitude:String(min_magnitude),limit:String(limit)});
+    starttime:new Date(start).toISOString(),endtime:new Date(end).toISOString(),minmagnitude:String(min_magnitude),limit:String(responseLimit)});
   const signal=AbortSignal.timeout(15_000);
   let data;
   try {
@@ -49,21 +51,28 @@ export async function searchEarthquakes({start_date,end_date,min_magnitude=5,lim
     }
     throw error;
   }
-  if(data?.type!=='FeatureCollection'||!Array.isArray(data.features)||data.features.length>limit){
+  if(data?.type!=='FeatureCollection'||!Array.isArray(data.features)||data.features.length>responseLimit){
     throw new ReaderError('invalid_upstream_response','The USGS catalog returned an unexpected result page.');
   }
   const events=[];
   const seen=new Set();
+  let boundary_excluded=0;
   for(const feature of data.features){
+    if(feature?.type==='Feature'&&feature.properties?.type==='earthquake'&&feature.properties.time===end){
+      boundary_excluded++;
+      continue;
+    }
     const event=eventRecord(feature,{start,end,minMagnitude:min_magnitude});
     if(!event||seen.has(event.id))continue;
     seen.add(event.id);
     events.push(event);
   }
-  const omitted=data.features.length-events.length;
+  const omitted=data.features.length-boundary_excluded-events.length;
   if(omitted&&!events.length)throw new ReaderError('invalid_upstream_response','The USGS catalog page supplied no verifiable event records.');
+  const boundaryLimited=data.features.length===responseLimit&&boundary_excluded>0&&events.length<limit;
+  const returned=events.slice(0,limit);
   return {source:'usgs',source_url:url.href,retrieved_at:new Date().toISOString(),
-    status:omitted?'partial':events.length?'ok':'empty',window:{start_date,end_date},min_magnitude,limit,
-    candidate_count:data.features.length,returned_count:events.length,omitted_count:omitted,
-    limit_reached:data.features.length===limit,events};
+    status:omitted||boundaryLimited?'partial':returned.length?'ok':'empty',window:{start_date,end_date},min_magnitude,limit,
+    candidate_count:data.features.length,returned_count:returned.length,omitted_count:omitted,boundary_excluded,
+    limit_reached:returned.length===limit,events:returned};
 }
