@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
-import { publicUrl, publicAddress, publicDns, checkStatus, pace, ReaderError } from '../network.mjs';
+import { publicUrl, safeUrl, publicAddress, publicDns, checkStatus, pace, ReaderError } from '../network.mjs';
 import { readFeed } from '../providers.mjs';
 
 test('recovers from an unusable Retry-After value and honors a valid longer cooldown',async t=>{
@@ -52,6 +52,12 @@ test('rejects non-web, local, ambiguous and credential-bearing input', () => {
     assert.throws(() => publicUrl(url), /./, url);
   }
   assert.equal(publicUrl('https://example.org/x?q=1#fragment').href,'https://example.org/x?q=1');
+  for (const query of ['X-Goog-Signature=fixture','%58-Goog-Credential=fixture','GoogleAccessId=fixture',
+    'AWSAccessKeyId=fixture','X-Amz-Signature=fixture']){
+    const signed='https://example.org/feed?'+query;
+    assert.throws(()=>publicUrl(signed),{kind:'unsafe_url'});
+    assert.equal(safeUrl(signed),null);
+  }
 });
 
 test('blocks private, carrier, special IPv6 and mixed public/private DNS answers', async () => {

@@ -17,12 +17,13 @@ test('stdio registers all public tools with bounded schemas', async () => {
     assert.equal(client.getServerVersion().version,manifest.version);
     const {tools}=await client.listTools();
     assert.deepEqual(tools.map(tool=>tool.name).sort(),
-      ['get_paper','get_youtube_video','read_bluesky_author_feed','read_bluesky_post','read_hacker_news','read_paper','read_rss_feed','search_bluesky_actors','search_earthquakes','search_hacker_news','search_papers','search_research_organizations']);
+      ['get_paper','get_youtube_video','read_bluesky_author_feed','read_bluesky_post','read_hacker_news','read_paper','read_rss_feed','read_webvtt_captions','search_bluesky_actors','search_earthquakes','search_hacker_news','search_papers','search_research_organizations']);
     const expected={
       read_bluesky_author_feed:{required:'actor',properties:['actor','cursor','limit'],limit:[1,10]},
       search_bluesky_actors:{required:'query',properties:['limit','query'],limit:[1,10]},
       read_bluesky_post:{required:'post',properties:['depth','limit','post'],limit:[0,20],depth:[1,3]},
       read_hacker_news:{required:'item',properties:['depth','item','limit'],limit:[0,20],depth:[1,3]},
+      read_webvtt_captions:{required:'url',properties:['limit','offset','track_revision','url'],limit:[1,10],offset:[0,50000]},
       read_rss_feed:{required:'url',properties:['limit','query','url'],limit:[1,10]},
       read_paper:{required:['id','section'],properties:['id','max_chars','section'],max_chars:[100,3500]},
       search_hacker_news:{required:'query',properties:['limit','page','query'],limit:[1,10],page:[0,19]},
@@ -39,7 +40,7 @@ test('stdio registers all public tools with bounded schemas', async () => {
       assert.deepEqual(schema.required,[contract.required].flat());
       assert.deepEqual(Object.keys(schema.properties).sort(),contract.properties);
       assert.equal(schema.additionalProperties,false);
-      for(const key of ['limit','depth','page','arxiv_start','citation_limit','citation_page','max_chars','min_magnitude']){
+      for(const key of ['limit','depth','page','offset','arxiv_start','citation_limit','citation_page','max_chars','min_magnitude']){
         if(contract[key]) assert.deepEqual([schema.properties[key].minimum,schema.properties[key].maximum],contract[key]);
       }
       assert.deepEqual(tool.annotations,{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:true});
@@ -61,6 +62,9 @@ test('stdio registers all public tools with bounded schemas', async () => {
       ['search_earthquakes',{start_date:'2025-02-29',end_date:'2025-03-01'}],
       ['search_earthquakes',{start_date:'2025-01-01',end_date:'2025-02-01'}],
       ['read_rss_feed',{url:'https://example.org/feed',limit:11}],
+      ['read_webvtt_captions',{url:'https://youtu.be/example'}],
+      ['read_webvtt_captions',{url:'https://example.org/track.vtt',offset:1}],
+      ['read_webvtt_captions',{url:'https://example.org/track.vtt',track_revision:'invalid'}],
       ['get_paper',{id:'https://example.org/'}],
       ['get_paper',{id:'10.1000/fixture',include_related_identifiers:true}],
       ['get_paper',{id:'10.1000/fixture',source:'datacite',include_related_identifiers:'true'}],
