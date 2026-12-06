@@ -1,8 +1,23 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
-import { publicUrl, publicAddress, publicDns, checkStatus, pace } from '../network.mjs';
+import { publicUrl, publicAddress, publicDns, checkStatus, pace, ReaderError } from '../network.mjs';
 import { readFeed } from '../providers.mjs';
+
+test('recovers from an unusable Retry-After value and honors a valid longer cooldown',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:new Date('2026-01-02T00:00:00Z')});
+  const signal=new AbortController().signal;
+  for(const [value,seconds] of [['9'.repeat(40),60],['300',300]]){
+    const paced=pace(0);
+    const limited=new ReaderError('rate_limited','Fixture',429);
+    limited.retryAfter=value;
+    await assert.rejects(paced(signal,async()=>{throw limited;}),{kind:'rate_limited'});
+    t.mock.timers.tick(seconds*1000-1);
+    await assert.rejects(paced(signal,()=>assert.fail('Still in cooldown')),{kind:'rate_limited'});
+    t.mock.timers.tick(1);
+    assert.equal(await paced(signal,()=>42),42);
+  }
+});
 
 test('returns a queued deadline promptly while keeping the active provider request serialized', async () => {
   const paced=pace(0);

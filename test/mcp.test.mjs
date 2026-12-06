@@ -5,7 +5,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import manifest from '../package.json' with { type: 'json' };
 
-test('stdio initializes and registers exactly the eleven public tools with bounded schemas', async () => {
+test('stdio registers all public tools with bounded schemas', async () => {
   const client = new Client({name:'research-hub-test',version:'1.0.0'});
   const transport = new StdioClientTransport({
     command:process.execPath,
@@ -17,7 +17,7 @@ test('stdio initializes and registers exactly the eleven public tools with bound
     assert.equal(client.getServerVersion().version,manifest.version);
     const {tools}=await client.listTools();
     assert.deepEqual(tools.map(tool=>tool.name).sort(),
-      ['get_paper','get_youtube_video','read_bluesky_author_feed','read_bluesky_post','read_hacker_news','read_paper','read_rss_feed','search_bluesky_actors','search_hacker_news','search_papers','search_research_organizations']);
+      ['get_paper','get_youtube_video','read_bluesky_author_feed','read_bluesky_post','read_hacker_news','read_paper','read_rss_feed','search_bluesky_actors','search_earthquakes','search_hacker_news','search_papers','search_research_organizations']);
     const expected={
       read_bluesky_author_feed:{required:'actor',properties:['actor','cursor','limit'],limit:[1,10]},
       search_bluesky_actors:{required:'query',properties:['limit','query'],limit:[1,10]},
@@ -26,6 +26,7 @@ test('stdio initializes and registers exactly the eleven public tools with bound
       read_rss_feed:{required:'url',properties:['limit','query','url'],limit:[1,10]},
       read_paper:{required:['id','section'],properties:['id','max_chars','section'],max_chars:[100,3500]},
       search_hacker_news:{required:'query',properties:['limit','page','query'],limit:[1,10],page:[0,19]},
+      search_earthquakes:{required:['start_date','end_date'],properties:['end_date','limit','min_magnitude','start_date'],limit:[1,10],min_magnitude:[0,10]},
       get_paper:{required:'id',properties:['citation_limit','citation_page','id','include_citations','include_references','include_related_identifiers','source'],
         citation_limit:[1,8],citation_page:[1,1000]},
       get_youtube_video:{required:'video',properties:['video']},
@@ -38,7 +39,7 @@ test('stdio initializes and registers exactly the eleven public tools with bound
       assert.deepEqual(schema.required,[contract.required].flat());
       assert.deepEqual(Object.keys(schema.properties).sort(),contract.properties);
       assert.equal(schema.additionalProperties,false);
-      for(const key of ['limit','depth','page','arxiv_start','citation_limit','citation_page','max_chars']){
+      for(const key of ['limit','depth','page','arxiv_start','citation_limit','citation_page','max_chars','min_magnitude']){
         if(contract[key]) assert.deepEqual([schema.properties[key].minimum,schema.properties[key].maximum],contract[key]);
       }
       assert.deepEqual(tool.annotations,{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:true});
@@ -55,6 +56,8 @@ test('stdio initializes and registers exactly the eleven public tools with bound
       ['read_bluesky_post',{post:'https://example.org/profile/example/post/42'}],
       ['read_hacker_news',{item:'https://example.org/item?id=42'}],
       ['search_hacker_news',{query:'   '}],
+      ['search_earthquakes',{start_date:'2025-02-29',end_date:'2025-03-01'}],
+      ['search_earthquakes',{start_date:'2025-01-01',end_date:'2025-02-01'}],
       ['read_rss_feed',{url:'https://example.org/feed',limit:11}],
       ['get_paper',{id:'https://example.org/'}],
       ['get_paper',{id:'10.1000/fixture',include_related_identifiers:true}],

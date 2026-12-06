@@ -6,6 +6,7 @@ import { fetchFeed, publicUrl, ReaderError } from './network.mjs';
 import { readFeed } from './providers.mjs';
 import { getYouTubeVideo } from './youtube.mjs';
 import { searchResearchOrganizations } from './ror.mjs';
+import { searchEarthquakes } from './earthquakes.mjs';
 import { readHackerNews, searchHackerNews, readBluesky, readBlueskyAuthorFeed, searchBlueskyActors, blueskyCursorLength } from './community.mjs';
 import { searchPapers, getPaper, readPaper, maxArxivStart } from './papers.mjs';
 import { maxCitationPage } from './europe-pmc-relations.mjs';
@@ -47,6 +48,11 @@ const definitions = {
   search_research_organizations: {
     description:'Find research organizations by name in public ROR, or retrieve one organization by ROR ID or URL. Names return bounded candidates.',
     schema:z.strictObject({query:communityQuery,limit}),run:searchResearchOrganizations,
+  },
+  search_earthquakes: {
+    description:'Find USGS catalog earthquake events for an inclusive UTC date window of up to 31 days. Returns up to 10 recent matching events with source links, magnitude and available coordinates.',
+    schema:z.strictObject({start_date:z.iso.date(),end_date:z.iso.date(),min_magnitude:z.number().min(0).max(10).default(5),limit}),
+    run:searchEarthquakes,
   },
   read_rss_feed: {
     description:'Read entries from a public HTTPS RSS or Atom feed. Optional query matches a literal string in the first limit titles and visible bodies. UTF-8 only; no authentication.',
