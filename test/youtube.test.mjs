@@ -122,6 +122,20 @@ test('YouTube search maps official expired and invalid API-key reasons without e
   }
 });
 
+test('YouTube search distinguishes forbidden quota errors from access denial and ignores malformed error reasons',async()=>{
+  const key='fixture-only-key-never-valid';
+  for(const [status,errors,kind] of [
+    [403,[{reason:'quotaExceeded'}],'rate_limited'],
+    [403,[{reason:'rateLimitExceeded'}],'rate_limited'],
+    [403,[{reason:'forbidden'}],'upstream_denied'],
+    [400,{},'upstream_error'],
+  ]){
+    await assert.rejects(getYouTubeSearchData('fixture',key,async()=>({status,type:'application/json',
+      body:Buffer.from(JSON.stringify({error:{errors,message:key}})),
+    })),error=>error.kind===kind&&error.upstreamStatus===status&&!error.message.includes(key));
+  }
+});
+
 test('YouTube search rejects empty, malformed, redirected, and structurally invalid responses without echoing data',async()=>{
   const apiKey='fixture-only-key-never-valid';
   const response=(body,extra={})=>({status:200,type:'application/json',body:Buffer.from(body),...extra});

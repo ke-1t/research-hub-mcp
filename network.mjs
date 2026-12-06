@@ -125,7 +125,7 @@ export function checkStatus(status) {
 }
 
 const MAX_BYTES = 1_048_576;
-async function requestBytes(url, {signal, accept, readBadRequest=false, requestHeaders={}} = {}) {
+async function requestBytes(url, {signal, accept, readBadRequest=false, readForbidden=false, requestHeaders={}} = {}) {
   signal ??= AbortSignal.timeout(15_000);
   try {
     const ip = await publicDns(url,signal);
@@ -143,7 +143,7 @@ async function requestBytes(url, {signal, accept, readBadRequest=false, requestH
             res.destroy();
             return resolve({status,location:res.headers.location});
           }
-          if(!(readBadRequest&&status===400))checkStatus(status);
+          if(!(readBadRequest&&status===400)&&!(readForbidden&&status===403))checkStatus(status);
           if (Number(res.headers['content-length']) > MAX_BYTES) throw new ReaderError('response_too_large','The source exceeded the response size limit.');
           const chunks = [];
           let length = 0;
@@ -183,18 +183,22 @@ const youtubeSearchUrl = query => {
 export async function getYouTubeSearchData(query,apiKey,send=requestBytes) {
   assertYouTubeKeyTransportSafe();
   const response=await send(youtubeSearchUrl(query),{
-    signal:AbortSignal.timeout(15_000),accept:'application/json',readBadRequest:true,
+    signal:AbortSignal.timeout(15_000),accept:'application/json',readBadRequest:true,readForbidden:true,
     requestHeaders:{'x-goog-api-key':apiKey},
   });
-  if(response.status===400){
+  if(response.status===400||response.status===403){
     let data;
     if(Buffer.isBuffer(response.body)&&/^application\/(?:json|[\w.+-]+\+json)\b/i.test(response.type??'')){
       try{data=JSON.parse(response.body.toString('utf8'));}catch{}
     }
-    if(data?.error?.errors?.some(error=>['keyExpired','keyInvalid'].includes(error?.reason))){
+    const errors=Array.isArray(data?.error?.errors)?data.error.errors:[];
+    if(response.status===400&&errors.some(error=>['keyExpired','keyInvalid'].includes(error?.reason))){
       throw new ReaderError('upstream_denied','YouTube rejected the API key. Replace or reconfigure it.',400);
     }
-    checkStatus(400);
+    if(response.status===403&&errors.some(error=>['quotaExceeded','rateLimitExceeded','dailyLimitExceeded','userRateLimitExceeded'].includes(error?.reason))){
+      throw new ReaderError('rate_limited','YouTube reported a quota or rate limit.',403);
+    }
+    checkStatus(response.status);
   }
   if(response.location||!Buffer.isBuffer(response.body)||!response.body.length||
       !/^application\/(?:json|[\w.+-]+\+json)\b/i.test(response.type??'')) {
