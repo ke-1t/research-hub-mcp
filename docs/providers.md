@@ -79,7 +79,7 @@ The metadata tools select citation fields and editorial notices and omit abstrac
 
 Select `source: "openalex"` in `search_papers`. Results are scoped to one relevance-ranked page of the default core index. The response includes the OpenAlex work link, any indexed DOI, publication year, author names, primary venue and its indexed citation count. A retraction flag is reported when OpenAlex sets it. Otherwise editorial status is unknown. Citation counts reflect OpenAlex's index. No abstracts or full text are requested.
 
-Calls use the provider's anonymous budget. The server spaces requests at least 1.1 seconds apart per process, includes queued time in the 15-second deadline, and honors the provider's backoff on HTTP 429. A provider result count is an index estimate for the query. [Authentication and rate limits](https://help.openalex.org/api/authentication/) · [Works attributes](https://help.openalex.org/data/works/attributes/)
+Calls use the provider's anonymous budget. The server spaces requests at least 1.1 seconds apart per process, includes queued time in the 15-second deadline, and honors the provider's backoff on HTTP 429. A provider result count describes its index. If OpenAlex stops the search at its own time limit, the result is `partial` with `provider_timed_out: true`, and the count and returned page cover only what it processed. [Authentication and rate limits](https://help.openalex.org/api/authentication/) · [Works attributes](https://help.openalex.org/data/works/attributes/)
 
 ### DataCite relationships
 

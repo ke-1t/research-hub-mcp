@@ -348,6 +348,15 @@ test('OpenAlex distinguishes empty and incomplete pages, bad identity and thrott
   }).searchPapers({query:'fixture',source:'openalex'});
   assert.equal((await run({meta:{count:0},results:[]})).status,'empty');
   assert.equal((await run({meta:{count:2},results:[]})).status,'partial');
+  for(const results of [[],[{id:'https://openalex.org/W123'}]]){
+    const limited=await reader(async()=>({meta:{count:results.length,timed_out:true},results}))
+      .searchPapers({query:'fixture',source:'openalex',limit:1});
+    assert.equal(limited.status,'partial');
+    assert.equal(limited.sources[0].status,'partial');
+    assert.equal(limited.sources[0].provider_timed_out,true);
+    assert.equal(limited.sources[0].total,results.length);
+    assert.equal(limited.groups.length,results.length);
+  }
   const wrong=await run({meta:{count:1},results:[{id:'https://example.org/W123'}]});
   assert.equal(wrong.error.kind,'invalid_upstream_response');
   const throttled=await run(new ReaderError('rate_limited','Limit reached.',429));

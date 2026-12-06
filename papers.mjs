@@ -316,7 +316,8 @@ export function createPaperClient({json=getJson,bytes=getBytes,arxivEnabled=proc
       if(!Array.isArray(items)||items.length>limit||!Number.isSafeInteger(total)||total<items.length)throw bad();
       const records=items.map(openAlexRecord);
       if(new Set(records.map(item=>item.source_url)).size!==records.length)throw mismatch();
-      return {records,total,missing_ids:[],omitted_count:Math.min(limit,total)-records.length};
+      return {records,total,missing_ids:[],omitted_count:Math.min(limit,total)-records.length,
+        provider_timed_out:data.meta.timed_out===true};
     }
     if(source==='datacite'){
       if(!/[\p{L}\p{N}]/u.test(query))throw new ReaderError('invalid_input','Supply at least one searchable word.');
@@ -355,7 +356,7 @@ export function createPaperClient({json=getJson,bytes=getBytes,arxivEnabled=proc
     const outcomes=await Promise.all(providers.map(async provider=>{
       try{
         const result=await searchProvider(provider,query,limit,signal,arxiv_start??0,datacite_resource_type);
-        return {...result,source:provider,status:result.missing_ids.length||result.omitted_count?'partial':result.records.length?'ok':'empty'};
+        return {...result,source:provider,status:result.missing_ids.length||result.omitted_count||result.provider_timed_out?'partial':result.records.length?'ok':'empty'};
       }catch(error){return {source:provider,status:'error',records:[],error:failure(error)};}
     }));
     const failed=outcomes.every(outcome=>outcome.status==='error');
