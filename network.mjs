@@ -14,9 +14,16 @@ export class ReaderError extends Error {
 export function pace(interval, {waitAfterRequest=false}={}) {
   let tail=Promise.resolve(),nextAt=0,blockedUntil=0,pending=0;
   return async (signal,request)=>{
+    signal.throwIfAborted();
     if(pending>=8)throw new ReaderError('busy','Too many requests are waiting for this provider.');
     pending++;
+    let cancelWait;
+    const canceled = new Promise((_,reject)=>{
+      cancelWait = ()=>reject(signal.reason);
+      signal.addEventListener('abort',cancelWait,{once:true});
+    });
     const task=tail.then(async()=>{
+      signal.removeEventListener('abort',cancelWait);
       signal.throwIfAborted();
       if(Date.now()<blockedUntil)throw new ReaderError('rate_limited','The provider is in a cooldown after an earlier rate limit.',429);
       while(nextAt>performance.now())await delay(Math.ceil(nextAt-performance.now()),undefined,{signal});
@@ -33,8 +40,9 @@ export function pace(interval, {waitAfterRequest=false}={}) {
         if(waitAfterRequest)nextAt=performance.now()+interval;
       }
     });
-    tail=task.catch(()=>{});
-    try{return await task;}finally{pending--;}
+    // A canceled caller returns immediately, but its slot remains bounded until the queue reaches it.
+    tail=task.catch(()=>{}).finally(()=>{pending--;});
+    return Promise.race([task,canceled]);
   };
 }
 
