@@ -57,7 +57,15 @@ An exact PMCID lookup requires a unique PubMed-indexed record with the same PMCI
 
 With `source: "datacite"`, `search_papers` can filter the title search to records deposited as datasets or software. The filter uses DataCite's registered resource type. DataCite's CC0 waiver covers metadata. A DOI link leads to an asset or landing page with its own access and reuse conditions. A DOI absent from DataCite public results may be outside Findable coverage. [DataCite DOI filters](https://support.datacite.org/docs/api-queries)
 
-The reader selects citation fields and editorial notices from Europe PMC's core response and omits abstracts, full text, PDFs and full-text links. Europe PMC's first publication date can be inferred by the provider from a partial date. Preserve the separately labeled journal issue date and avoid using a provider-inferred day as an exact source date. Use `source_url` for attribution and check the [Europe PMC copyright notice](https://europepmc.org/Copyright) and [Crossref metadata terms](https://www.crossref.org/documentation/retrieve-metadata/) before storing or sharing results.
+The metadata tools select citation fields and editorial notices and omit abstracts, article text, PDFs, and full-text links. Europe PMC's first publication date can be inferred by the provider from a partial date. Preserve the separately labeled journal issue date and avoid using a provider-inferred day as an exact source date. Use `source_url` for attribution and check the [Europe PMC copyright notice](https://europepmc.org/Copyright) and [Crossref metadata terms](https://www.crossref.org/documentation/retrieve-metadata/) before storing or sharing results.
+
+### Licensed paper excerpts
+
+`read_paper` sends one PMCID to the Europe PMC REST API. It requires a unique PubMed-indexed open-access record, matching article identifiers in the open-access JATS XML, and an article-level CC BY 4.0 license. If the source flags a retraction or the license cannot be confirmed, the reader returns an error without the excerpt. See the [Europe PMC open-access subset](https://dev.europepmc.org/downloads/openaccess) and [CC BY 4.0 terms](https://creativecommons.org/licenses/by/4.0/).
+
+The tool returns paragraphs from one precisely named section. Titles are case-sensitive after whitespace normalization. The reserved selector `opening` reads direct body paragraphs before the first section. Excerpts are normalized and may be clipped. The reader omits nested sections, figures, tables, equations, marked quotations and content with separate rights notices. It has no whole-article or PDF output. The PMCID identifies the archive record. `article_version: null` means a version-specific identifier was not established, so preserve the retrieval time. For reuse, preserve the author, title, source link, license link, any returned notices, and the excerpt notice. Check separately for third-party rights in the original.
+
+The metadata and XML calls share one 40-second deadline and Europe PMC's existing per-process request limits. A client may need a tool deadline of at least 45 seconds to receive the server's timeout response.
 
 ### arXiv coverage
 

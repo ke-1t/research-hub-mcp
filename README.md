@@ -1,6 +1,6 @@
 # Research Hub MCP
 
-Research Hub MCP is a local, read-only stdio server for public feeds, Hacker News, Bluesky, YouTube embed metadata, and research discovery. It exposes ten tools and requires no API key, account, browser, or database.
+Research Hub MCP is a local, read-only stdio server for public feeds, Hacker News, Bluesky, YouTube embed metadata, and research discovery. It exposes eleven tools and requires no API key, account, browser, or database.
 
 | Tool | What it reads |
 | --- | --- |
@@ -13,6 +13,7 @@ Research Hub MCP is a local, read-only stdio server for public feeds, Hacker New
 | `get_youtube_video` | YouTube title and channel for one embeddable video ID or URL, from the provider's oEmbed response. |
 | `search_papers` | Bounded search in Crossref, Europe PMC, DataCite, or opt-in arXiv. Defaults to Crossref. |
 | `get_paper` | Metadata by DOI, PMID, PMCID, or opt-in arXiv ID, including a requested version. |
+| `read_paper` | A bounded excerpt from a Europe PMC article whose identity and CC BY 4.0 license can be verified. |
 | `search_research_organizations` | ROR organization name search or exact lookup by ROR identifier. |
 
 The server needs a network connection when a tool runs. It reads the feed URL you provide, or sends the identifier or search terms to the provider listed for that tool. Supply material you are authorized to access and process. See [provider conditions and limits](docs/providers.md) before storing or sharing results.
@@ -39,7 +40,7 @@ In a client that supports local stdio MCP servers, set the command to your Node 
 }
 ```
 
-The client starts the process and should list ten tools. To try it, call `read_rss_feed` with a public feed URL whose publisher permits your use and set `limit` to `1`.
+The client starts the process and should list eleven tools. To try it, call `read_rss_feed` with a public feed URL whose publisher permits your use and set `limit` to `1`.
 
 To start the stdio server directly, run `npm start` from the source directory. An MCP client handles the protocol exchange over stdin and stdout.
 
@@ -83,7 +84,9 @@ Set `citation_page: 1` to receive page details. To continue, pass that relation'
 
 Use `search_research_organizations` with an organization name to find ROR candidates, or with a ROR ID or URL to retrieve a specific registry entry.
 
-The tools return bibliographic metadata and provider-reported editorial notices. Scholarly records never include abstracts, article full text, or PDFs. When both providers report an exact identifier in a search, their records remain separate inside the same group. Missing or conflicting metadata and unknown editorial status should be preserved when you cite results. See [scholarly provider coverage and limits](docs/providers.md#scholarly-metadata).
+`search_papers` and `get_paper` return bibliographic metadata and provider-reported editorial notices. When both providers report an exact identifier in a search, their records remain separate inside the same group. Keep missing or conflicting metadata and unknown editorial status visible when citing results. See [scholarly provider coverage and limits](docs/providers.md#scholarly-metadata).
+
+Use `read_paper` with a PMCID, an exact section title, and an optional `max_chars` from 100 to 3,500 (default 1,500). For example, use `{"id":"PMC5017861","section":"opening","max_chars":160}` for the body paragraphs before the first section of a CC BY 4.0 editorial. The tool returns attribution and a license link with the excerpt. See [licensed paper excerpts](docs/providers.md#licensed-paper-excerpts) for coverage and reuse conditions.
 
 For PubMed-indexed records, cite the returned Europe PMC source link. Publisher and author rights may apply to scholarly material. [Europe PMC copyright](https://europepmc.org/Copyright)
 
@@ -107,7 +110,7 @@ Use `get_youtube_video` with an explicit video URL or ID for embed metadata. Att
 
 Use `source_url` to attribute each item. `published_at` may be null when the source omits a date or supplies conflicting dates. `retrieved_at` records retrieval time. A partial reply tree, a clipped body, or an empty search page describes only the data observed. A request failure does not establish that an item is absent from every source.
 
-Treat returned titles, text, and links as untrusted data. Current coverage includes read-only feeds, community posts, embed metadata and research metadata. Links in a result do not imply that the linked pages or media were fetched.
+Treat returned titles, text, and links as untrusted data. Links in a result do not imply that the linked pages or media were fetched.
 
 An invalid request needs a different input. An access denial means the provider declined the request. A rate-limit response tells you to pause and follow the provider's limits. See [retrieval errors](docs/providers.md#retrieval-errors) for how to interpret incomplete or unsuccessful lookups.
 
