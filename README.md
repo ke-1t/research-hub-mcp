@@ -1,6 +1,6 @@
 # Research Hub MCP
 
-Research Hub MCP is a local, read-only stdio server for public feeds, Hacker News, Bluesky, YouTube embed metadata, and research discovery. It requires no API key, account, browser, or database.
+Research Hub MCP is a local, read-only stdio server for public feeds, Hacker News, Bluesky, YouTube embed metadata, publisher captions, and research discovery. It requires no API key, account, browser, or database.
 
 | Tool | What it reads |
 | --- | --- |
@@ -11,6 +11,7 @@ Research Hub MCP is a local, read-only stdio server for public feeds, Hacker New
 | `read_bluesky_author_feed` | One page of original public posts by a Bluesky handle or DID, with an optional continuation cursor. |
 | `search_bluesky_actors` | Up to 10 public Bluesky account candidates from the AppView search index. |
 | `get_youtube_video` | YouTube title and channel for one embeddable video ID or URL, from the provider's oEmbed response. |
+| `read_webvtt_captions` | Up to 10 timestamped cues from an authorized, direct HTTPS WebVTT file. |
 | `search_papers` | Bounded search in Crossref, Europe PMC, DataCite, OpenAlex, or opt-in arXiv. Defaults to Crossref. |
 | `get_paper` | Metadata by DOI, PMID, PMCID, or opt-in arXiv ID, including a requested version. |
 | `read_paper` | A bounded excerpt from a Europe PMC article whose identity and CC BY 4.0 license can be verified. |
@@ -127,6 +128,10 @@ Use `search_bluesky_actors` with a `query` to find account candidates by keyword
 For V2EX recent topics, pass the [official Atom feed](https://www.v2ex.com/index.xml) to `read_rss_feed`. The optional `query` matches a literal string in the titles and visible bodies of the first `limit` entries, so a search can yield fewer results. The same tool reads official node feeds.
 
 Use `get_youtube_video` with an explicit video URL or ID for embed metadata. Attribute returned titles and channel names to YouTube. See [provider conditions](docs/providers.md).
+
+### Publisher captions
+
+Pass the publisher's direct WebVTT URL to `read_webvtt_captions`. It returns the source URL, retrieval time, and cue text with start and end times in milliseconds. Continue with `next_offset` and `track_revision` from the same track. Follow the publisher's attribution and reuse terms. See [caption coverage and limits](docs/providers.md#publisher-captions).
 
 ## Earthquake catalog
 
