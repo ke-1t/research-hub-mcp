@@ -28,7 +28,7 @@ The Bluesky readers honor AppView's `!hide` and `!no-unauthenticated` labels. A 
 
 ### Bluesky quote posts
 
-Supply a canonical Bluesky post URL or AT URI. The reader resolves a handle when needed and checks that AppView supplies the target to anonymous readers. It requests one AppView page ordered by newest first (`latest`) or likes (`top`), with a shared 12-second deadline. The reader validates each quote's target and excludes entries marked unavailable to anonymous readers. Skipped entries make the page `partial`.
+Supply a canonical Bluesky post URL or AT URI. The reader resolves a handle when needed and checks that AppView supplies the target to anonymous readers. It requests one AppView page ordered by newest first (`latest`) or likes (`top`), with a shared 12-second deadline. The reader validates each quote's target against AppView's display data and excludes restricted, detached, blocked or unavailable entries. Skipped entries make the page `partial`.
 
 Use `next_cursor` with the same post and order. Results reflect AppView's index and visibility rules. An empty page covers only that response. If AppView does not supply the target, the reader returns `not_found` without determining whether it was deleted. The same visibility, attribution and rate-limit guidance applies as for the author feed. [AppView quote API](https://github.com/bluesky-social/bsky/blob/main/lexicons/app/bsky/feed/getQuotes.json)
 
