@@ -7,6 +7,7 @@ import { readFeed } from './providers.mjs';
 import { getYouTubeVideo } from './youtube.mjs';
 import { searchResearchOrganizations } from './ror.mjs';
 import { readHackerNews, searchHackerNews, readBluesky, readBlueskyAuthorFeed, searchBlueskyActors, blueskyCursorLength } from './community.mjs';
+import { readV2exTopic } from './v2ex.mjs';
 import { searchPapers, getPaper, readPaper, maxArxivStart } from './papers.mjs';
 import { maxCitationPage } from './europe-pmc-relations.mjs';
 import manifest from './package.json' with { type: 'json' };
@@ -55,6 +56,13 @@ const definitions = {
       const {text,url:finalUrl}=await fetchFeed(url);
       return readFeed(text,finalUrl,limit,query);
     },
+  },
+  read_v2ex_topic: {
+    description:'Read one V2EX topic by numeric ID using the official API v2. Set RESEARCH_HUB_OSS_V2EX_TOKEN in the server environment. Optionally request one replies page with replies_page; at most 20 replies are returned. The tool sends GET requests only.',
+    schema:z.strictObject({topic_id:z.string().trim().regex(/^[1-9]\d{0,14}$/),
+      replies_page:z.number().int().min(1).max(1000).optional(),
+      reply_limit:z.number().int().min(1).max(20).default(10)}),
+    run:readV2exTopic,
   },
   search_papers: {
     description:'Search bounded scholarly metadata. Defaults to Crossref. Select datacite for titles of public DOI records, optionally filtered by datacite_resource_type. Select all for Crossref and Europe PMC, or pubmed as an alias for europe_pmc. Opt-in arxiv accepts arxiv_start from next_start.',

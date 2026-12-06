@@ -1,6 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { lookup } from 'node:dns/promises';
 import { request } from 'node:https';
+import { debuglog } from 'node:util';
 import ipaddr from 'ipaddr.js';
 
 export class ReaderError extends Error {
@@ -116,17 +117,41 @@ export function checkStatus(status) {
 }
 
 const MAX_BYTES = 1_048_576;
-export async function getBytes(url, {signal, accept, readBadRequest=false} = {}) {
+const v2exTopicPath=/^\/api\/v2\/topics\/[1-9]\d{0,14}$/;
+const v2exRepliesPath=/^\/api\/v2\/topics\/[1-9]\d{0,14}\/replies$/;
+function allowedBearerTarget(url) {
+  if(!(url instanceof URL)||url.protocol!=='https:'||url.hostname!=='www.v2ex.com'||url.port||
+      url.username||url.password||url.hash)return false;
+  if(v2exTopicPath.test(url.pathname))return url.search==='';
+  if(!v2exRepliesPath.test(url.pathname))return false;
+  const entries=[...url.searchParams.entries()];
+  return entries.length===1&&entries[0][0]==='p'&&/^[1-9]\d{0,3}$/.test(entries[0][1])&&Number(entries[0][1])<=1000;
+}
+
+export async function getBytes(url, {signal, accept, readBadRequest=false, bearerToken} = {}) {
   signal ??= AbortSignal.timeout(15_000);
+  if (bearerToken !== undefined) {
+    if(debuglog('http').enabled||debuglog('https').enabled){
+      throw new ReaderError('invalid_configuration','Authenticated requests are disabled while Node HTTP debug logging is enabled.');
+    }
+    if(!allowedBearerTarget(url)){
+      throw new ReaderError('unsafe_url','Authenticated requests are restricted to V2EX topic reads.');
+    }
+    if(typeof bearerToken!=='string'||!/^[\x21-\x7e]{1,512}$/.test(bearerToken)){
+      throw new ReaderError('invalid_input','The provider credential is not valid for an HTTP header.');
+    }
+  }
   try {
     const ip = await publicDns(url,signal);
+    const headers={Accept:accept ?? 'application/json','Accept-Encoding':'identity',
+      'User-Agent':'ResearchHubMCP/0.1 (public content reader)'};
+    if (bearerToken !== undefined) headers.Authorization='Bearer '+bearerToken;
     return await new Promise((resolve,reject)=>{
       const req = request(url,{
         signal, agent:false, rejectUnauthorized:true, maxHeaderSize:16384,
         method:'GET', family:ip.family, autoSelectFamily:false,
         lookup:(_name, _options, callback)=>callback(null,ip.address,ip.family),
-        headers:{Accept:accept ?? 'application/json','Accept-Encoding':'identity',
-          'User-Agent':'ResearchHubMCP/0.1 (public content reader)'},
+        headers,
       }, async res=>{
         try {
           const status = res.statusCode;
@@ -160,8 +185,7 @@ export async function getBytes(url, {signal, accept, readBadRequest=false} = {})
   }
 }
 
-export async function getJson(url, {mapBadRequest,...options} = {}) {
-  const response = await getBytes(url,{...options,readBadRequest:Boolean(mapBadRequest)});
+export function decodeJsonResponse(response, {mapBadRequest} = {}) {
   if (response.location || !response.body || !/^application\/(?:json|[\w.+-]+\+json)\b/i.test(response.type)) {
     if(response.status===400)checkStatus(response.status);
     throw new ReaderError('invalid_upstream_response','The source did not return JSON.');
@@ -173,11 +197,16 @@ export async function getJson(url, {mapBadRequest,...options} = {}) {
     throw new ReaderError('invalid_upstream_response','The source returned malformed JSON.');
   }
   if(response.status===400){
-    const error=mapBadRequest(data);
+    const error=typeof mapBadRequest==='function'?mapBadRequest(data):null;
     if(error)throw error;
     checkStatus(response.status);
   }
   return data;
+}
+
+export async function getJson(url, {mapBadRequest,...options} = {}) {
+  const response = await getBytes(url,{...options,readBadRequest:Boolean(mapBadRequest)});
+  return decodeJsonResponse(response,{mapBadRequest});
 }
 
 export async function fetchFeed(value, signal = AbortSignal.timeout(15_000)) {
