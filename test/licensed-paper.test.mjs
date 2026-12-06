@@ -127,6 +127,17 @@ test('omits paragraphs and blocks with their own permissions or quoted attributi
   assert.equal((await read({section:'Borrowed'},{xml})).result.error.kind,'section_unavailable');
 });
 
+test('excludes JATS section-level permissions and the entire protected subtree',async()=>{
+  const xml=article({body:`<body><sec><title>Introduction</title><p>Eligible paragraph.</p>
+    <sec><sec-meta><permissions><license license-type="restricted"/></permissions></sec-meta>
+      <title>Protected</title><p>Protected section.</p>
+      <sec><title>Protected descendant</title><p>Protected descendant.</p></sec>
+    </sec></sec></body>`});
+  assert.equal((await read({},{xml})).result.text,'Eligible paragraph.');
+  assert.equal((await read({section:'Protected'},{xml})).result.error.kind,'section_unavailable');
+  assert.equal((await read({section:'Protected descendant'},{xml})).result.error.kind,'section_not_found');
+});
+
 test('reports an upstream time limit without returning or retrying an excerpt',async()=>{
   const h=harness();
   let attempts=0;
@@ -176,6 +187,11 @@ test('rejects retractions and duplicate or mismatched Europe PMC records',async 
   }
 });
 
+test('distinguishes a retraction notice from a retracted article',async()=>{
+  const record={...metadata,commentCorrectionList:{commentCorrection:[{type:'Retraction of'}]}};
+  assert.equal((await read({},{records:[record]})).result.status,'ok');
+});
+
 test('rejects JATS identity or article-level license conflicts',async t=>{
   const cases=[
     ['wrong XML PMCID',article({id:'PMC9999998'}),'identity_mismatch'],
@@ -203,6 +219,15 @@ test('rejects DTDs and external entities without returning content',async()=>{
   assert.equal(result.status,'error');
   assert.equal(result.error.kind,'invalid_upstream_response');
   assert.ok(!('text' in result));
+});
+
+test('accepts an inert standard JATS declaration without an internal subset',async()=>{
+  const declaration='<!DOCTYPE article PUBLIC "-//NLM//DTD JATS (Z39.96) Journal Archiving and Interchange DTD v1.2 20190208//EN" "JATS-archivearticle1.dtd"';
+  const withDeclaration=suffix=>article().replace('?>','?>\n'+declaration+suffix+'>');
+  assert.equal((await read({},{xml:withDeclaration('')})).result.status,'ok');
+  const blocked=(await read({},{xml:withDeclaration(' []')})).result;
+  assert.equal(blocked.error.kind,'invalid_upstream_response');
+  assert.ok(!('text' in blocked));
 });
 
 test('requires an exact unique section and validates the bounded character limit',async t=>{

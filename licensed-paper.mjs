@@ -8,6 +8,9 @@ const aliNamespace = 'http://www.niso.org/schemas/ali/1.0/';
 const xlinkNamespace = 'http://www.w3.org/1999/xlink';
 const pmcidPattern = /^PMC[1-9]\d{0,15}$/i;
 const ccBy40 = 'https://creativecommons.org/licenses/by/4.0/';
+const externalDeclaration = /^article\s+PUBLIC\s+(["'])([^"']+)\1\s+(["'])([^"']+)\3$/;
+const jatsPublicId = /^-\/\/NLM\/\/DTD JATS \(Z39\.96\) Journal (?:Archiving and Interchange|Publishing) DTD(?: with MathML3)? v1\.\d+(?:d\d+)? \d{8}\/\/EN$/;
+const jatsSystemId = /^(?:https?:\/\/jats\.nlm\.nih\.gov\/(?:archiving|publishing)\/1\.\d+(?:d\d+)?\/)?JATS-(?:archivearticle|journalpublishing)1(?:-\d+)?(?:-mathml3)?\.dtd$/;
 const maxChars = 3500;
 const maxXmlBytes = 1_048_576;
 const requestTimeoutMs = 40_000;
@@ -44,7 +47,12 @@ function parseXml(xml) {
   const roots=[],stack=[];
   const parser=new SaxesParser({xmlns:true});
   let nodeCount=0;
-  parser.on('doctype',()=>{throw invalidResponse();});
+  parser.on('doctype',declaration=>{
+    // Saxes does not resolve this declaration or register entities. Require the known
+    // external declaration shape, with no trailing internal subset.
+    const match=externalDeclaration.exec(declaration.trim());
+    if(!match||!jatsPublicId.test(match[2])||!jatsSystemId.test(match[4]))throw invalidResponse();
+  });
   parser.on('error',()=>{throw invalidResponse();});
   parser.on('opentag',tag=>{
     if(++nodeCount>50_000||stack.length>=96)throw invalidResponse();
@@ -132,8 +140,10 @@ const excludedInline=new Set([
   'disp-quote','verse-group','boxed-text','attrib','copyright-statement',
 ]);
 
+const separateRights = ['permissions','license','copyright-statement','attrib'];
+const carriesDirectRights = node=>separateRights.some(name=>children(node,name).length>0);
 function carriesSeparateRights(node) {
-  return ['permissions','license','copyright-statement','attrib'].some(name=>children(node,name).length>0);
+  return carriesDirectRights(node)||children(node,'sec-meta').some(carriesDirectRights);
 }
 
 function paragraphText(node) {
@@ -190,7 +200,7 @@ function retracted(record) {
   const publicationTypes=Array.isArray(record.pubTypeList?.pubType)?record.pubTypeList.pubType:[];
   if(publicationTypes.some(value=>String(value).toLowerCase().replace(/[\s_-]+/g,'')==='retractedpublication'))return true;
   const notices=Array.isArray(record.commentCorrectionList?.commentCorrection)?record.commentCorrectionList.commentCorrection:[];
-  return notices.some(value=>String(value?.type??'').toLowerCase().includes('retraction'));
+  return notices.some(value=>String(value?.type??'').toLowerCase().replace(/[\s_-]+/g,'')==='retractionin');
 }
 
 function resultError(error,retrievedAt) {
