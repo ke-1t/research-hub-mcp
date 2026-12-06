@@ -93,6 +93,7 @@ const replyFailureMessages={
   not_found:'V2EX did not find the requested replies page.',
   upstream_denied:'V2EX denied access to the requested replies page.',
   rate_limited:'V2EX rate limited the replies request.',
+  busy:'Too many requests are waiting for V2EX.',
   timeout:'The V2EX replies request timed out.',
   invalid_upstream_response:'V2EX returned unexpected replies data.',
   upstream_error:'V2EX could not return the requested replies page.',
@@ -116,7 +117,15 @@ export async function readV2exTopic({topic_id,replies_page,reply_limit=10},
   const signal=AbortSignal.timeout(15_000);
   const options={signal,accept:'application/json',bearerToken:pat};
   const paced=schedule??(fetchJson===getJson?v2exRequests:directRequest);
-  const request=url=>paced(signal,()=>fetchJson(url,options));
+  const request=async url=>{
+    try{return await paced(signal,()=>fetchJson(url,options));}
+    catch(error){
+      if(error?.name==='AbortError'||error?.name==='TimeoutError'){
+        throw new ReaderError('timeout','The V2EX request exceeded its time limit.');
+      }
+      throw error;
+    }
+  };
   const topic=topicRecord(await request(endpoint(`topics/${topic_id}`)),topic_id);
   const result={
     status:'ok',

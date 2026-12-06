@@ -10,6 +10,7 @@ test('stdio initializes and registers the eleven existing tools plus bounded V2E
   const transport = new StdioClientTransport({
     command:process.execPath,
     args:[fileURLToPath(new URL('../server.mjs',import.meta.url))],
+    env:{RESEARCH_HUB_OSS_V2EX_TOKEN:''},
   });
   try {
     await client.connect(transport,{timeout:5000});
@@ -46,6 +47,10 @@ test('stdio initializes and registers the eleven existing tools plus bounded V2E
     }
     assert.deepEqual(tools.find(tool=>tool.name==='search_papers').inputSchema.properties.datacite_resource_type.enum,['dataset','software']);
 
+    const missingToken=await client.callTool({name:'read_v2ex_topic',arguments:{topic_id:'42'}});
+    assert.equal(missingToken.isError,true);
+    assert.equal(missingToken.structuredContent.error.kind,'not_configured');
+
     const unsafe=await client.callTool({name:'read_rss_feed',arguments:{url:'https://127.0.0.1/feed'}});
     assert.equal(unsafe.isError,true);
     assert.equal(unsafe.structuredContent.error.kind,'unsafe_url');
@@ -60,6 +65,7 @@ test('stdio initializes and registers the eleven existing tools plus bounded V2E
       ['read_v2ex_topic',{topic_id:'42/../1'}],
       ['read_v2ex_topic',{topic_id:'42',replies_page:1001}],
       ['read_v2ex_topic',{topic_id:'42',reply_limit:0}],
+      ['read_v2ex_topic',{topic_id:'42',token:'not-allowed'}],
       ['get_paper',{id:'https://example.org/'}],
       ['get_paper',{id:'10.1000/fixture',include_related_identifiers:true}],
       ['get_paper',{id:'10.1000/fixture',source:'datacite',include_related_identifiers:'true'}],

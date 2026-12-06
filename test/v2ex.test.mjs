@@ -58,7 +58,7 @@ const input={topic_id:'42'};
  test('does not make a request when the PAT is missing or invalid',async()=>{
   let calls=0;
   const fetchJson=async()=>{calls++;return envelope(topic);};
-  await assert.rejects(readV2exTopic(input,{token:undefined,fetchJson}),{kind:'not_configured'});
+  await assert.rejects(readV2exTopic(input,{token:null,fetchJson}),{kind:'not_configured'});
   await assert.rejects(readV2exTopic(input,{token:'fixture token with spaces',fetchJson}),{kind:'not_configured'});
   assert.equal(calls,0);
  });
@@ -186,12 +186,17 @@ const input={topic_id:'42'};
   await assert.rejects(scheduled(signal,async()=>{sent=true;}),{kind:'rate_limited'});
   assert.equal(sent,false);
 
+  await assert.rejects(readV2exTopic(input,{token,
+    fetchJson:async()=>assert.fail('An expired queued topic must not be sent'),
+    schedule:async()=>{throw new DOMException('Fixture queue deadline','TimeoutError');},
+  }),{kind:'timeout'});
+
   let n=0;
   const result=await readV2exTopic({...input,replies_page:1},{token,fetchJson:async()=>{
     if(++n===1)return envelope(topic);
     throw new ReaderError('timeout','fixture queue timeout');
   },schedule:async(_signal,request)=>{
-    if(n===1)throw new ReaderError('timeout','fixture wait timeout');
+    if(n===1)throw new DOMException('Fixture delay was canceled','AbortError');
     return request();
   }});
   assert.equal(result.status,'partial');
