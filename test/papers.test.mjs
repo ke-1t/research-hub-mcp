@@ -239,6 +239,21 @@ test('DataCite distinguishes missing, empty, invalid, out-of-scope and capped re
   }
 });
 
+test('DataCite retains official arXiv article URLs as deposited identifiers',async()=>{
+  const valid=['https://arxiv.org/abs/0706.0001','https://arxiv.org/pdf/hep-th/9901001v2.pdf',
+    'https://arxiv.org/html/2501.00001v1'];
+  const malformed=['https://example.org/abs/0706.0001','https://arxiv.org/abs/0706.0001?token=fixture',
+    'https://arxiv.org/abs/0706.0001.pdf'];
+  const relatedIdentifiers=[...valid,...malformed].map(relatedIdentifier=>({
+    relationType:'IsSupplementTo',relatedIdentifierType:'arXiv',relatedIdentifier,
+  }));
+  const c=reader(async()=>({data:{id:doi,type:'dois',attributes:{doi,state:'findable',relatedIdentifiers}}}));
+  const result=await c.getPaper({id:doi,source:'datacite',include_related_identifiers:true});
+  assert.equal(result.status,'partial');
+  assert.deepEqual(result.relations.related_identifiers.items.map(row=>row.identifier),valid);
+  assert.equal(result.relations.related_identifiers.invalid_count,malformed.length);
+});
+
 test('filtered DataCite results omit wrong or missing resource types and count them as partial',async()=>{
   const record=(doi,title,resourceTypeGeneral)=>({id:doi,type:'dois',attributes:{doi,state:'findable',
     titles:[{title}],publisher:'Example repository',creators:[{name:'Example Author'}],publicationYear:2026,

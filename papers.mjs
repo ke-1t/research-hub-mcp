@@ -107,6 +107,14 @@ function dataciteRecord(item) {
   });
 }
 
+function dataciteArxivIdentifier(value) {
+  if(arxivId(value))return true;
+  const match=/^https:\/\/arxiv\.org\/(abs|pdf|html)\/([^?#]+)$/.exec(value);
+  if(!match)return false;
+  const [,format,id]=match;
+  return Boolean(arxivId(format==='pdf'?id.replace(/\.pdf$/,''):id));
+}
+
 function dataciteRelatedIdentifiers(sourceDoi, rows) {
   const result={source:'datacite',source_doi:sourceDoi,direction:'source_to_related',
     status:'empty',reported_count:null,invalid_count:0,out_of_scope_count:0,truncated:false,items:[]};
@@ -134,7 +142,7 @@ function dataciteRelatedIdentifiers(sourceDoi, rows) {
     const doi=relatedIdentifierType==='DOI'?canonicalDoi(relatedIdentifier):null;
     if((relatedIdentifierType==='DOI'&&(!doi||doi===sourceDoi))||
        (relatedIdentifierType==='PMID'&&!pmidPattern.test(relatedIdentifier))||
-       (relatedIdentifierType==='arXiv'&&!arxivId(relatedIdentifier))||
+       (relatedIdentifierType==='arXiv'&&!dataciteArxivIdentifier(relatedIdentifier))||
        (dataciteUrlIdentifierTypes.has(relatedIdentifierType)&&
         (!safeUrl(relatedIdentifier)||relatedIdentifier.includes('#')))){
       result.invalid_count++;
