@@ -7,6 +7,7 @@ import { readLicensedPaper } from './licensed-paper.mjs';
 const crossrefUrl = 'https://api.crossref.org/works';
 const europePmcUrl = 'https://www.ebi.ac.uk/europepmc/webservices/rest/search';
 const dataciteUrl = 'https://api.datacite.org/dois';
+const dblpUrl = 'https://dblp.org/search/publ/api';
 const dataciteFields = 'doi,titles,creators,publicationYear,types,publisher,state';
 const dataciteResourceTypes = new Map([['dataset','Dataset'],['software','Software']]);
 const dataciteRelationTypes = new Set(['IsSupplementTo','IsSupplementedBy','IsPartOf','HasPart','IsVersionOf','IsNewVersionOf']);
@@ -103,6 +104,43 @@ function dataciteRecord(item) {
     resource_type:clip(a.types?.resourceTypeGeneral,80),
     authors:list(a.creators).map(creator=>clip(creator?.name,150)).filter(Boolean),
     publication_dates:Number.isInteger(year)&&year>=1&&year<=9999?[{kind:'publication_year',parts:[year]}]:[],
+    editorial:editorial([]),
+  });
+}
+
+function dblpItems(value) {
+  if(value===undefined||value===null)return [];
+  if(Array.isArray(value))return value;
+  if(typeof value==='object')return [value];
+  throw bad();
+}
+
+function dblpCount(value) {
+  const number=typeof value==='number'?value:
+    typeof value==='string'&&/^\d+$/.test(value)?Number(value):NaN;
+  return Number.isSafeInteger(number)&&number>=0?number:null;
+}
+
+function dblpRecord(hit) {
+  const info=hit?.info;
+  if(!info||typeof info!=='object')throw bad();
+  const key=info.key;
+  if(typeof key!=='string'||key.length>300||!key.isWellFormed()||/[\\\s\u0000-\u001f\u007f]/u.test(key))throw bad();
+  const segments=key.split('/');
+  if(segments.length<2||segments.some(part=>!part||part==='.'||part==='..'))throw bad();
+  const expectedUrl='https://dblp.org/rec/'+segments.map(encodeURIComponent).join('/');
+  if(safeUrl(info.url)!==expectedUrl)throw bad();
+  const doi=info.doi===undefined?null:canonicalDoi(info.doi);
+  if(info.doi!==undefined&&!doi)throw bad();
+  const rawAuthors=info.authors?.author;
+  const authors=dblpItems(rawAuthors).map(author=>clip(author?.text,150)).filter(Boolean);
+  const rawYear=info.year;
+  const year=typeof rawYear==='number'&&Number.isInteger(rawYear)?rawYear:
+    typeof rawYear==='string'&&/^\d{4}$/.test(rawYear)?Number(rawYear):null;
+  return record({
+    source:'dblp',source_url:expectedUrl,ids:{doi,pmid:null,dblp:key},
+    title:clean(info.title),journal:clean(info.venue),authors,
+    publication_dates:year!==null&&year>=1&&year<=9999?[{kind:'publication_year',parts:[year]}]:[],
     editorial:editorial([]),
   });
 }
@@ -240,6 +278,7 @@ export function createPaperClient({json=getJson,bytes=getBytes,arxivEnabled=proc
   const crossref=pace(intervals.crossref);
   const europePmc=pace(intervals.europe_pmc);
   const datacite=pace(intervals.datacite??1100);
+  const dblp=pace(intervals.dblp??2100);
   const arxiv=pace(intervals.arxiv??3100,{waitAfterRequest:true});
 
   async function queryArxiv(query,signal) {
@@ -262,6 +301,33 @@ export function createPaperClient({json=getJson,bytes=getBytes,arxivEnabled=proc
   }
 
   async function searchProvider(source,query,limit,signal,arxivStart,datacite_resource_type) {
+    if(source==='dblp'){
+      if(!/[\p{L}\p{N}]/u.test(query))throw new ReaderError('invalid_input','Supply at least one searchable word.');
+      const url=new URL(dblpUrl);
+      url.search=new URLSearchParams({q:query,format:'json',h:String(limit),f:'0',c:'0'}).toString();
+      const data=await dblp(signal,()=>json(url,{signal}));
+      const result=data?.result;
+      const hits=result?.hits;
+      const items=dblpItems(hits?.hit);
+      const total=dblpCount(hits?.['@total']);
+      const sent=dblpCount(hits?.['@sent']);
+      const first=dblpCount(hits?.['@first']);
+      if(String(result?.status?.['@code'])!=='200'||!hits||total===null||sent!==items.length||first!==0||
+        items.length>limit||(total===0)!==(items.length===0))throw bad();
+      const records=[];
+      const seen=new Set();
+      let omitted_count=0;
+      for(const item of items){
+        try{
+          const record=dblpRecord(item);
+          if(seen.has(record.ids.dblp))throw bad();
+          seen.add(record.ids.dblp);
+          records.push(record);
+        }
+        catch(error){if(error instanceof ReaderError&&error.kind==='invalid_upstream_response')omitted_count++;else throw error;}
+      }
+      return {records,total,total_is_approximate:true,missing_ids:[],omitted_count};
+    }
     if(source==='arxiv'){
       const keywords=query.replace(/["\\]/g,' ').trim();
       if(!keywords)throw new ReaderError('invalid_input','Supply keywords for arXiv title search.');

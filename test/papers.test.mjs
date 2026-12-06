@@ -17,7 +17,61 @@ const med={source:'MED',id:'42',pmid:'42',doi,title:'A synthetic title',
     {type:'Erratum for',source:'MED',id:'45'},
   ]},abstractText:'Do not expose this abstract.',fullTextUrlList:{fullTextUrl:[{url:'https://example.invalid/full'}]}};
 const ep=(items,total=items.length)=>({hitCount:total,resultList:{result:items}});
-const reader=json=>createPaperClient({json,intervals:{crossref:0,europe_pmc:0,datacite:0}});
+const reader=json=>createPaperClient({json,intervals:{crossref:0,europe_pmc:0,datacite:0,dblp:0}});
+
+test('DBLP is an explicit bounded source and preserves attributed fields without inferring dates or full text',async()=>{
+  const dblp={result:{status:{'@code':'200',text:'OK'},hits:{'@total':'52','@computed':'2','@sent':'2','@first':'0',hit:[
+    {info:{key:'conf/example/AuthorAB24',url:'https://dblp.org/rec/conf/example/AuthorAB24',
+      title:'A &amp; <i>structured</i> result',venue:'Example Conference',year:'2024',doi:'10.1145/1234567.8901234',
+      authors:{author:[{text:'Ada Author'},{text:'Bao Author'}]},abstract:'Do not include this abstract.',ee:'https://publisher.example/full'}},
+    {info:{key:'journals/example/Single25',url:'https://dblp.org/rec/journals/example/Single25',
+      title:'A result with no reported year',authors:{author:{text:'Cy Author'}}}},
+  ]}}};
+  let calls=0;
+  const c=reader(async url=>{
+    calls++;
+    assert.equal(url.origin,'https://dblp.org');
+    assert.equal(url.pathname,'/search/publ/api');
+    assert.deepEqual(Object.fromEntries(url.searchParams),{q:'structured result',format:'json',h:'2',f:'0',c:'0'});
+    return dblp;
+  });
+  const result=await c.searchPapers({query:'structured result',source:'dblp',limit:2});
+  assert.equal(calls,1);
+  assert.equal(result.status,'ok');
+  assert.deepEqual(result.sources.map(source=>source.source),['dblp']);
+  assert.equal(result.sources[0].total,52);
+  assert.equal(result.sources[0].total_is_approximate,true);
+  const [first,second]=result.groups.flatMap(group=>group.records);
+  assert.equal(first.source,'dblp');
+  assert.equal(first.source_url,'https://dblp.org/rec/conf/example/AuthorAB24');
+  assert.equal(first.ids.dblp,'conf/example/AuthorAB24');
+  assert.equal(first.ids.doi,'10.1145/1234567.8901234');
+  assert.equal(first.title,'A & structured result');
+  assert.equal(first.journal,'Example Conference');
+  assert.deepEqual(first.authors,['Ada Author','Bao Author']);
+  assert.deepEqual(first.publication_dates,[{kind:'publication_year',parts:[2024]}]);
+  assert.equal(second.title,'A result with no reported year');
+  assert.deepEqual(second.authors,['Cy Author']);
+  assert.deepEqual(second.publication_dates,[]);
+  assert.ok(!JSON.stringify(result).includes('Do not include this abstract.'));
+  assert.ok(!JSON.stringify(result).includes('publisher.example/full'));
+});
+
+test('DBLP distinguishes a verified zero page, omitted rows, and upstream failures',async()=>{
+  const query={query:'example',source:'dblp',limit:2};
+  const page=(total,hit)=>({result:{status:{'@code':'200'},hits:{'@total':total,'@sent':hit.length,'@first':0,hit}}});
+  const empty=await reader(async()=>page(0,[])).searchPapers(query);
+  assert.equal(empty.status,'empty');
+  const inconsistent=await reader(async()=>page(1,[])).searchPapers(query);
+  assert.equal(inconsistent.error.kind,'invalid_upstream_response');
+  const matching={info:{key:'conf/example/One',url:'https://dblp.org/rec/conf/example/One'}};
+  const partial=await reader(async()=>page(2,[matching,matching])).searchPapers(query);
+  assert.equal(partial.status,'partial');
+  assert.equal(partial.sources[0].records_returned,1);
+  assert.equal(partial.sources[0].omitted_count,1);
+  const throttled=await reader(async()=>{throw new ReaderError('rate_limited','Fixture only',429);}).searchPapers(query);
+  assert.deepEqual(throttled.error,{kind:'rate_limited',message:'Fixture only',upstream_status:429});
+});
 
 test('bibliographic grouping keeps Europe PMC provenance and editorial direction',async()=>{
   const c=reader(async url=>{

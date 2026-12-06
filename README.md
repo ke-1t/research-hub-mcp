@@ -11,7 +11,7 @@ Research Hub MCP is a local, read-only stdio server for public feeds, Hacker New
 | `read_bluesky_author_feed` | One page of original public posts by a Bluesky handle or DID, with an optional continuation cursor. |
 | `search_bluesky_actors` | Up to 10 public Bluesky account candidates from the AppView search index. |
 | `get_youtube_video` | YouTube title and channel for one embeddable video ID or URL, from the provider's oEmbed response. |
-| `search_papers` | Bounded search in Crossref, Europe PMC, DataCite, or opt-in arXiv. Defaults to Crossref. |
+| `search_papers` | Bounded search in Crossref, Europe PMC, DataCite, opt-in arXiv, or draft DBLP. Defaults to Crossref. |
 | `get_paper` | Metadata by DOI, PMID, PMCID, or opt-in arXiv ID, including a requested version. |
 | `read_paper` | A bounded excerpt from a Europe PMC article whose identity and CC BY 4.0 license can be verified. |
 | `search_research_organizations` | ROR organization name search or exact lookup by ROR identifier. |
@@ -94,6 +94,8 @@ These examples give the MCP client 50 seconds to wait for a tool result (`tool_t
 Crossref works out of the box. Use `search_papers` with a keyword and an optional `limit` of 1–10 per source. For an exact lookup, pass a DOI to `get_paper`, for example `10.1038/171737a0`.
 
 Select `europe_pmc` or `all` in `search_papers`, or pass a PMID such as `PMID:13054692` to `get_paper`. The `pubmed` search selector is an alias for the PubMed-indexed collection in Europe PMC. Responses identify the actual provider as `europe_pmc`. Europe PMC has its own index, ranking, date fields, and coverage.
+
+The draft selector `source: "dblp"` requests one bounded page of bibliographic metadata from the official DBLP publications API. Its release depends on confirming live access from the MCP server. The default Crossref search and the `all` source set are unchanged. See [DBLP coverage and limits](docs/providers.md#dblp-coverage).
 
 Select `source: "datacite"` in either tool for public DataCite DOI metadata. To limit title search to datasets or software, pass `datacite_resource_type: "dataset"` or `"software"` with that source. For an exact Europe PMC lookup by PMCID, pass an ID such as `PMC3812051`. This resolves records with an exact PMCID and a PubMed-indexed match. Use `include_references` or `include_citations` with a PMID or PMCID for separate, bounded relationship results.
 
