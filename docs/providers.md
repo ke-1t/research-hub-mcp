@@ -17,7 +17,7 @@ Use this server for individual, authorized lookups. Public access does not grant
 
 `discover_web_feeds` reads one publisher page with a 1 MiB response cap, at most three validated HTTPS redirects, and a shared 12-second deadline. Use publisher pages available for automated reading. The tool reports links declared with `rel="alternate"` and an RSS or Atom media type in the page head. Candidates include their advertised format and optional title. The page URL and retrieval time identify where the links were found.
 
-The tool checks public HTTPS URLs, filters credential-bearing or restricted URLs, and ignores scripts and page body. It sends requests only for the page and its redirects. Use `read_rss_feed` to validate a candidate and read its entries. `empty` means the observed head had no eligible declarations. A capped result is `partial`. Recognized verification pages and HTTP refusals return errors. [HTML feed autodiscovery standard](https://html.spec.whatwg.org/multipage/links.html#rel-alternate)
+The tool checks public HTTPS URLs, filters URL userinfo, known credential parameters and restricted hosts, and ignores scripts and page body. It sends requests only for the page and its redirects. Use `read_rss_feed` to validate a candidate and read its entries. `empty` means the observed head had no eligible declarations. A capped result is `partial`. Recognized verification pages and HTTP refusals return errors. [HTML feed autodiscovery standard](https://html.spec.whatwg.org/multipage/links.html#rel-alternate)
 
 ## Bluesky author feed
 
