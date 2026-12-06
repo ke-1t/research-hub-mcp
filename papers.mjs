@@ -7,6 +7,9 @@ import { readLicensedPaper } from './licensed-paper.mjs';
 const crossrefUrl = 'https://api.crossref.org/works';
 const europePmcUrl = 'https://www.ebi.ac.uk/europepmc/webservices/rest/search';
 const dataciteUrl = 'https://api.datacite.org/dois';
+const openAlexUrl = 'https://api.openalex.org/works';
+const openAlexFields = 'id,doi,title,publication_year,primary_location,type,cited_by_count,authorships,is_retracted';
+const openAlexWorkUrl = /^https:\/\/openalex\.org\/W[1-9]\d{0,19}$/;
 const dataciteFields = 'doi,titles,creators,publicationYear,types,publisher,state';
 const dataciteResourceTypes = new Map([['dataset','Dataset'],['software','Software']]);
 const dataciteRelationTypes = new Set(['IsSupplementTo','IsSupplementedBy','IsPartOf','HasPart','IsVersionOf','IsNewVersionOf']);
@@ -104,6 +107,25 @@ function dataciteRecord(item) {
     authors:list(a.creators).map(creator=>clip(creator?.name,150)).filter(Boolean),
     publication_dates:Number.isInteger(year)&&year>=1&&year<=9999?[{kind:'publication_year',parts:[year]}]:[],
     editorial:editorial([]),
+  });
+}
+
+function openAlexRecord(item) {
+  const source_url=item?.id;
+  if(typeof source_url!=='string'||!openAlexWorkUrl.test(source_url))throw bad();
+  const rawDoi=typeof item.doi==='string'&&item.doi.startsWith('https://doi.org/')?item.doi.slice('https://doi.org/'.length):null;
+  const year=item.publication_year;
+  const venue=item.primary_location?.source;
+  const notices=editorial([]);
+  if(item.is_retracted===true)notices.status='retracted';
+  return record({
+    source:'openalex',source_url,ids:{doi:canonicalDoi(rawDoi),pmid:null},
+    title:clean(item.title),journal:venue?.type==='journal'?clean(venue.display_name):null,
+    venue:clean(venue?.display_name),work_type:clip(item.type,80),
+    cited_by_count:Number.isSafeInteger(item.cited_by_count)&&item.cited_by_count>=0?item.cited_by_count:null,
+    authors:list(item.authorships).map(entry=>clip(entry?.author?.display_name,150)).filter(Boolean),
+    publication_dates:Number.isInteger(year)&&year>=1&&year<=9999?[{kind:'publication_year',parts:[year]}]:[],
+    editorial:notices,
   });
 }
 
@@ -240,6 +262,7 @@ export function createPaperClient({json=getJson,bytes=getBytes,arxivEnabled=proc
   const crossref=pace(intervals.crossref);
   const europePmc=pace(intervals.europe_pmc);
   const datacite=pace(intervals.datacite??1100);
+  const openAlex=pace(intervals.openalex??1100);
   const arxiv=pace(intervals.arxiv??3100,{waitAfterRequest:true});
 
   async function queryArxiv(query,signal) {
@@ -282,6 +305,18 @@ export function createPaperClient({json=getJson,bytes=getBytes,arxivEnabled=proc
       const records=items.flatMap((item,index)=>isBook(item)?[]:[europePmcRecord(item,ids[index])]);
       return {records,total,missing_ids:ids.filter((_,index)=>isBook(items[index])),
         omitted_count:Math.min(limit,total)-items.length};
+    }
+    if(source==='openalex'){
+      if(!/[\p{L}\p{N}]/u.test(query))throw new ReaderError('invalid_input','Supply at least one searchable word.');
+      const url=new URL(openAlexUrl);
+      url.search=new URLSearchParams({search:query,page:'1',per_page:String(limit),select:openAlexFields}).toString();
+      const data=await openAlex(signal,()=>json(url,{signal}));
+      const items=data?.results;
+      const total=data?.meta?.count;
+      if(!Array.isArray(items)||items.length>limit||!Number.isSafeInteger(total)||total<items.length)throw bad();
+      const records=items.map(openAlexRecord);
+      if(new Set(records.map(item=>item.source_url)).size!==records.length)throw mismatch();
+      return {records,total,missing_ids:[],omitted_count:Math.min(limit,total)-records.length};
     }
     if(source==='datacite'){
       if(!/[\p{L}\p{N}]/u.test(query))throw new ReaderError('invalid_input','Supply at least one searchable word.');

@@ -46,6 +46,8 @@ test('stdio registers all public tools with bounded schemas', async () => {
     }
     assert.deepEqual(tools.find(tool=>tool.name==='search_papers').inputSchema.properties.datacite_resource_type.enum,['dataset','software']);
 
+    assert.ok(tools.find(tool=>tool.name==='search_papers').inputSchema.properties.source.enum.includes('openalex'));
+
     const unsafe=await client.callTool({name:'read_rss_feed',arguments:{url:'https://127.0.0.1/feed'}});
     assert.equal(unsafe.isError,true);
     assert.equal(unsafe.structuredContent.error.kind,'unsafe_url');
