@@ -59,6 +59,12 @@ With `source: "datacite"`, `search_papers` can filter the title search to record
 
 The metadata tools select citation fields and editorial notices and omit abstracts, article text, PDFs, and full-text links. Europe PMC's first publication date can be inferred by the provider from a partial date. Preserve the separately labeled journal issue date and avoid using a provider-inferred day as an exact source date. Use `source_url` for attribution and check the [Europe PMC copyright notice](https://europepmc.org/Copyright) and [Crossref metadata terms](https://www.crossref.org/documentation/retrieve-metadata/) before storing or sharing results.
 
+### DataCite relationships
+
+Use `get_paper` with a DOI, `source: "datacite"` and `include_related_identifiers: true`. The reader requests DataCite's `relatedIdentifiers` field alongside the source DOI's bibliographic metadata. It reports `IsSupplementTo`, `IsSupplementedBy`, `IsPartOf`, `HasPart`, `IsVersionOf` and `IsNewVersionOf` as deposited, from the source DOI to the given identifier. A relationship does not establish whether the target resolves, is accessible, or grants any rights to its content. The reader does not follow the target or infer a reciprocal relationship. [DataCite relation types](https://datacite-metadata-schema.readthedocs.io/en/4.7/appendices/appendix-1/relationType/) · [API field selection](https://support.datacite.org/docs/api-queries)
+
+`relations.related_identifiers` returns up to 20 entries. It distinguishes an omitted field (`missing`), an invalid field (`invalid`), a deposited empty array (`empty`), and records outside the six supported relationship types (`out_of_scope` when none are supported). Unusable entries or a capped list produce `partial`. Counts preserve the coverage boundary. URL identifiers are limited to HTTPS URLs without credentials, secret-bearing query fields, or fragments. A partial relationship result retains the bibliographic record.
+
 ### Licensed paper excerpts
 
 `read_paper` sends one PMCID to the Europe PMC REST API. It requires a unique PubMed-indexed open-access record, matching article identifiers in the open-access JATS XML, and an article-level CC BY 4.0 license. If the source flags a retraction or the license cannot be confirmed, the reader returns an error without the excerpt. See the [Europe PMC open-access subset](https://dev.europepmc.org/downloads/openaccess) and [CC BY 4.0 terms](https://creativecommons.org/licenses/by/4.0/).

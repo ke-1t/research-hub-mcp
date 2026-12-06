@@ -121,12 +121,14 @@ test('DataCite returns public dataset metadata, with exact DOI identity and scop
       return data([dataset],2);
     }
     assert.equal(url.pathname,'/dois/'+doi);
+    assert.equal(url.searchParams.get('fields[dois]'),'doi,titles,creators,publicationYear,types,publisher,state');
     return {data:dataset};
   });
   const batch=await c.searchPapers({query,source:'datacite',limit:2});
   assert.equal(batch.status,'partial');
   assert.equal(batch.sources[0].omitted_count,1);
   const exact=await c.getPaper({id:'doi:'+doi.toUpperCase(),source:'datacite'});
+  assert.deepEqual(Object.keys(exact),['status','record']);
   assert.equal(exact.record.source,'datacite');
   assert.equal(exact.record.publisher,'Example repository');
   assert.equal(exact.record.resource_type,'Dataset');
@@ -176,6 +178,80 @@ test('DataCite resource-type filtering is provider-scoped and supports datasets 
   const unsupported=await scoped.searchPapers({query:'climate',source:'datacite',datacite_resource_type:'preprint'});
   assert.equal(unsupported.error.kind,'invalid_input');
   assert.equal(unrelatedProviderCalls,0);
+});
+
+test('DataCite exact lookup returns only deposited relationships from the matched DOI',async()=>{
+  const relationTypes=['IsSupplementTo','IsSupplementedBy','IsPartOf','HasPart','IsVersionOf','IsNewVersionOf'];
+  const relationships=relationTypes.map((relationType,index)=>({relationType,
+    relatedIdentifier:index===0?'https://example.org/record':`10.1234/target.${index}`,
+    relatedIdentifierType:index===0?'URL':'DOI'}));
+  let calls=0;
+  const c=reader(async url=>{
+    calls++;
+    assert.equal(url.origin,'https://api.datacite.org');
+    assert.equal(url.pathname,'/dois/'+doi);
+    assert.match(url.searchParams.get('fields[dois]'),/\brelatedIdentifiers\b/);
+    return {data:{id:doi,type:'dois',attributes:{doi,state:'findable',relatedIdentifiers:relationships}}};
+  });
+  const requested=await c.getPaper({id:doi,source:'datacite',include_related_identifiers:true});
+  assert.equal(requested.status,'ok');
+  const output=requested.relations.related_identifiers;
+  assert.equal(output.status,'ok');
+  assert.equal(output.source,'datacite');
+  assert.equal(output.source_doi,doi);
+  assert.equal(output.direction,'source_to_related');
+  assert.deepEqual(output.items,relationships.map(row=>({relation_type:row.relationType,
+    identifier:row.relatedIdentifier,identifier_type:row.relatedIdentifierType})));
+  assert.equal(calls,1);
+  const unsupported=await c.getPaper({id:doi,include_related_identifiers:true});
+  assert.equal(unsupported.error.kind,'invalid_input');
+  assert.equal((await c.getPaper({id:doi,source:'datacite',include_related_identifiers:'true'})).error.kind,'invalid_input');
+  assert.equal(calls,1);
+});
+
+test('DataCite distinguishes missing, empty, invalid, out-of-scope and capped related metadata',async()=>{
+  const relation={relationType:'IsPartOf',relatedIdentifier:'10.1234/other',relatedIdentifierType:'DOI'};
+  const cases=[
+    {raw:undefined,status:'missing',count:0,invalid:0,excluded:0},
+    {raw:[],status:'empty',count:0,invalid:0,excluded:0},
+    {raw:{},status:'invalid',count:0,invalid:0,excluded:0},
+    {raw:[{...relation,relationType:'IsCitedBy'}],status:'out_of_scope',count:0,invalid:0,excluded:1},
+    {raw:[relation,{...relation,relatedIdentifier:doi},{...relation,relatedIdentifier:'non-doi'},
+        {...relation,relatedIdentifier:'javascript:example()',relatedIdentifierType:'URL'},
+        {...relation,relatedIdentifier:'https://example.org/record?token=fixture',relatedIdentifierType:'URL'},
+        {...relation,relatedIdentifier:'10.1234/mislabeled',relatedIdentifierType:'arXiv'},
+        {...relation,relatedIdentifier:'arXiv:0706.0001',relatedIdentifierType:'arXiv'}],
+      status:'partial',count:2,invalid:5,excluded:0},
+    {raw:Array.from({length:21},(_,index)=>({...relation,relatedIdentifier:`10.1234/target.${index}`})),
+      status:'partial',count:20,invalid:0,excluded:0,truncated:true},
+  ];
+  for(const fixture of cases){
+    const c=reader(async()=>({data:{id:doi,type:'dois',attributes:{doi,state:'findable',
+      ...(fixture.raw!==undefined?{relatedIdentifiers:fixture.raw}:{})}}}));
+    const p=await c.getPaper({id:doi,source:'datacite',include_related_identifiers:true});
+    assert.equal(p.record.ids.doi,doi);
+    const output=p.relations.related_identifiers;
+    assert.equal(output.status,fixture.status);
+    assert.equal(output.items.length,fixture.count);
+    assert.equal(output.invalid_count,fixture.invalid);
+    assert.equal(output.out_of_scope_count,fixture.excluded);
+    assert.equal(output.truncated,fixture.truncated??false);
+  }
+});
+
+test('DataCite retains official arXiv article URLs as deposited identifiers',async()=>{
+  const valid=['arXiv:0706.0001','https://arxiv.org/abs/0706.0001','https://arxiv.org/pdf/hep-th/9901001v2.pdf',
+    'https://arxiv.org/html/2501.00001v1'];
+  const malformed=['https://example.org/abs/0706.0001','https://arxiv.org/abs/0706.0001?token=fixture',
+    'https://arxiv.org/abs/0706.0001.pdf','https://arxiv.org/abs/arXiv:0706.0001'];
+  const relatedIdentifiers=[...valid,...malformed].map(relatedIdentifier=>({
+    relationType:'IsSupplementTo',relatedIdentifierType:'arXiv',relatedIdentifier,
+  }));
+  const c=reader(async()=>({data:{id:doi,type:'dois',attributes:{doi,state:'findable',relatedIdentifiers}}}));
+  const result=await c.getPaper({id:doi,source:'datacite',include_related_identifiers:true});
+  assert.equal(result.status,'partial');
+  assert.deepEqual(result.relations.related_identifiers.items.map(row=>row.identifier),valid);
+  assert.equal(result.relations.related_identifiers.invalid_count,malformed.length);
 });
 
 test('filtered DataCite results omit wrong or missing resource types and count them as partial',async()=>{
