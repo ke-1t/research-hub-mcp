@@ -1,7 +1,34 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { publicUrl, publicAddress, publicDns, checkStatus } from '../network.mjs';
+import { setImmediate } from 'node:timers/promises';
+import { publicUrl, publicAddress, publicDns, checkStatus, pace } from '../network.mjs';
 import { readFeed } from '../providers.mjs';
+
+test('returns a queued deadline promptly while keeping the active provider request serialized', async () => {
+  const paced=pace(0);
+  const active=Promise.withResolvers();
+  const started=Promise.withResolvers();
+  const signal=new AbortController();
+  const events=[];
+  const first=paced(new AbortController().signal,async()=>{
+    events.push('first');
+    started.resolve();
+    await active.promise;
+    events.push('finished');
+  });
+  await started.promise;
+  const expired=paced(signal.signal,()=>events.push('expired')).catch(error=>error.name);
+  const next=paced(new AbortController().signal,()=>events.push('next'));
+  try {
+    signal.abort(new DOMException('deadline','TimeoutError'));
+    assert.equal(await Promise.race([expired,setImmediate('waiting')]),'TimeoutError');
+    assert.deepEqual(events,['first']);
+  } finally {
+    active.resolve();
+    await Promise.all([first,expired,next]);
+  }
+  assert.deepEqual(events,['first','finished','next']);
+});
 
 test('rejects non-web, local, ambiguous and credential-bearing input', () => {
   for (const url of ['file:///etc/passwd','http://example.com','https://user:pass@example.com',
