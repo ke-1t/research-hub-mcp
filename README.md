@@ -1,10 +1,11 @@
 # Research Hub MCP
 
-Research Hub MCP is a local, read-only stdio server for public feeds, Hacker News, Bluesky, YouTube embed metadata, and research discovery. It exposes eleven tools and requires no API key, account, browser, or database.
+Research Hub MCP is a local stdio reader for public feeds, Hacker News, Bluesky, YouTube embed metadata, V2EX topics, and research discovery. It exposes twelve tools. Only the optional V2EX API v2 reader uses a personal access token; that tool itself sends GET requests only, and the token is not assumed to be read-only.
 
 | Tool | What it reads |
 | --- | --- |
 | `read_rss_feed` | Up to 10 entries from one authorized public HTTPS RSS 1.0, RSS 2.0, or Atom feed, optionally filtered by a literal keyword. |
+| `read_v2ex_topic` | One V2EX topic by numeric ID, optionally with one bounded replies page. |
 | `read_hacker_news` | One item and a bounded reply tree from the official Hacker News API. |
 | `search_hacker_news` | One relevance-ranked page of stories from Algolia HN Search. |
 | `read_bluesky_post` | One public post and a bounded reply tree from Bluesky's public AppView. Media and quotes are references. |
@@ -122,6 +123,8 @@ Use `search_bluesky_actors` with a `query` to find account candidates by keyword
 ### V2EX and YouTube
 
 For V2EX recent topics, pass the [official Atom feed](https://www.v2ex.com/index.xml) to `read_rss_feed`. The optional `query` matches a literal string in the titles and visible bodies of the first `limit` entries, so a search can yield fewer results. The same tool reads official node feeds.
+
+For one direct topic lookup, call `read_v2ex_topic` with a numeric `topic_id`. Set `replies_page` to request one page of replies (up to 20 returned). It requires `RESEARCH_HUB_OSS_V2EX_TOKEN`; see the [V2EX draft scope and conditions](docs/v2ex.md). No node-list or node-search tool is added.
 
 Use `get_youtube_video` with an explicit video URL or ID for embed metadata. Attribute returned titles and channel names to YouTube. See [provider conditions](docs/providers.md).
 
