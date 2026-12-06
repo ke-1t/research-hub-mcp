@@ -32,8 +32,10 @@ export function pace(interval, {waitAfterRequest=false}={}) {
       catch(error){
         if(error instanceof ReaderError&&error.kind==='rate_limited'){
           const header=String(error.retryAfter??'');
-          const remaining=/^\d+$/.test(header)?Number(header)*1000:Date.parse(header)-Date.now();
-          blockedUntil=Date.now()+Math.max(1000,Number.isFinite(remaining)?remaining:60_000);
+          const now=Date.now();
+          const retryAt=/^\d+$/.test(header)?now+Number(header)*1000:Date.parse(header);
+          const usable=Number.isFinite(new Date(retryAt).getTime());
+          blockedUntil=usable?Math.max(now+1000,retryAt):now+60_000;
         }
         throw error;
       }finally{
