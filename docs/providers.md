@@ -71,7 +71,7 @@ Use `get_paper` with a DOI, `source: "datacite"` and `include_related_identifier
 
 The tool returns paragraphs from one precisely named section. Titles are case-sensitive after whitespace normalization. The reserved selector `opening` reads direct body paragraphs before the first section. Excerpts are normalized and may be clipped. The reader omits nested sections, figures, tables, equations, marked quotations and content with separate rights notices. It has no whole-article or PDF output. The PMCID identifies the archive record. `article_version: null` means a version-specific identifier was not established, so preserve the retrieval time. For reuse, preserve the author, title, source link, license link, any returned notices, and the excerpt notice. Check separately for third-party rights in the original.
 
-The reader supports XML that can be parsed without loading a DTD or registering custom entities. The metadata and XML calls share one 40-second deadline and Europe PMC's existing per-process request limits. A client may need a tool deadline of at least 45 seconds to receive the server's timeout response.
+The reader supports XML that can be parsed without loading a DTD or registering custom entities. The metadata and XML calls share one 40-second deadline, including time in the provider queue. Europe PMC can take longer than this to respond. A server-side `timeout` carries no excerpt and says nothing about the article's availability or license. A client with a shorter deadline may stop waiting before the server's structured response. The [client examples](../README.md#codex-cli) allow 50 seconds.
 
 ### arXiv coverage
 

@@ -46,17 +46,18 @@ To start the stdio server directly, run `npm start` from the source directory. A
 
 ### Codex CLI
 
-Add this entry to your Codex `config.toml`. Use a server name that is not already configured. Replace both paths with absolute paths on your machine.
+This configuration was verified with Codex CLI 0.171.0. Add the entry to your `config.toml` under a unique server name. Replace both paths with absolute paths on your machine.
 
 ```toml
 [mcp_servers.research-hub]
 command = "/path/to/node"
 args = ["/path/to/research-hub/server.mjs"]
+tool_timeout_sec = 50
 ```
 
 ### OpenCode
 
-Add the server under `mcp` in your project's `opencode.json`. Replace both paths with absolute paths on your machine.
+This OpenCode 1.x configuration was verified with 1.18.21. Add the server under `mcp` in your project's `opencode.json`. Replace both paths with absolute paths on your machine.
 
 ```json
 {
@@ -64,13 +65,16 @@ Add the server under `mcp` in your project's `opencode.json`. Replace both paths
     "research-hub": {
       "type": "local",
       "command": ["/path/to/node", "/path/to/research-hub/server.mjs"],
-      "enabled": true
+      "enabled": true,
+      "timeout": 50000
     }
   }
 }
 ```
 
 Run `opencode mcp list` to check the connection. OpenCode prefixes exposed tool names with the server name, such as `research-hub_read_rss_feed`.
+
+These examples give the MCP client 50 seconds to wait for a tool result (`tool_timeout_sec` uses seconds and OpenCode 1.x `timeout` uses milliseconds). This leaves room for the server to report its own 40-second deadline for a licensed excerpt.
 
 ### Scholarly metadata
 
