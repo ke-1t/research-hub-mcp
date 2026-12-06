@@ -5,11 +5,12 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import manifest from '../package.json' with { type: 'json' };
 
-test('stdio initializes and registers exactly the eleven public tools with bounded schemas', async () => {
+test('stdio initializes and registers the eleven existing tools plus bounded YouTube search', async () => {
   const client = new Client({name:'research-hub-test',version:'1.0.0'});
   const transport = new StdioClientTransport({
     command:process.execPath,
     args:[fileURLToPath(new URL('../server.mjs',import.meta.url))],
+    env:{RESEARCH_HUB_OSS_YOUTUBE_API_KEY:''},
   });
   try {
     await client.connect(transport,{timeout:5000});
@@ -17,7 +18,7 @@ test('stdio initializes and registers exactly the eleven public tools with bound
     assert.equal(client.getServerVersion().version,manifest.version);
     const {tools}=await client.listTools();
     assert.deepEqual(tools.map(tool=>tool.name).sort(),
-      ['get_paper','get_youtube_video','read_bluesky_author_feed','read_bluesky_post','read_hacker_news','read_paper','read_rss_feed','search_bluesky_actors','search_hacker_news','search_papers','search_research_organizations']);
+      ['get_paper','get_youtube_video','read_bluesky_author_feed','read_bluesky_post','read_hacker_news','read_paper','read_rss_feed','search_bluesky_actors','search_hacker_news','search_papers','search_research_organizations','search_youtube']);
     const expected={
       read_bluesky_author_feed:{required:'actor',properties:['actor','cursor','limit'],limit:[1,10]},
       search_bluesky_actors:{required:'query',properties:['limit','query'],limit:[1,10]},
@@ -29,6 +30,7 @@ test('stdio initializes and registers exactly the eleven public tools with bound
       get_paper:{required:'id',properties:['citation_limit','citation_page','id','include_citations','include_references','include_related_identifiers','source'],
         citation_limit:[1,8],citation_page:[1,1000]},
       get_youtube_video:{required:'video',properties:['video']},
+      search_youtube:{required:'query',properties:['query']},
       search_research_organizations:{required:'query',properties:['limit','query'],limit:[1,10]},
       search_papers:{required:'query',properties:['arxiv_start','datacite_resource_type','limit','query','source'],limit:[1,10],arxiv_start:[0,1000]},
     };
@@ -45,6 +47,10 @@ test('stdio initializes and registers exactly the eleven public tools with bound
     }
     assert.deepEqual(tools.find(tool=>tool.name==='search_papers').inputSchema.properties.datacite_resource_type.enum,['dataset','software']);
 
+    const missingKey=await client.callTool({name:'search_youtube',arguments:{query:'fixture only'}});
+    assert.equal(missingKey.isError,true);
+    assert.equal(missingKey.structuredContent.error.kind,'not_configured');
+
     const unsafe=await client.callTool({name:'read_rss_feed',arguments:{url:'https://127.0.0.1/feed'}});
     assert.equal(unsafe.isError,true);
     assert.equal(unsafe.structuredContent.error.kind,'unsafe_url');
@@ -52,6 +58,8 @@ test('stdio initializes and registers exactly the eleven public tools with bound
       ['read_bluesky_author_feed',{actor:'https://example.org'}],
       ['read_bluesky_author_feed',{actor:'fixture.example.org',cursor:'invalid'}],
       ['search_bluesky_actors',{query:'   '}],
+      ['search_youtube',{query:'   '}],
+      ['search_youtube',{query:'fixture',api_key:'not-allowed'}],
       ['read_bluesky_post',{post:'https://example.org/profile/example/post/42'}],
       ['read_hacker_news',{item:'https://example.org/item?id=42'}],
       ['search_hacker_news',{query:'   '}],

@@ -1,6 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { lookup } from 'node:dns/promises';
 import { request } from 'node:https';
+import { debuglog } from 'node:util';
 import ipaddr from 'ipaddr.js';
 
 export class ReaderError extends Error {
@@ -8,6 +9,14 @@ export class ReaderError extends Error {
     super(message);
     this.kind = kind;
     if (upstreamStatus) this.upstreamStatus = upstreamStatus;
+  }
+}
+
+const httpDebug=debuglog('http');
+const httpsDebug=debuglog('https');
+export function assertYouTubeKeyTransportSafe() {
+  if(httpDebug.enabled||httpsDebug.enabled){
+    throw new ReaderError('invalid_configuration','YouTube search is disabled while HTTP debug logging is enabled.');
   }
 }
 
@@ -116,7 +125,7 @@ export function checkStatus(status) {
 }
 
 const MAX_BYTES = 1_048_576;
-export async function getBytes(url, {signal, accept, readBadRequest=false} = {}) {
+async function requestBytes(url, {signal, accept, readBadRequest=false, requestHeaders={}} = {}) {
   signal ??= AbortSignal.timeout(15_000);
   try {
     const ip = await publicDns(url,signal);
@@ -126,7 +135,7 @@ export async function getBytes(url, {signal, accept, readBadRequest=false} = {})
         method:'GET', family:ip.family, autoSelectFamily:false,
         lookup:(_name, _options, callback)=>callback(null,ip.address,ip.family),
         headers:{Accept:accept ?? 'application/json','Accept-Encoding':'identity',
-          'User-Agent':'ResearchHubMCP/0.1 (public content reader)'},
+          'User-Agent':'ResearchHubMCP/0.1 (public content reader)',...requestHeaders},
       }, async res=>{
         try {
           const status = res.statusCode;
@@ -158,6 +167,41 @@ export async function getBytes(url, {signal, accept, readBadRequest=false} = {})
     if (e instanceof ReaderError) throw e;
     throw new ReaderError('network_error','The connection to the source failed.');
   }
+}
+
+export async function getBytes(url, options = {}) {
+  const {signal,accept,readBadRequest=false}=options;
+  return requestBytes(url,{signal,accept,readBadRequest});
+}
+
+const youtubeSearchUrl = query => {
+  const url=new URL('https://www.googleapis.com/youtube/v3/search');
+  url.search=new URLSearchParams({part:'snippet',type:'video',maxResults:'10',q:query}).toString();
+  return url;
+};
+
+export async function getYouTubeSearchData(query,apiKey,send=requestBytes) {
+  assertYouTubeKeyTransportSafe();
+  const response=await send(youtubeSearchUrl(query),{
+    signal:AbortSignal.timeout(15_000),accept:'application/json',readBadRequest:true,
+    requestHeaders:{'x-goog-api-key':apiKey},
+  });
+  if(response.status===400){
+    let data;
+    if(Buffer.isBuffer(response.body)&&/^application\/(?:json|[\w.+-]+\+json)\b/i.test(response.type??'')){
+      try{data=JSON.parse(response.body.toString('utf8'));}catch{}
+    }
+    if(data?.error?.errors?.some(error=>['keyExpired','keyInvalid'].includes(error?.reason))){
+      throw new ReaderError('upstream_denied','YouTube rejected the API key. Replace or reconfigure it.',400);
+    }
+    checkStatus(400);
+  }
+  if(response.location||!Buffer.isBuffer(response.body)||!response.body.length||
+      !/^application\/(?:json|[\w.+-]+\+json)\b/i.test(response.type??'')) {
+    throw new ReaderError('invalid_upstream_response','YouTube search returned an unusable response.');
+  }
+  try{return JSON.parse(response.body.toString('utf8'));}
+  catch{throw new ReaderError('invalid_upstream_response','YouTube search returned malformed JSON.');}
 }
 
 export async function getJson(url, {mapBadRequest,...options} = {}) {

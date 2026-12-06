@@ -88,7 +88,7 @@ test('conflicting RSS publication dates remain unknown and HTTP failures preserv
   const item = readFeed(rss,new URL('https://example.org/feed'),1).items[0];
   assert.equal(item.published_at,null);
   assert.equal(item.published_at_status,'conflicting_source_metadata');
-  for (const [status,kind] of [[403,'upstream_denied'],[404,'not_found'],[429,'rate_limited'],[502,'upstream_error']]){
+  for (const [status,kind] of [[401,'upstream_denied'],[403,'upstream_denied'],[404,'not_found'],[429,'rate_limited'],[502,'upstream_error']]){
     assert.throws(()=>checkStatus(status),{kind,upstreamStatus:status});
   }
 });

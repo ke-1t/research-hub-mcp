@@ -1,6 +1,8 @@
 # Research Hub MCP
 
-Research Hub MCP is a local, read-only stdio server for public feeds, Hacker News, Bluesky, YouTube embed metadata, and research discovery. It exposes eleven tools and requires no API key, account, browser, or database.
+Research Hub MCP is a local, read-only stdio server for public feeds, Hacker News, Bluesky, YouTube metadata, and research discovery. This checkout exposes twelve tools. Eleven work without a key; the draft `search_youtube` tool is optional and requires `RESEARCH_HUB_OSS_YOUTUBE_API_KEY`. No database is used.
+
+The published `v1.0.0` tag still exposes eleven tools. `search_youtube` in this checkout is an unreleased candidate; its fixture verification does not establish live API or policy acceptance. See the [YouTube search release gate](docs/providers.md#youtube-data-api-search-draft-and-release-gate).
 
 | Tool | What it reads |
 | --- | --- |
@@ -11,6 +13,7 @@ Research Hub MCP is a local, read-only stdio server for public feeds, Hacker New
 | `read_bluesky_author_feed` | One page of original public posts by a Bluesky handle or DID, with an optional continuation cursor. |
 | `search_bluesky_actors` | Up to 10 public Bluesky account candidates from the AppView search index. |
 | `get_youtube_video` | YouTube title and channel for one embeddable video ID or URL, from the provider's oEmbed response. |
+| `search_youtube` | One page of up to 10 public video results from YouTube Data API v3; requires the optional server environment key. |
 | `search_papers` | Bounded search in Crossref, Europe PMC, DataCite, or opt-in arXiv. Defaults to Crossref. |
 | `get_paper` | Metadata by DOI, PMID, PMCID, or opt-in arXiv ID, including a requested version. |
 | `read_paper` | A bounded excerpt from a Europe PMC article whose identity and CC BY 4.0 license can be verified. |
@@ -20,7 +23,7 @@ The server needs a network connection when a tool runs. It reads the feed URL yo
 
 ## Install and connect
 
-Use Git, Node.js 26 and npm. The tests have passed with Node.js 26.7.0 on macOS arm64, macOS x64 under Rosetta, and Ubuntu Linux in CI. Clone the [v1.0.0 release](https://github.com/ke-1t/research-hub-mcp/releases/tag/v1.0.0) and install its locked dependencies:
+Use Git, Node.js 26 and npm. The tests have passed with Node.js 26.7.0 on macOS arm64, macOS x64 under Rosetta, and Ubuntu Linux in CI. The commands below clone the published [v1.0.0 release](https://github.com/ke-1t/research-hub-mcp/releases/tag/v1.0.0), which exposes eleven tools; they do not install this checkout's twelve-tool draft candidate. Install its locked dependencies:
 
 ```sh
 node -v
@@ -50,7 +53,7 @@ Set the command to the first path and pass the second path as one argument. Keep
 }
 ```
 
-The client starts the process and should list eleven tools. Try `read_hacker_news` with `{"item":"8863","limit":0}`. The result should identify the Hacker News item and include its source URL and retrieval time.
+The client starts the process and should list twelve tools from this checkout. Try `read_hacker_news` with `{"item":"8863","limit":0}`. The result should identify the Hacker News item and include its source URL and retrieval time.
 
 ### Codex CLI
 
@@ -123,7 +126,7 @@ Use `search_bluesky_actors` with a `query` to find account candidates by keyword
 
 For V2EX recent topics, pass the [official Atom feed](https://www.v2ex.com/index.xml) to `read_rss_feed`. The optional `query` matches a literal string in the titles and visible bodies of the first `limit` entries, so a search can yield fewer results. The same tool reads official node feeds.
 
-Use `get_youtube_video` with an explicit video URL or ID for embed metadata. Attribute returned titles and channel names to YouTube. See [provider conditions](docs/providers.md).
+Use `get_youtube_video` with an explicit video URL or ID for embed metadata. The draft `search_youtube` accepts a query and returns one page of at most 10 results. Configure `RESEARCH_HUB_OSS_YOUTUBE_API_KEY` only in the MCP server's private environment; do not put it in source, a public config, or a URL. Attribute returned results to YouTube. See [provider conditions and the release gate](docs/providers.md#youtube-data-api-search-draft-and-release-gate).
 
 ## Read the results
 
