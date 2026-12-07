@@ -3,6 +3,7 @@ import { getJson, pace, ReaderError } from './network.mjs';
 const api='https://api.github.com';
 const maxPage=100;
 const maxSearchResults=1000;
+const timelinePageSize=20;
 const repositoryPattern=/^([A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?)\/([A-Za-z0-9_.-]{1,100})$/;
 const searchPace=pace(6100,{waitAfterRequest:true,honorRateLimits:false});
 const corePace=pace(1100,{honorRateLimits:false});
@@ -71,8 +72,8 @@ async function publicRepository(identity,signal,fetchJson) {
   identity.repositoryId=data.id;
 }
 
-async function requestJson(url,signal,fetchJson,{search=false}={}) {
-  const request=()=>fetchJson(url,{signal,decompress:true});
+async function requestJson(url,signal,fetchJson,{search=false,withLink=false}={}) {
+  const request=()=>fetchJson(url,{signal,decompress:true,...(withLink?{withLink}: {})});
   return fetchJson===getJson?(search?searchPace:corePace)(signal,()=>providerPace(signal,request)):request();
 }
 
@@ -131,14 +132,55 @@ export async function searchGithubIssues({repository,query,state='open',kind='al
   };
 }
 
-export async function getGithubIssueMetadata({repository,issue_number},fetchJson=getJson) {
+async function issueReferences(issueUrl,identity,number,page,signal,fetchJson) {
+  const url=new URL(issueUrl.href+'/timeline');
+  url.searchParams.set('per_page',String(timelinePageSize));
+  url.searchParams.set('page',String(page));
+  try {
+    const {data,link}=await requestJson(url,signal,fetchJson,{withLink:true});
+    if(!Array.isArray(data)||data.length>timelinePageSize||data.some(event=>typeof event?.event!=='string'))
+      throw malformed();
+    const items=[];
+    let omitted=0;
+    for(const event of data){
+      if(event.event!=='cross-referenced')continue;
+      try {
+        if(event.source?.type!=='issue'||event.source.issue?.repository?.private===true)throw malformed();
+        const linked=issueRecord(event.source.issue,identity);
+        if(linked.number===number)continue;
+        items.push({relation:'referenced_by',number:linked.number,kind:linked.kind,
+          source_url:linked.source_url,recorded_at:sourceDate(event.created_at)});
+      } catch(error) {
+        if(!(error instanceof ReaderError))throw error;
+        omitted++;
+      }
+    }
+    // Treat Link only as a continuation signal. Build every request from the verified issue URL.
+    const hasMore=typeof link==='string'&&/(?:^|,)\s*<[^>]+>\s*;\s*rel="next"/.test(link);
+    return {status:omitted||hasMore?'partial':items.length?'ok':'empty',
+      page,next_page:hasMore&&page<maxPage?page+1:null,has_more:hasMore,
+      events_scanned:data.length,omitted_count:omitted,items};
+  } catch(error) {
+    if(!(error instanceof ReaderError))throw error;
+    return {status:'error',page,error:{kind:error.kind,
+      ...(error.upstreamStatus?{upstream_status:error.upstreamStatus}:{})}};
+  }
+}
+
+export async function getGithubIssueMetadata({repository,issue_number,reference_page},fetchJson=getJson) {
   const identity=repositoryIdentity(repository);
   if(!Number.isSafeInteger(issue_number)||issue_number<1||issue_number>2147483647)
     throw new ReaderError('invalid_input','Use a positive GitHub issue or pull request number.');
+  if(reference_page!==undefined&&(!Number.isInteger(reference_page)||reference_page<1||reference_page>maxPage))
+    throw new ReaderError('invalid_input','Use a GitHub timeline page between 1 and 100.');
   const url=new URL(`${identity.apiUrl}/issues/${issue_number}`);
   const signal=AbortSignal.timeout(15_000);
   const started=performance.now();
   const item=await requestJson(url,signal,fetchJson);
   const record=issueRecord(item,identity,issue_number);
-  return {source:'github',status:'ok',...record,retrieved_at:new Date().toISOString(),duration_ms:+(performance.now()-started).toFixed(1)};
+  const references=reference_page===undefined?undefined:
+    await issueReferences(url,identity,issue_number,reference_page,signal,fetchJson);
+  const status=references?.status==='partial'||references?.status==='error'?'partial':'ok';
+  return {source:'github',status,...record,...(references?{references}:{}),
+    retrieved_at:new Date().toISOString(),duration_ms:+(performance.now()-started).toFixed(1)};
 }

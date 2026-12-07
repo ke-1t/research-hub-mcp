@@ -127,8 +127,9 @@ const definitions = {
     run:searchGithubIssues,
   },
   get_github_issue_metadata: {
-    description:'Read bounded metadata for one public GitHub issue or pull request by repository and number. Returns title, status, dates, labels, comment count, identity IDs and source link; it excludes body and comment text.',
-    schema:z.strictObject({repository:githubRepository,issue_number:z.number().int().min(1).max(2147483647)}),
+    description:'Read bounded metadata for one public GitHub issue or pull request. Optionally sample one timeline page of explicit incoming references from the same repository. A reference does not establish that an issue was fixed. Omits body and comment text.',
+    schema:z.strictObject({repository:githubRepository,issue_number:z.number().int().min(1).max(2147483647),
+      reference_page:z.number().int().min(1).max(100).optional()}),
     run:getGithubIssueMetadata,
   },
   discover_web_feeds: {

@@ -132,3 +132,33 @@ test('rejects malformed API pages and preserves provider rate-limit errors',asyn
   await assert.rejects(searchGithubIssues({repository},async()=>({...repoMetadata,full_name:'other/project'})),
     {kind:'identity_mismatch'});
 });
+
+test('reads a bounded page of explicit incoming GitHub issue references on request',async()=>{
+  const linked=fixture(43,{kind:'pull_request'});
+  const event=(issue)=>({event:'cross-referenced',created_at:'2026-12-03T11:11:11Z',source:{type:'issue',issue}});
+  const invalid=fixture(55,{repositoryUrl:'https://api.github.com/repos/other/project'});
+  const urls=[];
+  const result=await getGithubIssueMetadata({repository,issue_number:42,reference_page:2},async(url,options)=>{
+    urls.push(url.href);
+    if(urls.length===1)return fixture(42);
+    assert.equal(options.withLink,true);
+    return {data:[{event:'commented',body:'untrusted comment'},event(linked),event(invalid)],
+      link:'<https://api.github.com/ignored?page=3>; rel="next"'};
+  });
+  assert.deepEqual(urls,[`${apiRepository}/issues/42`,`${apiRepository}/issues/42/timeline?per_page=20&page=2`]);
+  assert.equal(result.status,'partial');
+  assert.deepEqual(result.references,{status:'partial',page:2,next_page:3,has_more:true,
+    events_scanned:3,omitted_count:1,items:[{relation:'referenced_by',number:43,kind:'pull_request',
+      source_url:'https://github.com/nodejs/node/pull/43',recorded_at:'2026-12-03T11:11:11Z'}]});
+  assert.doesNotMatch(JSON.stringify(result),/untrusted comment|Fixture body|fixture-author|ignored\?page/);
+});
+
+test('preserves GitHub issue metadata when optional timeline retrieval is refused',async()=>{
+  const result=await getGithubIssueMetadata({repository,issue_number:42,reference_page:1},async(url)=>{
+    if(url.pathname.endsWith('/timeline'))throw new ReaderError('rate_limited','fixture',429);
+    return fixture(42);
+  });
+  assert.equal(result.number,42);
+  assert.equal(result.status,'partial');
+  assert.deepEqual(result.references,{status:'error',page:1,error:{kind:'rate_limited',upstream_status:429}});
+});
