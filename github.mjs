@@ -12,6 +12,9 @@ const malformed=()=>new ReaderError('invalid_upstream_response','GitHub returned
 const identityMismatch=()=>new ReaderError('identity_mismatch','GitHub returned an issue from a different repository or number.');
 const mergeShaPattern=/^[a-f0-9]{40}$/;
 const mergeEventPageSize=20;
+const gitShaPattern=/^[a-f0-9]{40}$/i;
+const gitObjectTypes=new Set(['commit','tag','tree','blob']);
+const maxAnnotatedTagDepth=8;
 
 function repositoryIdentity(value) {
   if(typeof value!=='string')throw new ReaderError('invalid_input','Use one public GitHub repository in owner/repo form.');
@@ -72,6 +75,8 @@ async function publicRepository(identity,signal,fetchJson) {
   identity.repository=data.full_name;
   identity.apiUrl=data.url;
   identity.repositoryId=data.id;
+  identity.repositoryIsFork=typeof data.fork==='boolean'?data.fork:undefined;
+  identity.repositoryParent=data.fork===true&&typeof data.parent?.full_name==='string'?data.parent.full_name:null;
 }
 
 async function requestJson(url,signal,fetchJson,{search=false,withLink=false}={}) {
@@ -233,4 +238,183 @@ export async function getGithubIssueMetadata({repository,issue_number,reference_
     merge?.commit_status==='unavailable'?'partial':'ok';
   return {source:'github',status,...record,...(references?{references}:{}),...(merge?{merge}:{}),
     retrieved_at:new Date().toISOString(),duration_ms:+(performance.now()-started).toFixed(1)};
+}
+
+function exactTagName(value) {
+  const invalidCharacter=/[\u0000-\u0020\u007f~^:?*\[\]\\]/;
+  if(typeof value!=='string'||!value||value.length>255||value!==value.trim()||
+    value.startsWith('refs/')||value==='@'||value.startsWith('/')||value.endsWith('/')||value.endsWith('.')||
+    value.includes('..')||value.includes('//')||value.includes('@{')||invalidCharacter.test(value)||
+    value.split('/').some(part=>!part||part.startsWith('.')||part.endsWith('.lock')))
+    throw new ReaderError('invalid_input','Use one exact Git tag name without a refs/tags/ prefix.');
+  return value;
+}
+
+function encodedPath(value) {
+  return value.split('/').map(encodeURIComponent).join('/');
+}
+
+function gitObjectUrl(identity,type,sha) {
+  const plural={commit:'commits',tag:'tags',tree:'trees',blob:'blobs'}[type];
+  return `${identity.apiUrl}/git/${plural}/${sha}`;
+}
+
+function readTagReference(data,identity,tag) {
+  const name=`refs/tags/${tag}`;
+  const expectedUrl=`${identity.apiUrl}/git/refs/tags/${encodedPath(tag)}`;
+  if(!data||typeof data!=='object'||Array.isArray(data)||data.ref!==name||
+    typeof data.url!=='string'||data.url.toLowerCase()!==expectedUrl.toLowerCase())
+    throw new ReaderError('identity_mismatch','GitHub returned a different tag reference.');
+  const object=data.object;
+  if(!object||typeof object!=='object'||!gitObjectTypes.has(object.type)||
+    typeof object.sha!=='string'||!gitShaPattern.test(object.sha)||typeof object.url!=='string')
+    throw new ReaderError('invalid_upstream_response','GitHub returned an unexpected tag reference.');
+  const sha=object.sha.toLowerCase();
+  if(object.url.toLowerCase()!==gitObjectUrl(identity,object.type,sha).toLowerCase())
+    throw new ReaderError('identity_mismatch','GitHub returned a tag object from a different repository.');
+  return {ref:name,url:expectedUrl,object:{type:object.type,sha}};
+}
+
+async function resolveTagTarget(reference,identity,tag,signal,fetchJson) {
+  let target=reference.object;
+  const seen=new Set();
+  const tagObjects=[];
+  while(target.type==='tag'){
+    if(tagObjects.length>=maxAnnotatedTagDepth||seen.has(target.sha))
+      throw new ReaderError('invalid_upstream_response','GitHub returned a cyclic or excessively nested annotated tag.');
+    seen.add(target.sha);
+    const url=new URL(gitObjectUrl(identity,'tag',target.sha));
+    const data=await requestJson(url,signal,fetchJson);
+    if(!data||typeof data!=='object'||Array.isArray(data)||typeof data.sha!=='string'||
+      data.sha.toLowerCase()!==target.sha||typeof data.tag!=='string'||!data.tag.trim()||
+      typeof data.url!=='string'||data.url.toLowerCase()!==url.href.toLowerCase())
+      throw new ReaderError('identity_mismatch','GitHub returned a different annotated tag object.');
+    if(tagObjects.length===0&&data.tag!==tag)
+      throw new ReaderError('identity_mismatch','The annotated tag object name differs from the exact tag reference.');
+    const object=data.object;
+    if(!object||typeof object!=='object'||!gitObjectTypes.has(object.type)||
+      typeof object.sha!=='string'||!gitShaPattern.test(object.sha)||typeof object.url!=='string')
+      throw new ReaderError('invalid_upstream_response','GitHub returned an unexpected annotated tag target.');
+    const objectSha=object.sha.toLowerCase();
+    if(object.url.toLowerCase()!==gitObjectUrl(identity,object.type,objectSha).toLowerCase())
+      throw new ReaderError('identity_mismatch','The annotated tag points to an object from a different repository.');
+    tagObjects.push({name:data.tag,sha:target.sha,object_type:object.type,object_sha:objectSha});
+    target={type:object.type,sha:objectSha};
+  }
+  return {target,tagObjects};
+}
+
+function compareLineage(data,identity,commitSha,tagCommitSha,url) {
+  const statusValues=new Set(['ahead','behind','identical','diverged']);
+  if(!data||typeof data!=='object'||Array.isArray(data)||!statusValues.has(data.status)||
+    !Number.isSafeInteger(data.ahead_by)||data.ahead_by<0||!Number.isSafeInteger(data.behind_by)||data.behind_by<0||
+    !gitShaPattern.test(data.base_commit?.sha??'')||!gitShaPattern.test(data.merge_base_commit?.sha??'')||
+    (data.head_commit!==undefined&&data.head_commit!==null&&(!gitShaPattern.test(data.head_commit?.sha??'')||
+      data.head_commit.sha.toLowerCase()!==tagCommitSha)))
+    throw new ReaderError('invalid_upstream_response','GitHub returned an unexpected commit comparison.');
+  const base=data.base_commit.sha.toLowerCase();
+  const head=tagCommitSha;
+  const mergeBase=data.merge_base_commit.sha.toLowerCase();
+  if(base!==commitSha||head!==tagCommitSha)
+    throw new ReaderError('identity_mismatch','GitHub compared different base or head commits.');
+  let permalinkUrl;
+  if(data.permalink_url!==undefined){
+    let permalink;
+    try{permalink=new URL(data.permalink_url);}catch{throw new ReaderError('invalid_upstream_response','GitHub returned an invalid comparison permalink.');}
+    const pathPrefix=`/${identity.repository}/compare/`;
+    const refs=/^([^/:]+):([a-f0-9]{7,40})\.\.\.([^/:]+):([a-f0-9]{7,40})$/i.exec(permalink.pathname.slice(pathPrefix.length));
+    if(permalink.protocol!=='https:'||permalink.hostname!=='github.com'||permalink.username||permalink.password||
+      permalink.port||permalink.search||permalink.hash||!permalink.pathname.toLowerCase().startsWith(pathPrefix.toLowerCase())||
+      !refs||!commitSha.startsWith(refs[2].toLowerCase())||!tagCommitSha.startsWith(refs[4].toLowerCase()))
+      throw new ReaderError('identity_mismatch','GitHub returned a permalink for different comparison commits or repository.');
+    permalinkUrl=permalink.href;
+  }
+  if((data.status==='identical'&&(base!==head||data.ahead_by!==0||data.behind_by!==0||mergeBase!==base))||
+    (data.status==='ahead'&&(data.ahead_by<1||data.behind_by!==0||mergeBase!==base))||
+    (data.status==='behind'&&(data.ahead_by!==0||data.behind_by<1||mergeBase!==head))||
+    (data.status==='diverged'&&(data.ahead_by<1||data.behind_by<1||mergeBase===base||mergeBase===head)))
+    throw new ReaderError('invalid_upstream_response','GitHub returned inconsistent commit ancestry metadata.');
+  const relation=data.status==='identical'?'same_commit':data.status==='ahead'?'ancestor':'not_ancestor';
+  return {status:relation,comparison_status:data.status,
+    ...(data.status==='behind'?{reason:'tag_is_ancestor'}:data.status==='diverged'?{reason:'diverged'}:{}),
+    base_commit_sha:base,tag_commit_sha:head,merge_base_sha:mergeBase,
+    ahead_by:data.ahead_by,behind_by:data.behind_by,source_url:url.href,
+    ...(permalinkUrl?{permalink_url:permalinkUrl}:{})};
+}
+
+function lineageError(error) {
+  return {kind:error.kind,...(error.upstreamStatus?{upstream_status:error.upstreamStatus}:{})};
+}
+
+export async function getGithubTagCommitLineage({repository,tag,commit_sha},fetchJson=getJson) {
+  const identity=repositoryIdentity(repository);
+  const exactTag=exactTagName(tag);
+  if(typeof commit_sha!=='string'||!gitShaPattern.test(commit_sha))
+    throw new ReaderError('invalid_input','Use a full 40-character Git commit SHA.');
+  const commitSha=commit_sha.toLowerCase();
+  const started=performance.now();
+  const signal=AbortSignal.timeout(15_000);
+  await publicRepository(identity,signal,fetchJson);
+  const refUrl=new URL(`${identity.apiUrl}/git/ref/tags/${encodedPath(exactTag)}`);
+  const base={source:'github',repository:identity.repository,repository_id:identity.repositoryId,
+    tag:exactTag,commit_sha:commitSha,source_url:refUrl.href,
+    repository_is_fork:typeof identity.repositoryIsFork==='boolean'?identity.repositoryIsFork:null,
+    repository_parent:identity.repositoryParent??null};
+  const finish=(result)=>({...base,...result,retrieved_at:new Date().toISOString(),
+    duration_ms:+(performance.now()-started).toFixed(1)});
+  let reference;
+  try {
+    reference=readTagReference(await requestJson(refUrl,signal,fetchJson),identity,exactTag);
+  } catch(error) {
+    if(!(error instanceof ReaderError))throw error;
+    if(error.kind==='not_found')return finish({status:'not_found',tag_status:'not_found',
+      tag_ref_stability:'not_checked',tag_ref_url:refUrl.href,
+      ancestry:{status:'unavailable',error:lineageError(error)}});
+    return finish({status:'error',tag_status:'error',tag_ref_stability:'not_checked',tag_ref_url:refUrl.href,
+      ancestry:{status:'unavailable',error:lineageError(error)}});
+  }
+  let resolved;
+  try {
+    resolved=await resolveTagTarget(reference,identity,exactTag,signal,fetchJson);
+  } catch(error) {
+    if(!(error instanceof ReaderError))throw error;
+    return finish({status:'partial',tag_status:'unavailable',tag_ref:reference,
+      tag_objects:[],tag_commit_sha:null,tag_ref_stability:'unverified',tag_ref_url:refUrl.href,
+      ancestry:{status:'unavailable',error:lineageError(error)},partial_reasons:['tag_object_unavailable']});
+  }
+  const tagCommitSha=resolved.target.type==='commit'?resolved.target.sha:null;
+  const tagRef={name:reference.ref,object_type:reference.object.type,object_sha:reference.object.sha,
+    source_url:`https://github.com/${identity.repository}/tree/${encodedPath(exactTag)}`};
+  let ancestry;
+  const partialReasons=[];
+  if(!tagCommitSha){
+    ancestry={status:'unavailable',reason:'tag_target_not_commit',target_type:resolved.target.type};
+    partialReasons.push('tag_target_not_commit');
+  } else {
+    const compareUrl=new URL(`${identity.apiUrl}/compare/${commitSha}...${tagCommitSha}`);
+    compareUrl.searchParams.set('per_page','1');
+    compareUrl.searchParams.set('page','2');
+    try {
+      ancestry=compareLineage(await requestJson(compareUrl,signal,fetchJson),identity,commitSha,tagCommitSha,compareUrl);
+    } catch(error) {
+      if(!(error instanceof ReaderError))throw error;
+      ancestry={status:'unavailable',error:lineageError(error),source_url:compareUrl.href};
+      partialReasons.push('comparison_unavailable');
+    }
+  }
+  let stability='stable';
+  try {
+    const current=readTagReference(await requestJson(refUrl,signal,fetchJson),identity,exactTag);
+    if(current.object.type!==reference.object.type||current.object.sha!==reference.object.sha){
+      stability='moved';
+      partialReasons.push('tag_moved');
+    }
+  } catch(error) {
+    if(!(error instanceof ReaderError))throw error;
+    stability='unverified';
+    partialReasons.push('tag_ref_recheck_unavailable');
+  }
+  return finish({status:partialReasons.length?'partial':'ok',tag_status:'resolved',tag_ref:tagRef,
+    tag_objects:resolved.tagObjects,tag_commit_sha:tagCommitSha,tag_ref_stability:stability,
+    tag_ref_url:refUrl.href,ancestry,...(partialReasons.length?{partial_reasons:partialReasons}:{})});
 }
