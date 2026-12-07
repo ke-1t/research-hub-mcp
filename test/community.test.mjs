@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {readHackerNews, searchHackerNews, readBluesky, readBlueskyAuthorFeed, searchBlueskyActors, readBlueskyQuotes} from '../community.mjs';
+import {createHackerNewsFetch, readHackerNews, searchHackerNews, readBluesky, readBlueskyAuthorFeed, searchBlueskyActors, readBlueskyQuotes} from '../community.mjs';
 import {ReaderError} from '../network.mjs';
 
 test('HN retains real parent IDs, distinguishes deleted nodes and bounds traversal',async()=>{
@@ -300,7 +300,7 @@ test('Hacker News verifies comment IDs, official text, and thread ancestry in in
  assert.equal(result.coverage,'comment_index_page');
  assert.equal(result.next_page,2);
  assert.equal(result.omitted_count,1);
- assert.equal(result.firebase_requests,3);
+ assert.equal(result.firebase_lookups,3);
  assert.equal(result.content_provider,'Hacker News Firebase API');
  assert.deepEqual(result.results.map(row=>[row.source_id,row.index_rank,row.parent_id]),[['44',1,'43'],['43',2,'42']]);
  assert.equal(result.results[0].source_url,'https://news.ycombinator.com/item?id=44');
@@ -353,6 +353,8 @@ test('Hacker News comment search distinguishes an empty page, a page cap and an 
  const last=await searchHackerNews({kind:'comment',query:'synthetic',page:19},async()=>({page:19,nbPages:30,hits:[]}));
  assert.equal(last.paging_limited,true);
  assert.equal(last.next_page,null);
+ const storyLast=await searchHackerNews({query:'synthetic',page:19},async()=>({page:19,nbPages:30,hits:[]}));
+ assert.deepEqual([storyLast.paging_limited,storyLast.truncated,storyLast.next_page],[true,true,null]);
  await assert.rejects(searchHackerNews({query:'fixture',story_id:'42'},async()=>assert.fail('Unexpected request')),
    {kind:'invalid_input'});
  await assert.rejects(searchHackerNews({kind:'comment',query:'synthetic'},async()=>{
@@ -372,4 +374,58 @@ test('Hacker News comment verification bounds ancestry depth and total Firebase 
  assert.equal(calls,24);
  assert.equal(result.unavailable[0].reason,'ancestry_limit');
  assert.equal(result.verification_error.kind,'verification_limit');
+});
+
+
+test('HN Firebase cooldown applies to concurrent and later reads while Algolia remains available',async t=>{
+ t.mock.timers.enable({apis:['Date'],now:new Date('2026-01-02T00:00:00Z')});
+ const started=Promise.withResolvers();
+ const response=Promise.withResolvers();
+ const upstream=[];
+ const fetch=createHackerNewsFetch(async url=>{
+  upstream.push(url.hostname+url.pathname);
+  if(url.hostname==='hn.algolia.com'){
+   const hits=url.searchParams.get('tags')==='story'?[{objectID:'42',title:'Example'}]:[indexedComment('43')];
+   return {page:0,nbPages:1,hits};
+  }
+  if(url.pathname.endsWith('/43.json')){
+   started.resolve();
+   return response.promise;
+  }
+  return rootStory();
+ });
+ const search=searchHackerNews({query:'fixture',kind:'comment'},fetch);
+ await started.promise;
+ const concurrentRead=readHackerNews({item:'42'},fetch);
+ const rejected=assert.rejects(concurrentRead,{kind:'rate_limited',upstreamStatus:429});
+ const throttle=new ReaderError('rate_limited','Fixture',429);
+ throttle.retryAfter='120';
+ response.reject(throttle);
+ const result=await search;
+ await rejected;
+ assert.equal(result.status,'partial');
+ assert.equal(result.verification_error.kind,'rate_limited');
+ assert.equal((await searchHackerNews({query:'fixture'},fetch)).results.length,1);
+ t.mock.timers.tick(119_999);
+ await assert.rejects(readHackerNews({item:'42'},fetch),{kind:'rate_limited'});
+ assert.deepEqual(upstream,[
+  'hn.algolia.com/api/v1/search','hacker-news.firebaseio.com/v0/item/43.json','hn.algolia.com/api/v1/search',
+ ]);
+ t.mock.timers.tick(1);
+ assert.equal((await readHackerNews({item:'42'},fetch)).item.source_id,'42');
+});
+
+test('HN index cooldown is shared across story and comment search, separate from Firebase',async()=>{
+ const upstream=[];
+ const fetch=createHackerNewsFetch(async url=>{
+  upstream.push(url.hostname);
+  if(url.hostname==='hacker-news.firebaseio.com')return rootStory();
+  const error=new ReaderError('rate_limited','Fixture',429);
+  error.retryAfter='60';
+  throw error;
+ });
+ await assert.rejects(searchHackerNews({query:'fixture'},fetch),{kind:'rate_limited'});
+ await assert.rejects(searchHackerNews({query:'fixture',kind:'comment'},fetch),{kind:'rate_limited'});
+ assert.equal((await readHackerNews({item:'42'},fetch)).item.source_id,'42');
+ assert.deepEqual(upstream,['hn.algolia.com','hacker-news.firebaseio.com']);
 });

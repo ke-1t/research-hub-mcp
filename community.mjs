@@ -1,5 +1,5 @@
 import {parseDocument, DomUtils} from 'htmlparser2';
-import {getJson, ReaderError, safeUrl} from './network.mjs';
+import {getJson, pace, ReaderError, safeUrl} from './network.mjs';
 
 const invalid=()=>new ReaderError('invalid_input','Use a valid source ID or URL from the named platform.');
 const malformed=()=>new ReaderError('invalid_upstream_response','The source returned unexpected data.');
@@ -27,6 +27,19 @@ const endpoint='https://hacker-news.firebaseio.com';
 const api='https://public.api.bsky.app';
 const mk=(platform,source_url)=>({platform,source_url,retrieved_at:new Date().toISOString()});
 
+export function createHackerNewsFetch(fetch=getJson){
+ const scheduleFirebase=pace(100);
+ const scheduleIndex=pace(500);
+ return async (url,{signal=AbortSignal.timeout(15_000)}={})=>{
+  const schedule=url.origin===endpoint?scheduleFirebase:scheduleIndex;
+  try{return await schedule(signal,()=>fetch(url,{signal}));}
+  catch(error){
+   if(signal.aborted)throw new ReaderError('timeout','The source did not respond within the time limit.');
+   throw error;
+  }
+ };
+}
+const fetchHackerNews=createHackerNewsFetch();
 const hnItem=(id,fetch,signal)=>fetch(href(endpoint,'/v0/item/'+id+'.json'),{signal});
 const hnRootTypes=new Set(['story','job','poll']);
 const maxSearchItemReads=24;
@@ -41,7 +54,7 @@ function hnNode(i,depth){
      reply_count:Array.isArray(i.kids)?i.kids.length:null,unavailable_reason:reason};
 }
 
-export async function readHackerNews({item,limit=10,depth=2},fetch=getJson){
+export async function readHackerNews({item,limit=10,depth=2},fetch=fetchHackerNews){
  const id=num.test(item)?item:inputUrl(item,['news.ycombinator.com']).href.match(/^https:\/\/news\.ycombinator\.com\/item\?id=([1-9]\d{0,14})$/)?.[1];
  if(!id)throw invalid();
  const signal=AbortSignal.timeout(12_000);
@@ -76,7 +89,7 @@ export async function readHackerNews({item,limit=10,depth=2},fetch=getJson){
    coverage:'bounded_reply_tree',truncated};
 }
 
-export async function searchHackerNews({query,page=0,limit=5,kind='story',story_id},fetch=getJson){
+export async function searchHackerNews({query,page=0,limit=5,kind='story',story_id},fetch=fetchHackerNews){
  if(!['story','comment'].includes(kind)||(story_id!==undefined&&
     (kind!=='comment'||typeof story_id!=='string'||!num.test(story_id)))){
   throw new ReaderError('invalid_input','Use a numeric story_id only when searching comments.');
@@ -88,17 +101,18 @@ export async function searchHackerNews({query,page=0,limit=5,kind='story',story_
  if(!Array.isArray(d?.hits)||d.page!==page||!Number.isSafeInteger(d.nbPages)||d.nbPages<0)throw malformed();
  const indexRetrievedAt=kind==='comment'?new Date().toISOString():null;
  const next_page=page+1<d.nbPages&&page<19?page+1:null;
+ const pagingLimited=page===19&&page+1<d.nbPages;
  const metadata={...mk('hacker_news',story_id?hnUrl(story_id):hn+'/'),provider:'Algolia HN Search',query,page,next_page,limit,
    sort:'relevance',truncated:page+1<d.nbPages};
  if(kind==='comment'){
-  return verifyHnCommentPage(d.hits,{metadata,story_id,fetch,signal,indexRetrievedAt,pagingLimited:page===19&&page+1<d.nbPages});
+  return verifyHnCommentPage(d.hits,{metadata,story_id,fetch,signal,indexRetrievedAt,pagingLimited});
  }
  const results=d.hits.slice(0,limit).map(x=>{
   if(!num.test(x.objectID)||typeof x.title!=='string')throw malformed();
   return {source_id:x.objectID,source_url:hnUrl(x.objectID),title:clip(x.title,500),author:clip(x.author,128),published_at:stamp(x.created_at),
     original_language:null,original_text:html(x.story_text),text_truncated:(plain(x.story_text)?.length??0)>1600,external_url:safeUrl(x.url),reply_count:integer(x.num_comments)};
  });
- return {...metadata,coverage:'search_page',results};
+ return {...metadata,coverage:'search_page',...(pagingLimited?{paging_limited:true}:{}),results};
 }
 
 async function verifyHnCommentPage(hits,{metadata,story_id,fetch,signal,indexRetrievedAt,pagingLimited}){
@@ -165,7 +179,7 @@ async function verifyHnCommentPage(hits,{metadata,story_id,fetch,signal,indexRet
   }catch(error){
    if(!(error instanceof ReaderError))throw error;
    unavailable.push({source_id:id,reason:error.kind});
-   if(['rate_limited','upstream_denied','timeout','network_error','dns_failed','upstream_error','verification_limit'].includes(error.kind)){
+   if(['rate_limited','upstream_denied','timeout','network_error','dns_failed','upstream_error','busy','verification_limit'].includes(error.kind)){
     verification_error={kind:error.kind,...(error.upstreamStatus?{upstream_status:error.upstreamStatus}:{})};
     break;
    }
@@ -175,7 +189,7 @@ async function verifyHnCommentPage(hits,{metadata,story_id,fetch,signal,indexRet
  return {...metadata,retrieved_at:new Date().toISOString(),index_retrieved_at:indexRetrievedAt,
    coverage:'comment_index_page',status:omitted_count?'partial':results.length?'ok':'empty',
    content_provider:'Hacker News Firebase API',paging_limited:pagingLimited,
-   index_results:hits.length,firebase_requests:reads,omitted_count,unavailable,
+   index_results:hits.length,firebase_lookups:reads,omitted_count,unavailable,
    ...(verification_error?{verification_error}:{}),truncated:metadata.truncated||omitted_count>0,results};
 }
 
