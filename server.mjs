@@ -36,10 +36,10 @@ const stackSite=z.string().min(1).max(100).default('stackoverflow');
 const stackPage=z.number().int().min(1).max(25).default(1);
 const definitions = {
   get_package_metadata: {
-    description:'Read one exact public npm, PyPI or crates.io package version. Reports registry-declared metadata, source link and available version dates. Set include_artifact_metadata for declared artifact digests and links. Does not download packages or assess security.',
+    description:'Read one exact public npm, PyPI or crates.io package version. Reports registry-declared metadata and dates. Set include_artifact_metadata for declared archives and digests. Set verify_artifact_filename to compare one official archive with a strong digest within the byte limit. Does not extract, execute or assess package safety.',
     schema:z.strictObject({ecosystem:z.enum(['npm','pypi','crates.io']),name:z.string().min(1).max(214),
       version:z.string().min(1).max(128),include_npm_publication_time:z.boolean().optional(),
-      include_artifact_metadata:z.boolean().optional()}),run:getPackageMetadata,
+      include_artifact_metadata:z.boolean().optional(),verify_artifact_filename:z.string().min(1).max(255).optional()}),run:getPackageMetadata,
   },
   search_package_advisories: {
     description:'Discover public OSV advisory candidates for one specified package version in npm, PyPI or crates.io. Pass the returned next_page_token with the same inputs to continue. Use read_software_advisory for exact advisory details. An empty result is not evidence of safety.',
