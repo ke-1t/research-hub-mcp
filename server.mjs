@@ -99,10 +99,11 @@ const definitions = {
     schema:z.strictObject({query:communityQuery.min(2),site:stackSite,page:stackPage,limit}),run:searchStackExchangeQuestions,
   },
   read_stack_exchange_question: {
-    description:'Read one Stack Exchange question, a page of answers, and optional question comments by ID and site. Set answer_comment_limit to sample comments across the returned answers in one page. Licensed excerpts include their own attribution.',
+    description:'Read one Stack Exchange question and page of answers. Optional answer comments support a continuation tied to the selected answers. Licensed excerpts include their own attribution.',
     schema:z.strictObject({site:stackSite,question_id:z.string().regex(/^[1-9]\d{0,15}$/),
       answer_limit:z.number().int().min(1).max(10).default(10),answer_page:stackPage,
-      comment_limit:z.number().int().min(0).max(5).default(0),answer_comment_limit:z.number().int().min(1).max(10).optional()}),run:readStackExchangeQuestion,
+      comment_limit:z.number().int().min(0).max(5).default(0),answer_comment_limit:z.number().int().min(1).max(10).optional(),
+      answer_comment_cursor:z.string().min(1).max(2048).regex(/^[A-Za-z0-9_-]+$/).optional()}),run:readStackExchangeQuestion,
   },
   search_wikipedia: {
     description:'Find English or Japanese Wikipedia page candidates and available short descriptions from the search API.',
