@@ -429,8 +429,11 @@ export function createPaperClient({json=getJson,bytes=getBytes,arxivEnabled=proc
     const successful=outcomes.filter(outcome=>outcome.status==='ok').length;
     const status=successful===outcomes.length?'ok':successful?'partial':
       outcomes.some(outcome=>outcome.status==='error')?'error':'not_found';
+    const error=successful?null:status==='not_found'?
+      {kind:'not_found',message:'None of the requested indexes returned this DOI.'}:
+      {kind:'provider_unavailable',message:'No exact result could be verified. See each source for its outcome.'};
     return {status,requested_doi:doi,retrieved_at:now(),coverage:'one_exact_lookup_per_source',
-      requested_sources:outcomes.map(outcome=>outcome.source),sources:outcomes};
+      requested_sources:outcomes.map(outcome=>outcome.source),sources:outcomes,...(error?{error}:{})};
   }
   async function getPaper({id,source,include_references=false,include_citations=false,include_related_identifiers=false,
     cross_check_status=false,include_europe_pmc_status=false,

@@ -221,6 +221,7 @@ test('status cross-check rejects mismatched provider identities and invalid scop
   });
   const result=await c.getPaper({id:doi,cross_check_status:true,include_europe_pmc_status:true});
   assert.equal(result.status,'error');
+  assert.equal(result.error.kind,'provider_unavailable');
   assert.deepEqual(result.sources.map(source=>[source.source,source.status,source.error?.kind]),[
     ['crossref','error','identity_mismatch'],['openalex','error','identity_mismatch'],
     ['europe_pmc','error','identity_mismatch'],
