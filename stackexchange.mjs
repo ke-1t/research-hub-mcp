@@ -418,18 +418,54 @@ export async function searchStackExchangeQuestions(args={},fetcher=getJson) {
   }
 }
 
+function decodeAnswerCommentCursor(value) {
+  if (typeof value !== 'string' || value.length > 2048 || !/^[A-Za-z0-9_-]+$/.test(value)) return null;
+  let cursor;
+  try {
+    const raw = Buffer.from(value,'base64url');
+    if (raw.toString('base64url') !== value) return null;
+    cursor = JSON.parse(raw.toString('utf8'));
+  } catch { return null; }
+  if (!cursor || typeof cursor !== 'object' || Array.isArray(cursor) ||
+      Object.keys(cursor).sort().join(',') !== 'answer_comment_limit,answer_ids,answer_limit,answer_page,next_page,question_id,site,version' ||
+      cursor.version !== 1) return null;
+  const site = validSite(cursor.site);
+  const questionId = positiveId(cursor.question_id);
+  if (!site || site.site !== cursor.site || typeof cursor.question_id !== 'string' || questionId !== cursor.question_id ||
+      !Number.isSafeInteger(cursor.answer_page) || cursor.answer_page < 1 || cursor.answer_page > maxPage ||
+      !Number.isSafeInteger(cursor.answer_limit) || cursor.answer_limit < 1 || cursor.answer_limit > maxAnswerLimit ||
+      !Number.isSafeInteger(cursor.answer_comment_limit) || cursor.answer_comment_limit < 1 || cursor.answer_comment_limit > maxAnswerCommentLimit ||
+      !Number.isSafeInteger(cursor.next_page) || cursor.next_page < 2 || cursor.next_page > maxPage ||
+      !Array.isArray(cursor.answer_ids) || cursor.answer_ids.length < 1 || cursor.answer_ids.length > cursor.answer_limit ||
+      cursor.answer_ids.some(id => typeof id !== 'string' || positiveId(id) !== id) ||
+      new Set(cursor.answer_ids).size !== cursor.answer_ids.length) return null;
+  return {site:site.site,questionId,answerPage:cursor.answer_page,answerLimit:cursor.answer_limit,
+    answerCommentLimit:cursor.answer_comment_limit,answerIds:cursor.answer_ids,nextPage:cursor.next_page};
+}
+
+function encodeAnswerCommentCursor({site,questionId,answerPage,answerLimit,answerCommentLimit,answerIds,nextPage}) {
+  return Buffer.from(JSON.stringify({version:1,site,question_id:questionId,answer_page:answerPage,
+    answer_limit:answerLimit,answer_comment_limit:answerCommentLimit,answer_ids:answerIds,next_page:nextPage})).toString('base64url');
+}
+
 function detailInput(args) {
+  const answerCommentCursor = args?.answer_comment_cursor === undefined
+    ? null : decodeAnswerCommentCursor(args.answer_comment_cursor);
   const site = validSite(args?.site ?? defaultSite);
   const questionId = positiveId(args?.question_id);
   const answerLimit = args?.answer_limit ?? 10;
   const answerPage = args?.answer_page ?? 1;
   const commentLimit = args?.comment_limit ?? 0;
   const answerCommentLimit = args?.answer_comment_limit ?? 0;
-  if (!site || !questionId || !Number.isSafeInteger(answerLimit) || answerLimit < 1 || answerLimit > maxAnswerLimit ||
+  if ((args?.answer_comment_cursor !== undefined && !answerCommentCursor) || !site || !questionId || !Number.isSafeInteger(answerLimit) || answerLimit < 1 || answerLimit > maxAnswerLimit ||
       !Number.isSafeInteger(answerPage) || answerPage < 1 || answerPage > maxPage ||
       !Number.isSafeInteger(commentLimit) || commentLimit < 0 || commentLimit > maxCommentLimit ||
-      !Number.isSafeInteger(answerCommentLimit) || answerCommentLimit < 0 || answerCommentLimit > maxAnswerCommentLimit) return null;
-  return {site,questionId,answerLimit,answerPage,commentLimit,answerCommentLimit};
+      !Number.isSafeInteger(answerCommentLimit) || answerCommentLimit < 0 || answerCommentLimit > maxAnswerCommentLimit ||
+      (answerCommentCursor && (site.site !== answerCommentCursor.site || questionId !== answerCommentCursor.questionId ||
+        answerPage !== answerCommentCursor.answerPage || answerLimit !== answerCommentCursor.answerLimit ||
+        answerCommentLimit !== answerCommentCursor.answerCommentLimit))) return null;
+  return {site,questionId,answerLimit,answerPage,commentLimit,answerCommentLimit,answerCommentCursor,
+    answerCommentPage:answerCommentCursor?.nextPage ?? 1};
 }
 
 function partError(error) {
@@ -440,7 +476,7 @@ export async function readStackExchangeQuestion(args={},fetcher=getJson) {
   const input = detailInput(args);
   if (!input || typeof fetcher !== 'function') return invalidPayload(new ReaderError('invalid_input',errorMessages.invalid_input),
     validSite(args?.site ?? defaultSite)?.site ?? defaultSite,'questions/{id}');
-  const {site,questionId,answerLimit,answerPage,commentLimit,answerCommentLimit} = input;
+  const {site,questionId,answerLimit,answerPage,commentLimit,answerCommentLimit,answerCommentCursor,answerCommentPage} = input;
   const signal = args.signal ?? AbortSignal.timeout(15_000);
   const questionUrl = new URL(api+'/questions/'+questionId);
   questionUrl.search = new URLSearchParams({site:site.site,pagesize:'1',filter:'withbody'}).toString();
@@ -513,17 +549,22 @@ export async function readStackExchangeQuestion(args={},fetcher=getJson) {
     if(answers.error){
       answerComments={status:'not_requested',completeness:'not_requested',reason:'answers_unavailable',
         items:[],returned_count:0,answer_ids:[]};
+    }else if(answerCommentCursor && (answerIds.length !== answerCommentCursor.answerIds.length ||
+      answerIds.some((id,index)=>id!==answerCommentCursor.answerIds[index]))){
+      answerComments={...partError(mismatch()),items:[],returned_count:0,answer_ids:answerIds,
+        limit:answerCommentLimit,page:answerCommentPage,has_more:null,truncated:null,next_page:null,next_cursor:null,
+        paging_limited:false,cache_hit:false};
     }else if(!answerIds.length){
       answerComments={status:'empty',completeness:'empty',reason:'no_returned_answers',
         items:[],returned_count:0,answer_ids:[],limit:answerCommentLimit,has_more:false,truncated:false};
     }else{
       try{
         const url=new URL(api+'/answers/'+answerIds.join(';')+'/comments');
-        url.search=new URLSearchParams({site:site.site,sort:'creation',order:'desc',page:'1',
+        url.search=new URLSearchParams({site:site.site,sort:'creation',order:'desc',page:String(answerCommentPage),
           pagesize:String(answerCommentLimit),filter:'withbody'});
         const response=await requestApi('answers/{ids}/comments',url,'comment',signal,fetcher);
         const data=response.data;
-        if((data.page!==undefined&&data.page!==1)||(data.page_size!==undefined&&data.page_size!==answerCommentLimit)||
+        if((data.page!==undefined&&data.page!==answerCommentPage)||(data.page_size!==undefined&&data.page_size!==answerCommentLimit)||
            data.items.length>answerCommentLimit||(data.has_more&&!data.items.length))throw bad();
         const requestedIds=new Set(answerIds);
         const items=data.items.map(item=>{
@@ -532,14 +573,20 @@ export async function readStackExchangeQuestion(args={},fetcher=getJson) {
           return mapComment(item,answerId,question.item.source_url,site.host,questionId);
         });
         const missing=items.some(item=>item.missing_fields.length);
-        const status=!items.length?'empty':data.has_more||missing?'partial':'ok';
+        const nextPage=data.has_more&&answerCommentPage<maxPage?answerCommentPage+1:null;
+        const status=answerCommentPage===1&&!items.length?'empty':
+          answerCommentPage===1&&!data.has_more&&!missing?'ok':'partial';
         answerComments={status,completeness:status==='ok'?'complete':status,items,returned_count:items.length,
-          answer_ids:answerIds,limit:answerCommentLimit,has_more:data.has_more,truncated:data.has_more,
+          answer_ids:answerIds,limit:answerCommentLimit,page:answerCommentPage,page_complete:!data.has_more,
+          has_more:data.has_more,truncated:data.has_more,next_page:nextPage,
+          next_cursor:nextPage===null?null:encodeAnswerCommentCursor({site:site.site,questionId,answerPage,answerLimit,
+            answerCommentLimit,answerIds,nextPage}),paging_limited:data.has_more&&answerCommentPage===maxPage,
           api_backoff_seconds:data.backoff??null,quota_remaining:data.quota_remaining,
           cache_hit:response.cached,retrieved_at:response.retrieved_at};
       }catch(error){
         answerComments={...partError(error),items:[],returned_count:0,answer_ids:answerIds,
-          limit:answerCommentLimit,has_more:null,truncated:null,cache_hit:false};
+          limit:answerCommentLimit,page:answerCommentPage,page_complete:null,has_more:null,truncated:null,
+          next_page:null,next_cursor:null,paging_limited:false,cache_hit:false};
       }
     }
   }

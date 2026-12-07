@@ -27,6 +27,9 @@ const wrapper=(items,{has_more=false,quota_remaining=299,backoff,page,page_size}
   ...(page===undefined?{}:{page}),...(page_size===undefined?{}:{page_size}),
 });
 
+const answerCommentCursor=(overrides={})=>Buffer.from(JSON.stringify({version:1,site:'stackoverflow',question_id:'53242211',
+  answer_page:1,answer_limit:2,answer_comment_limit:2,answer_ids:['53242307','53242309'],next_page:2,...overrides})).toString('base64url');
+
 test('searches one bounded Stack Overflow title page with the v2.3 default field set',async()=>{
   const calls=[];
   const fetcher=async(url,options)=>{
@@ -306,11 +309,119 @@ test('samples one bounded answer-comment page across only the returned answer ID
   assert.equal(result.answer_comments.items[1].source_url,'https://stackoverflow.com/posts/comments/611');
   assert.equal(result.answer_comments.items[0].attribution.license_url,'https://creativecommons.org/licenses/by-sa/4.0/');
   assert.equal(result.answer_comments.status,'partial');
+  assert.equal(result.answer_comments.page,1);
+  assert.equal(result.answer_comments.next_page,2);
+  assert.equal(typeof result.answer_comments.next_cursor,'string');
   assert.equal(result.answer_comments.has_more,true);
   assert.equal(result.answer_comments.truncated,true);
   assert.equal(result.answer_comments.api_backoff_seconds,1);
   assert.equal(result.answer_comments.quota_remaining,287);
   assert.equal(result.completeness.answer_comments,'partial');
+});
+
+test('continues answer comments with a cursor bound to the same ordered answer sample',async()=>{
+  const calls=[];
+  const args={question_id:'53242211',answer_limit:2,answer_comment_limit:2};
+  const first=await readStackExchangeQuestion(args,async url=>{
+    if(url.pathname==='/2.3/questions/53242211')return wrapper([question()]);
+    if(url.pathname.endsWith('/answers'))return wrapper([
+      answer(),answer({answer_id:53242309,is_accepted:false}),
+    ],{page:1,page_size:2});
+    return wrapper([
+      {comment_id:610,post_id:53242307,score:1,creation_date:1541875830,content_license:'CC BY-SA 4.0',
+        edited:false,body:'<p>First answer comment.</p>',owner:question().owner},
+      {comment_id:611,post_id:53242309,score:0,creation_date:1541875831,content_license:'CC BY-SA 4.0',
+        edited:false,body:'<p>Second answer comment.</p>',owner:question().owner},
+    ],{has_more:true,page:1,page_size:2});
+  });
+  const continued=await readStackExchangeQuestion({...args,answer_comment_cursor:first.answer_comments.next_cursor},async url=>{
+    if(url.pathname==='/2.3/questions/53242211')return wrapper([question()]);
+    if(url.pathname==='/2.3/questions/53242211/answers')return wrapper([
+      answer(),answer({answer_id:53242309,is_accepted:false}),
+    ],{page:1,page_size:2});
+    calls.push(url.href);
+    assert.equal(url.pathname,'/2.3/answers/53242307;53242309/comments');
+    assert.equal(url.searchParams.get('page'),'2');
+    return wrapper([{comment_id:612,post_id:53242309,score:0,creation_date:1541875832,content_license:'CC BY-SA 4.0',
+      edited:false,body:'<p>Continuation comment.</p>',owner:question().owner}],
+    {has_more:false,page:2,page_size:2,quota_remaining:286});
+  });
+  assert.equal(first.answer_comments.next_cursor,answerCommentCursor());
+  assert.equal(continued.status,'partial');
+  assert.equal(continued.answer_comments.status,'partial');
+  assert.equal(continued.answer_comments.page,2);
+  assert.equal(continued.answer_comments.page_complete,true);
+  assert.equal(continued.answer_comments.items[0].body_excerpt,'Continuation comment.');
+  assert.equal(continued.answer_comments.items[0].answer_id,'53242309');
+  assert.equal(continued.answer_comments.next_page,null);
+  assert.equal(continued.answer_comments.next_cursor,null);
+  assert.equal(continued.answer_comments.has_more,false);
+  assert.equal(continued.answer_comments.items[0].attribution.content_license,'CC BY-SA 4.0');
+  assert.equal(calls.length,1);
+  assert.equal(new URL(calls[0]).searchParams.get('page'),'2');
+});
+
+test('rejects a continuation if the sampled answer IDs or order has shifted',async()=>{
+  const first=await readStackExchangeQuestion({question_id:'53242211',answer_limit:2,answer_comment_limit:2},async url=>{
+    if(url.pathname.endsWith('/answers'))return wrapper([
+      answer(),answer({answer_id:53242309,is_accepted:false}),
+    ],{page:1,page_size:2});
+    if(url.pathname.endsWith('/comments'))return wrapper([{
+      comment_id:610,post_id:53242307,score:0,creation_date:1541875830,content_license:'CC BY-SA 4.0',
+      edited:false,body:'<p>First page comment.</p>',owner:question().owner,
+    }],{has_more:true,page:1,page_size:2});
+    return wrapper([question()]);
+  });
+  let commentCalls=0;
+  const continued=await readStackExchangeQuestion({question_id:'53242211',answer_limit:2,answer_comment_limit:2,
+    answer_comment_cursor:first.answer_comments.next_cursor},async url=>{
+    if(url.pathname.endsWith('/answers'))return wrapper([
+      answer({answer_id:53242309,is_accepted:false}),answer(),
+    ],{page:1,page_size:2});
+    if(url.pathname.endsWith('/comments'))commentCalls++;
+    return wrapper([question()]);
+  });
+  assert.equal(continued.status,'partial');
+  assert.equal(continued.answer_comments.status,'error');
+  assert.equal(continued.answer_comments.error.kind,'identity_mismatch');
+  assert.deepEqual(continued.answer_comments.answer_ids,['53242309','53242307']);
+  assert.equal(commentCalls,0);
+});
+
+test('caps answer-comment continuation at the anonymous API page bound',async()=>{
+  const result=await readStackExchangeQuestion({question_id:'53242211',answer_limit:2,answer_comment_limit:2,
+    answer_comment_cursor:answerCommentCursor({next_page:25})},async url=>{
+    if(url.pathname.endsWith('/answers'))return wrapper([
+      answer(),answer({answer_id:53242309,is_accepted:false}),
+    ],{page:1,page_size:2});
+    if(url.pathname.endsWith('/comments')){
+      assert.equal(url.searchParams.get('page'),'25');
+      return wrapper([{comment_id:625,post_id:53242307,score:0,creation_date:1541875830,
+        content_license:'CC BY-SA 4.0',edited:false,body:'<p>Last permitted page.</p>',owner:question().owner}],
+      {has_more:true,page:25,page_size:2});
+    }
+    return wrapper([question()]);
+  });
+  assert.equal(result.answer_comments.page,25);
+  assert.equal(result.answer_comments.has_more,true);
+  assert.equal(result.answer_comments.next_page,null);
+  assert.equal(result.answer_comments.next_cursor,null);
+  assert.equal(result.answer_comments.paging_limited,true);
+  assert.equal(result.answer_comments.status,'partial');
+});
+
+test('rejects malformed or mismatched answer-comment cursors before making requests',async()=>{
+  let calls=0;
+  for(const args of [
+    {question_id:'53242211',answer_limit:2,answer_comment_limit:2,answer_comment_cursor:'not-a-cursor'},
+    {question_id:'53242211',answer_limit:2,answer_comment_limit:2,answer_comment_cursor:answerCommentCursor(),answer_page:2},
+    {question_id:'53242211',answer_limit:2,answer_comment_limit:2,answer_comment_cursor:answerCommentCursor(),site:'unix'},
+  ]){
+    const result=await readStackExchangeQuestion(args,async()=>{calls++;return wrapper([]);});
+    assert.equal(result.status,'error');
+    assert.equal(result.error.kind,'invalid_input');
+  }
+  assert.equal(calls,0);
 });
 
 test('withholds answer-comment excerpts for edited or unattributed comments',async()=>{
