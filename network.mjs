@@ -145,20 +145,20 @@ export function checkStatus(status, headers={}, origin, body) {
 
 const MAX_BYTES = 1_048_576;
 
+export const osvQueryUrl='https://api.osv.dev/v1/querybatch';
 const osvEcosystems={npm:'npm',pypi:'PyPI','crates.io':'crates.io'};
 const osvVersionPattern=/^[0-9][0-9a-z.!+_-]{0,127}$/i;
 const osvPageTokenPattern=/^[A-Za-z0-9+/_=-]{1,4020}$/;
 const osvQueryInputError=()=>new ReaderError('invalid_input','Supply one supported package version and a page token from the same OSV query.');
 
-function buildOsvQueryRequest(input={}) {
+function buildOsvQueryBody(input={}) {
   if(!input||typeof input!=='object'||Array.isArray(input))throw osvQueryInputError();
   const {ecosystem,name,version,page_token}=input;
   if(!Object.hasOwn(osvEcosystems,ecosystem)||typeof name!=='string'||!name.length||name.length>214||
     /[\u0000-\u001f\u007f]/.test(name)||typeof version!=='string'||!osvVersionPattern.test(version)||
     (page_token!==undefined&&(typeof page_token!=='string'||!osvPageTokenPattern.test(page_token))))throw osvQueryInputError();
-  const query={package:{ecosystem:osvEcosystems[ecosystem],name},version,
-    ...(page_token===undefined?{}:{page_token})};
-  return {url:new URL('https://api.osv.dev/v1/query'),body:query};
+  return {queries:[{package:{ecosystem:osvEcosystems[ecosystem],name},version,
+    ...(page_token===undefined?{}:{page_token})}]};
 }
 
 export function decodeResponseBody(body,contentEncoding) {
@@ -243,9 +243,9 @@ export async function getBytes(url, {signal, accept, readBadRequest=false, decom
 }
 
 export async function queryOsvVersion(input={}, {signal}={}) {
-  const {url,body}=buildOsvQueryRequest(input);
+  const body=buildOsvQueryBody(input);
   signal??=AbortSignal.timeout(25_000);
-  const response=await requestBytes(url,{signal,returnRedirects:false,
+  const response=await requestBytes(new URL(osvQueryUrl),{signal,returnRedirects:false,
     jsonBody:JSON.stringify(body),userAgent:'ResearchHubMCP/0.1 (public content reader)'});
   if(!response.body||!/^application\/(?:json|[\w.+-]+\+json)\b/i.test(response.type)){
     throw new ReaderError('invalid_upstream_response','OSV did not return JSON.');

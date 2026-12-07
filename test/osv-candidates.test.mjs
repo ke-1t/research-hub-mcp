@@ -9,6 +9,7 @@ const npm={ecosystem:'npm',name:'cross-spawn',version:'7.0.4'};
 const queryPage=JSON.parse(readFileSync(new URL('./fixtures/osv-query-page.json',import.meta.url),'utf8'));
 const emptyPage=JSON.parse(readFileSync(new URL('./fixtures/osv-query-empty.json',import.meta.url),'utf8'));
 const tokenOnlyPage=JSON.parse(readFileSync(new URL('./fixtures/osv-query-token-only.json',import.meta.url),'utf8'));
+const batch=page=>({results:[page]});
 const binding=coordinates=>createHash('sha256').update(JSON.stringify([
   coordinates.ecosystem,coordinates.name,coordinates.version,
 ])).digest('hex');
@@ -24,7 +25,7 @@ test('projects one exact npm OSV page to safe advisory IDs, dates and origin lin
   assert.equal(calls,1);
   assert.equal(result.status,'partial');
   assert.equal(result.provider,'OSV.dev');
-  assert.equal(result.source_url,'https://api.osv.dev/v1/query');
+  assert.equal(result.source_url,'https://api.osv.dev/v1/querybatch');
   assert.equal(result.coverage,'one_osv_query_page');
   assert.equal(result.safety_verdict,'not_provided');
   assert.equal(result.page_size,3);
@@ -60,7 +61,7 @@ test('continues a package-bound page token and accepts an empty token-only OSV p
 
   const third=await searchPackageAdvisories({...npm,page_token:second.next_page_token},async(input)=>{
     assert.equal(input.page_token,'page-token-3');
-    return {vulns:[{id:'CVE-2025-12345',modified:'2025-06-07T08:09:10Z'}]};
+    return batch({vulns:[{id:'CVE-2025-12345',modified:'2025-06-07T08:09:10Z'}]});
   });
   assert.equal(third.status,'ok');
   assert.equal(third.has_more,false);
@@ -79,7 +80,7 @@ test('treats a complete empty object as empty, never as a safety verdict',async(
 });
 
 test('reports malformed and duplicate rows as partial with exact omission counts',async()=>{
-  const result=await searchPackageAdvisories(npm,async()=>({vulns:[
+  const result=await searchPackageAdvisories(npm,async()=>batch({vulns:[
     {id:'GHSA-8v27-2fg9-7q9j',modified:'2025-02-03T04:05:06Z'},
     {id:'GHSA-8v27-2fg9-7q9j',modified:'2025-02-03T04:05:06Z'},
     {id:'not an advisory id',modified:'2025-02-03T04:05:06Z'},
@@ -109,14 +110,20 @@ test('rejects invalid package coordinates and page tokens before querying',async
 });
 
 test('rejects unexpected page shapes and invalid upstream continuation tokens',async()=>{
-  await assert.rejects(searchPackageAdvisories(npm,async()=>({vulns:{}})),{kind:'invalid_upstream_response'});
-  await assert.rejects(searchPackageAdvisories(npm,async()=>({unexpected:true})),{kind:'invalid_upstream_response'});
-  await assert.rejects(searchPackageAdvisories(npm,async()=>({vulns:[],next_page_token:'bad token'})),
+  await assert.rejects(searchPackageAdvisories(npm,async()=>batch({vulns:{}})),{kind:'invalid_upstream_response'});
+  await assert.rejects(searchPackageAdvisories(npm,async()=>batch({unexpected:true})),{kind:'invalid_upstream_response'});
+  await assert.rejects(searchPackageAdvisories(npm,async()=>batch({vulns:[],next_page_token:'bad token'})),
     {kind:'invalid_upstream_response'});
-  const first=await searchPackageAdvisories(npm,async()=>({vulns:[],next_page_token:'same-token'}));
+  const first=await searchPackageAdvisories(npm,async()=>batch({vulns:[],next_page_token:'same-token'}));
   await assert.rejects(searchPackageAdvisories({...npm,page_token:first.next_page_token},async()=>
-    ({vulns:[],next_page_token:'same-token'})),
+    batch({vulns:[],next_page_token:'same-token'})),
     {kind:'invalid_upstream_response'});
+});
+
+test('requires exactly one result for the single package submitted to OSV',async()=>{
+  for(const data of [{},{results:[]},{results:[{},{}]},{results:[null]}]){
+    await assert.rejects(searchPackageAdvisories(npm,async()=>data),{kind:'invalid_upstream_response'});
+  }
 });
 
 test('preserves typed upstream errors, including the explicit 1 MiB response cap',async()=>{

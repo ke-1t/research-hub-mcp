@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto';
-import {getJson, pace, queryOsvVersion, ReaderError, safeUrl} from './network.mjs';
+import {getJson, osvQueryUrl, pace, queryOsvVersion, ReaderError, safeUrl} from './network.mjs';
 import {validatePackageCoordinates} from './packages.mjs';
 
 const idPattern=/^[a-zA-Z0-9:_.-]+-[a-zA-Z0-9:_.-]+$/;
@@ -72,13 +72,16 @@ export async function searchPackageAdvisories(input={},query=queryOsvVersion) {
   const signal=AbortSignal.timeout(25_000);
   const request=()=>query({...coordinates,...(pageToken===undefined?{}:{page_token:pageToken})},{signal});
   const data=query===queryOsvVersion?await schedule(signal,request):await request();
-  const page=queryPage(data,pageToken);
+  if(!Array.isArray(data?.results)||data.results.length!==1){
+    throw new ReaderError('invalid_upstream_response','OSV did not return a single query result.');
+  }
+  const page=queryPage(data.results[0],pageToken);
   const nextPageToken=page.nextPageToken===null?null:encodePageToken(page.nextPageToken,coordinates);
   const hasMore=nextPageToken!==null;
   const truncated=hasMore||page.invalidCount>0||page.duplicateCount>0;
   return {status:truncated?'partial':page.advisories.length?'ok':'empty',provider:'OSV.dev',
     ecosystem:coordinates.ecosystem,name:coordinates.name,version:coordinates.version,
-    source_url:'https://api.osv.dev/v1/query',retrieved_at:new Date().toISOString(),coverage:'one_osv_query_page',
+    source_url:osvQueryUrl,retrieved_at:new Date().toISOString(),coverage:'one_osv_query_page',
     returned_count:page.advisories.length,page_size:page.pageSize,omitted_count:page.invalidCount+page.duplicateCount,
     invalid_count:page.invalidCount,duplicate_count:page.duplicateCount,truncated,has_more:hasMore,
     next_page_token:nextPageToken,safety_verdict:'not_provided',advisories:page.advisories};
