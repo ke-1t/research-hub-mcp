@@ -79,13 +79,12 @@ function resultPage(item,host) {
   const id=item?.id;
   const key=safeText(item?.key,500);
   const title=safeText(item?.title,300);
-  if(!Number.isSafeInteger(id)||id<1||!key||!title||/[?#]/.test(key)||
+  if(!Number.isSafeInteger(id)||id<1||!key||!title||key.includes('#')||
       secretLike.test(key)||secretLike.test(title)||typeof item?.excerpt!=='string'||
       !(typeof item?.description==='string'||item?.description===null))return null;
   const rawDescription=safeText(item.description,240);
   const description=rawDescription&&!secretLike.test(rawDescription)?
-    {text:rawDescription,source:'wikidata',license:{id:'CC0-1.0',
-      url:'https://creativecommons.org/publicdomain/zero/1.0/'}}:null;
+    {text:rawDescription,source:'wikipedia_search_api',license:null}:null;
   return {page_id:id,title,source_url:pageUrl(host,key),description};
 }
 
@@ -99,7 +98,7 @@ function pageMetadata(data,host) {
   const licenseTitle=safeText(data?.license?.title,200);
   const licenseUrl=typeof data?.license?.url==='string'&&data.license.url.length<=2048
     ?safeUrl(data.license.url,`https://${host}/`):null;
-  if(!Number.isSafeInteger(id)||id<1||!key||!title||/[?#]/.test(key)||
+  if(!Number.isSafeInteger(id)||id<1||!key||!title||key.includes('#')||
       secretLike.test(key)||secretLike.test(title)||!Number.isSafeInteger(revisionId)||revisionId<1||
       typeof timestamp!=='string'||timestamp.length>40||!validTimestamp(timestamp)||
       !model||!licenseTitle||!licenseUrl)return null;
@@ -186,13 +185,15 @@ export async function readWikipediaPage(input={},json=getJson) {
     const {title,language='en',include_excerpt=false}=input??{};
     const host=languageHost(language);
     const pageTitle=cleanSearchInput(title,255);
-    if(!host||!pageTitle||/[?#]/.test(pageTitle)||typeof include_excerpt!=='boolean'||typeof json!=='function')throw invalidInput();
+    if(!host||!pageTitle||pageTitle.includes('#')||typeof include_excerpt!=='boolean'||typeof json!=='function')throw invalidInput();
     const route=include_excerpt?'with_html':'bare';
-    const url=new URL(`https://${host}${apiPath}/page/${encodeURIComponent(pageTitle.replace(/ /g,'_'))}/${route}`);
+    const requestedKey=canonicalPageKey(pageTitle,language);
+    if(!requestedKey)throw invalidInput();
+    const url=new URL(`https://${host}${apiPath}/page/${encodeURIComponent(requestedKey)}/${route}`);
     const data=await requestJson(url,json);
     const page=pageMetadata(data,host);
     if(!page)throw malformed();
-    if(canonicalPageKey(page.page_key,language)!==canonicalPageKey(pageTitle,language)){
+    if(canonicalPageKey(page.page_key,language)!==requestedKey){
       throw new ReaderError('identity_mismatch',errorMessages.identity_mismatch);
     }
     if(!include_excerpt)return {provider:'wikipedia',status:'ok',retrieved_at:now(),language,...page};

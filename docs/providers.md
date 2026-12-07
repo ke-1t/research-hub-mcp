@@ -66,11 +66,11 @@ The server sends no key or access token. It honors method-specific `backoff` on 
 
 ## Wikimedia
 
-`search_wikipedia` uses MediaWiki REST search on English or Japanese Wikipedia. It returns page candidates and available Wikidata short descriptions under CC0. These descriptions carry no Wikidata revision ID. The reader omits search snippets and thumbnail references.
+`search_wikipedia` uses MediaWiki REST search on English or Japanese Wikipedia. It returns page candidates and available search descriptions. The response identifies the Wikipedia API as the source of these descriptions. The API can return locally edited descriptions and does not identify their individual origin or license. The reader omits search snippets and thumbnail references.
 
 `read_wikipedia_page` checks the requested page title against the returned canonical key. It returns separate latest-revision and retrieval timestamps. With `include_excerpt: true`, it requests the official HTML representation once, checks for a supported CC BY-SA license, and extracts up to 1,000 characters of plain text from the lead. The response includes a revision URL, contributor history and the license for attribution. It omits media, later sections and reference formatting. Some pages exceed the 1 MiB transport cap or supply no usable licensed lead. Metadata-only calls use the smaller `bare` response. A bounded encyclopedia excerpt reflects the cited revision.
 
-The client identifies itself with a project contact URL, spaces requests per process, and reports provider denial or throttling without trying alternate hosts. [REST API reference](https://www.mediawiki.org/wiki/API:REST_API/Reference) · [Wikimedia API usage guidelines](https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_API_Usage_Guidelines) · [Wikimedia terms](https://foundation.wikimedia.org/wiki/TOU) · [Wikidata copyright](https://www.wikidata.org/wiki/Wikidata:Copyright)
+The client identifies itself with a project contact URL, spaces requests per process, and reports provider denial or throttling without trying alternate hosts. [REST API reference](https://www.mediawiki.org/wiki/API:REST_API/Reference) · [Wikimedia API usage guidelines](https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_API_Usage_Guidelines) · [Wikimedia terms](https://foundation.wikimedia.org/wiki/TOU) · [Wikipedia short descriptions](https://en.wikipedia.org/wiki/Wikipedia:Short_description)
 
 ## Publisher captions
 

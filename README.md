@@ -16,7 +16,7 @@ Research Hub MCP is a local, read-only stdio server for public feeds, Hacker New
 | `read_mastodon_tag` | Up to 10 local public posts tagged on one specified Mastodon instance. |
 | `search_stack_exchange_questions` | One title-search page from a named Stack Exchange site with a continuation when available. |
 | `read_stack_exchange_question` | A question, one page of answers, and optional question comments with attributed excerpts. |
-| `search_wikipedia` | Page candidates and available Wikidata short descriptions from English or Japanese Wikipedia. |
+| `search_wikipedia` | Page candidates and available search descriptions from English or Japanese Wikipedia. |
 | `read_wikipedia_page` | Page identity, latest revision and license, with an optional attributed lead excerpt. |
 | `get_youtube_video` | YouTube title and channel for one embeddable video ID or URL, from the provider's oEmbed response. |
 | `read_webvtt_captions` | Up to 10 timestamped cues from an authorized, direct HTTPS WebVTT file. |
