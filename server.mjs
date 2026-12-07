@@ -37,10 +37,10 @@ const definitions = {
   get_package_metadata: {
     description:'Read one exact public npm, PyPI or crates.io package version. Reports registry-declared metadata, source link and available version dates. Does not download packages or assess security.',
     schema:z.strictObject({ecosystem:z.enum(['npm','pypi','crates.io']),name:z.string().min(1).max(214),
-      version:z.string().min(1).max(128)}),run:getPackageMetadata,
+      version:z.string().min(1).max(128),include_npm_publication_time:z.boolean().optional()}),run:getPackageMetadata,
   },
   read_software_advisory: {
-    description:'Read one public OSV advisory by exact ID. Returns reported affected package ranges, dates and typed fix references. Does not infer whether a specific version is vulnerable or safe.',
+    description:'Read one public OSV advisory by exact ID. Returns reported ranges, dates, typed fix references and separate GitHub WEB references. Does not infer whether a version is vulnerable or safe.',
     schema:z.strictObject({id:z.string().min(1).max(120)}),run:readSoftwareAdvisory,
   },
   search_hacker_news: {
@@ -136,9 +136,9 @@ const definitions = {
     run:searchGithubIssues,
   },
   get_github_issue_metadata: {
-    description:'Read bounded metadata for one public GitHub issue or pull request. Optionally sample one timeline page of explicit incoming references from the same repository. A reference does not establish that an issue was fixed. Omits body and comment text.',
+    description:'Read bounded metadata for one public GitHub issue or pull request. Optionally sample incoming timeline references or retrieve official PR merge details. References and merge details do not establish that an issue was fixed. Omits body and comment text.',
     schema:z.strictObject({repository:githubRepository,issue_number:z.number().int().min(1).max(2147483647),
-      reference_page:z.number().int().min(1).max(100).optional()}),
+      reference_page:z.number().int().min(1).max(100).optional(),include_merge_details:z.boolean().optional()}),
     run:getGithubIssueMetadata,
   },
   discover_web_feeds: {

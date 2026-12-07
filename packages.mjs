@@ -87,30 +87,51 @@ function sourceUrl(ecosystem,name,version) {
   return 'https://crates.io/crates/'+name+'/'+release;
 }
 
-export async function getPackageMetadata({ecosystem,name,version}={},json=getJson) {
+export async function getPackageMetadata({ecosystem,name,version,include_npm_publication_time=false}={},json=getJson) {
   if(typeof ecosystem!=='string'||!Object.hasOwn(registries,ecosystem)||typeof name!=='string'||
-    name.length>214||!registries[ecosystem].name.test(name)||typeof version!=='string'||!exactVersion.test(version))throw invalid();
+    name.length>214||!registries[ecosystem].name.test(name)||typeof version!=='string'||!exactVersion.test(version)||
+    typeof include_npm_publication_time!=='boolean'||(include_npm_publication_time&&ecosystem!=='npm'))throw invalid();
   const url=requestUrl(ecosystem,name,version);
   const signal=AbortSignal.timeout(15_000);
-  const request=()=>json(url,{signal,userAgent,decompress:true});
-  const data=await (json===getJson?registries[ecosystem].schedule(signal,request):request());
+  const read=target=>{
+    const request=()=>json(target,{signal,userAgent,decompress:true});
+    return json===getJson?registries[ecosystem].schedule(signal,request):request();
+  };
+  const data=await read(url);
   const result=releaseMetadata(ecosystem,data);
   if(typeof result.name!=='string'||result.name.length>214||!registries[ecosystem].name.test(result.name)||
     typeof result.version!=='string'||!exactVersion.test(result.version))throw malformed();
   const sameName=ecosystem==='pypi'?pythonName(result.name)===pythonName(name):result.name===name;
   if(!sameName||result.version!==version)throw mismatch();
+  let publishedAt=result.published??null;
+  let publication;
+  if(include_npm_publication_time){
+    const metadataUrl=new URL('https://registry.npmjs.org/'+encodeURIComponent(result.name));
+    try {
+      const metadata=await read(metadataUrl);
+      if(typeof metadata?.name!=='string')throw malformed();
+      if(metadata.name!==result.name)throw mismatch();
+      if(metadata.time!==undefined&&(!metadata.time||typeof metadata.time!=='object'||Array.isArray(metadata.time)))throw malformed();
+      if(metadata.time&&Object.hasOwn(metadata.time,result.version))publishedAt=timestamp(metadata.time[result.version]);
+      publication={status:publishedAt?'ok':'missing',source_url:metadataUrl.href};
+    } catch(error) {
+      if(!(error instanceof ReaderError))throw error;
+      publication={status:'error',source_url:metadataUrl.href,error:{kind:error.kind,
+        ...(error.upstreamStatus?{upstream_status:error.upstreamStatus}:{})}};
+    }
+  }
   const requirement=bounded(result.requirement);
   const fields={
     declared_license:bounded(result.license),
     declared_repository_url:result.repository,
     runtime_requirement:requirement?{runtime:result.runtime,requirement}:null,
-    published_at:result.published??null,
+    published_at:publishedAt,
     first_artifact_uploaded_at:result.firstUpload??null,
     deprecated:result.deprecated??null,
     yanked:typeof result.yanked==='boolean'?result.yanked:null,
   };
-  return {status:'ok',ecosystem,name:result.name,version:result.version,
+  return {status:publication&&publication.status!=='ok'?'partial':'ok',ecosystem,name:result.name,version:result.version,
     source_url:sourceUrl(ecosystem,result.name,result.version),registry_url:url.href,
-    retrieved_at:new Date().toISOString(),...fields,
+    retrieved_at:new Date().toISOString(),...fields,...(publication?{publication}:{}),
     missing_fields:Object.keys(fields).filter(field=>fields[field]===null)};
 }

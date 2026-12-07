@@ -10,6 +10,8 @@ const corePace=pace(1100,{honorRateLimits:false});
 const providerPace=pace(0);
 const malformed=()=>new ReaderError('invalid_upstream_response','GitHub returned an unexpected issue record.');
 const identityMismatch=()=>new ReaderError('identity_mismatch','GitHub returned an issue from a different repository or number.');
+const mergeShaPattern=/^[a-f0-9]{40}$/;
+const mergeEventPageSize=20;
 
 function repositoryIdentity(value) {
   if(typeof value!=='string')throw new ReaderError('invalid_input','Use one public GitHub repository in owner/repo form.');
@@ -167,12 +169,58 @@ async function issueReferences(issueUrl,identity,number,page,signal,fetchJson) {
   }
 }
 
-export async function getGithubIssueMetadata({repository,issue_number,reference_page},fetchJson=getJson) {
+async function pullMerge(identity,record,signal,fetchJson) {
+  if(record.kind!=='pull_request')return {status:'not_applicable'};
+  const url=new URL(`${identity.apiUrl}/pulls/${record.number}`);
+  try {
+    const data=await requestJson(url,signal,fetchJson);
+    if(!data||typeof data.merged!=='boolean'||typeof data.base?.repo?.full_name!=='string'||
+      typeof data.html_url!=='string')throw malformed();
+    if(data.number!==record.number||data.base.repo.private!==false||
+      data.base.repo.full_name.toLowerCase()!==identity.repository.toLowerCase()||
+      data.html_url.toLowerCase()!==record.source_url.toLowerCase())throw identityMismatch();
+    if(!data.merged)return {status:'unmerged',source_url:record.source_url};
+    const at=sourceDate(data.merged_at);
+    const details={status:'merged',merged_at:at,source_url:record.source_url};
+    const eventsUrl=new URL(`${identity.apiUrl}/issues/${record.number}/events`);
+    eventsUrl.searchParams.set('per_page',String(mergeEventPageSize));
+    try {
+      // The current REST version reports the commit through the merge event.
+      const events=await requestJson(eventsUrl,signal,fetchJson);
+      if(!Array.isArray(events)||events.length>mergeEventPageSize)throw malformed();
+      const hashes=new Set();
+      for(const event of events){
+        if(event?.event!=='merged'||Date.parse(event.created_at)!==Date.parse(at))continue;
+        const sha=event.commit_id;
+        if(typeof sha!=='string'||!mergeShaPattern.test(sha)||typeof event.commit_url!=='string'||
+          event.commit_url.toLowerCase()!==`${identity.apiUrl}/commits/${sha}`.toLowerCase())throw malformed();
+        hashes.add(sha);
+      }
+      if(hashes.size>1)throw identityMismatch();
+      if(!hashes.size)return {...details,commit_status:'unavailable'};
+      const [sha]=hashes;
+      return {...details,commit_status:'verified',merge_commit_sha:sha,
+        commit_url:`https://github.com/${identity.repository}/commit/${sha}`};
+    } catch(error) {
+      if(!(error instanceof ReaderError))throw error;
+      return {...details,commit_status:'unavailable',commit_error:{kind:error.kind,
+        ...(error.upstreamStatus?{upstream_status:error.upstreamStatus}:{})}};
+    }
+  } catch(error) {
+    if(!(error instanceof ReaderError))throw error;
+    return {status:'error',error:{kind:error.kind,
+      ...(error.upstreamStatus?{upstream_status:error.upstreamStatus}:{})}};
+  }
+}
+
+export async function getGithubIssueMetadata({repository,issue_number,reference_page,include_merge_details},fetchJson=getJson) {
   const identity=repositoryIdentity(repository);
   if(!Number.isSafeInteger(issue_number)||issue_number<1||issue_number>2147483647)
     throw new ReaderError('invalid_input','Use a positive GitHub issue or pull request number.');
   if(reference_page!==undefined&&(!Number.isInteger(reference_page)||reference_page<1||reference_page>maxPage))
     throw new ReaderError('invalid_input','Use a GitHub timeline page between 1 and 100.');
+  if(include_merge_details!==undefined&&typeof include_merge_details!=='boolean')
+    throw new ReaderError('invalid_input','Choose whether to include GitHub pull request merge details.');
   const url=new URL(`${identity.apiUrl}/issues/${issue_number}`);
   const signal=AbortSignal.timeout(15_000);
   const started=performance.now();
@@ -180,7 +228,9 @@ export async function getGithubIssueMetadata({repository,issue_number,reference_
   const record=issueRecord(item,identity,issue_number);
   const references=reference_page===undefined?undefined:
     await issueReferences(url,identity,issue_number,reference_page,signal,fetchJson);
-  const status=references?.status==='partial'||references?.status==='error'?'partial':'ok';
-  return {source:'github',status,...record,...(references?{references}:{}),
+  const merge=include_merge_details?await pullMerge(identity,record,signal,fetchJson):undefined;
+  const status=references?.status==='partial'||references?.status==='error'||merge?.status==='error'||
+    merge?.commit_status==='unavailable'?'partial':'ok';
+  return {source:'github',status,...record,...(references?{references}:{}),...(merge?{merge}:{}),
     retrieved_at:new Date().toISOString(),duration_ms:+(performance.now()-started).toFixed(1)};
 }

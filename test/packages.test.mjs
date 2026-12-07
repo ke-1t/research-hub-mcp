@@ -85,3 +85,26 @@ test('keeps official denial, missing, throttling and timeout distinct',async()=>
       error=>error.kind===kind&&error.upstreamStatus===status);
   }
 });
+
+test('opt-in npm publication time is matched to the exact upstream package and version',async()=>{
+  const pkg={ecosystem:'npm',name:'fixture',version:'1.2.3',include_npm_publication_time:true};
+  const published='2025-01-02T03:04:00Z';
+  const at='https://registry.npmjs.org/fixture';
+  const data={name:pkg.name,time:{[pkg.version]:published,modified:'2025-02-02T00:00:00Z'}};
+  const result=await getPackageMetadata(pkg,async url=>{
+    if(url.href===at+'/1.2.3')return {name:pkg.name,version:pkg.version};
+    assert.equal(url.href,at);
+    return data;
+  });
+  assert.equal(result.published_at,published);
+  assert.deepEqual(result.publication,{status:'ok',source_url:at});
+
+  const failed=await getPackageMetadata(pkg,async url=>{
+    if(url.href===at+'/1.2.3')return {name:pkg.name,version:pkg.version};
+    throw new ReaderError('response_too_large','fixture');
+  });
+  assert.equal(failed.version,pkg.version);
+  assert.equal(failed.status,'partial');
+  assert.equal(failed.published_at,null);
+  assert.deepEqual(failed.publication.error,{kind:'response_too_large'});
+});
