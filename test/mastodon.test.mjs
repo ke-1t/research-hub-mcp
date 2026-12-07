@@ -140,8 +140,12 @@ test('distinguishes genuine empty Mastodon tag pages from denied access and unsa
   assert.equal((await readMastodonTag(args,async()=>[])).status,'empty');
   await assert.rejects(readMastodonTag({...args,instance_url:'https://127.0.0.1'},async()=>assert.fail('Unexpected request')),
     {kind:'unsafe_url'});
-  await assert.rejects(readMastodonTag({...args,hashtag:'../linux'},async()=>assert.fail('Unexpected request')),
-    {kind:'invalid_input'});
+  for(const hashtag of ['../linux','2026_','_2026','2026']){
+    await assert.rejects(readMastodonTag({...args,hashtag},async()=>assert.fail('Unexpected request')),
+      {kind:'invalid_input'});
+  }
+  const numeric=await readMastodonTag({...args,hashtag:'20_26'},async()=>[]);
+  assert.equal(numeric.status,'empty');
   await assert.rejects(readMastodonTag(args,async()=>{throw new ReaderError('upstream_denied','fixture',403);}),
     {kind:'upstream_denied',upstreamStatus:403});
 });
