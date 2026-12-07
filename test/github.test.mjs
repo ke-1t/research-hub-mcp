@@ -168,11 +168,16 @@ test('reads an official merge SHA only for the exact merged pull request',async(
   const mergedAt='2026-12-01T10:00:00Z';
   const source='https://github.com/nodejs/node/pull/43';
   const pr={number:43,html_url:source,base:{repo:{full_name:repository,private:false}},merged:true,
-    merge_commit_sha:sha,merged_at:mergedAt,body:'not projected'};
-  const fetch=async(url)=>url.pathname.endsWith('/issues/43')?fixture(43,{kind:'pull_request'}):pr;
+    merged_at:mergedAt,body:'not projected'};
+  const fetch=async(url)=>{
+    if(url.pathname.endsWith('/issues/43'))return fixture(43,{kind:'pull_request'});
+    if(url.pathname.endsWith('/events'))return [{event:'merged',created_at:mergedAt,commit_id:sha,
+      commit_url:`${apiRepository}/commits/${sha}`}];
+    return pr;
+  };
   const args={repository,issue_number:43,include_merge_details:true};
   const result=await getGithubIssueMetadata(args,fetch);
-  assert.deepEqual(result.merge,{status:'merged',merged_at:mergedAt,merge_commit_sha:sha,
+  assert.deepEqual(result.merge,{status:'merged',merged_at:mergedAt,commit_status:'verified',merge_commit_sha:sha,
     commit_url:`https://github.com/nodejs/node/commit/${sha}`,source_url:source});
   assert.doesNotMatch(JSON.stringify(result),/not projected/);
   const open=await getGithubIssueMetadata(args,async url=>url.pathname.includes('/issues/')?fetch(url):{...pr,merged:false,merged_at:null});
@@ -180,4 +185,9 @@ test('reads an official merge SHA only for the exact merged pull request',async(
   const bad=await getGithubIssueMetadata(args,async url=>url.pathname.includes('/issues/')?fetch(url):{...pr,number:44});
   assert.equal(bad.status,'partial');
   assert.deepEqual(bad.merge,{status:'error',error:{kind:'identity_mismatch'}});
+  const missing=await getGithubIssueMetadata(args,async url=>url.pathname.endsWith('/events')?[]:fetch(url));
+  assert.equal(missing.status,'partial');
+  assert.equal(missing.merge.status,'merged');
+  assert.equal(missing.merge.commit_status,'unavailable');
+  assert.equal(missing.merge.merge_commit_sha,undefined);
 });
