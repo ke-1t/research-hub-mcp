@@ -114,7 +114,7 @@ test('opts into a bidirectionally checked QID for a stable current page revision
     assert.equal(url.pathname,'/w/api.php');
     assert.equal(options.userAgent,wikidataUserAgent);
     assert.deepEqual(Object.fromEntries(url.searchParams),{
-      action:'wbgetentities',ids:'Q123',props:'sitelinks',sitefilter:'enwiki',format:'json',formatversion:'2',
+      action:'wbgetentities',ids:'Q123',props:'info|sitelinks',sitefilter:'enwiki',format:'json',formatversion:'2',
     });
     return entityData({title:'Solar_eclipse'});
   });

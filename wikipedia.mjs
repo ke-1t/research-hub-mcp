@@ -223,7 +223,7 @@ async function readWikidataLinkage(page,language,host,json,signal) {
       return sameCurrentPage(first,last)?unavailableLinkage('no_item'):unavailableLinkage('page_changed');
     }
     const url=new URL(wikidataApi);
-    url.search=new URLSearchParams({action:'wbgetentities',ids:first.qid,props:'sitelinks',
+    url.search=new URLSearchParams({action:'wbgetentities',ids:first.qid,props:'info|sitelinks',
       sitefilter:site,format:'json',formatversion:'2'});
     const entity=wikidataEntitySitelink(await requestJson(url,json,{signal,agent:wikidataUserAgent}),first.qid,site);
     const last=await readCurrentPageLinkData(host,page.title,json,signal);

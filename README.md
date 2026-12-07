@@ -20,7 +20,7 @@ Research Hub MCP is a local, read-only stdio server for public feeds, GitHub iss
 | `search_stack_exchange_questions` | One title-search page from a named Stack Exchange site with a continuation when available. |
 | `read_stack_exchange_question` | A question and one page of answers, with optional question comments and an opt-in answer-comment sample. |
 | `search_wikipedia` | Page candidates and available search descriptions from English or Japanese Wikipedia. |
-| `read_wikipedia_page` | Page identity, latest revision and license, with an optional attributed lead excerpt. |
+| `read_wikipedia_page` | Page identity, latest revision and license, with optional attributed lead excerpt and verified current Wikidata linkage. |
 | `read_wikidata_entity` | Labels, descriptions, sitelinks and revision metadata for one exact Wikidata QID. |
 | `get_youtube_video` | YouTube title and channel for one embeddable video ID or URL, from the provider's oEmbed response. |
 | `read_webvtt_captions` | Up to 10 timestamped cues from an authorized, direct HTTPS WebVTT file. |
@@ -162,6 +162,8 @@ Use `search_stack_exchange_questions` with an API site parameter such as `stacko
 ### Wikipedia and Wikidata
 
 Use `search_wikipedia` to locate a page in English (`en`) or Japanese (`ja`). Call `read_wikipedia_page` with the exact title to get its page ID, revision and license. Set `include_excerpt: true` for a bounded excerpt from the lead. Cite the revision and preserve attribution when quoting. Wikipedia describes what its editors have written about a topic. Check cited primary sources for factual verification. See [Wikimedia coverage](docs/providers.md#wikimedia).
+
+For a live check of the current Wikipedia-to-Wikidata link, set `include_wikidata_linkage: true` on `read_wikipedia_page`. The response preserves separate revisions for the Wikipedia page and the Wikidata item.
 
 Use `read_wikidata_entity` for an exact QID such as `Q14579` (Linux kernel). It returns structured labels, descriptions and sitelink titles, with the item revision and CC0 provenance. Labels and sitelinks describe the item. They do not independently verify an external claim.
 
