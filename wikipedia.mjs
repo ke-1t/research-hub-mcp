@@ -168,9 +168,15 @@ function leadExcerpt(html,page,host){
   }else{
     container=DomUtils.findOne(node=>node.name==='div'&&node.attribs?.class?.split(/\s+/).includes('mw-parser-output'),doc.children)??doc;
   }
-  const paragraphs=container.children.filter(node=>node.name==='p');
+  const classes=node=>node.attribs?.class?.split(/\s+/)??[];
+  const isParserError=node=>classes(node).some(name=>['error','mw-error','mw-ext-cite-error'].includes(name));
+  const paragraphs=[];
+  for(const node of container.children){
+    if(/^h[1-6]$/.test(node.name)||classes(node).includes('mw-heading'))break;
+    if(node.name==='p'&&!isParserError(node))paragraphs.push(node);
+  }
   for(const node of DomUtils.findAll(node=>['figure','script','style','blockquote','q'].includes(node.name)||
-       (node.name==='sup'&&node.attribs?.class?.split(/\s+/).includes('reference')),paragraphs)){
+       isParserError(node)||(node.name==='sup'&&classes(node).includes('reference')),paragraphs)){
     DomUtils.removeElement(node);
   }
   const text=paragraphs.map(node=>DomUtils.textContent(node).replace(/\s+/gu,' ').trim()).filter(Boolean).join('\n\n');

@@ -202,6 +202,20 @@ test('requires parse identity to match the exact page and revision without retry
   }
 });
 
+test('omits rendered heading sections and parser diagnostics from the lead',async()=>{
+  const run=text=>readWikipediaPage({title:'Solar eclipse',include_excerpt:true},async request=>{
+    if(request.pathname.endsWith('/bare'))return barePage({id:42,latest:{id:88,timestamp:'2026-12-06T12:00:00Z'}});
+    return {parse:{title:'Solar eclipse',pageid:42,revid:88,text}};
+  });
+  const heading='<div class="mw-heading mw-heading2"><h2>Transcluded heading</h2></div><p>Section text</p>';
+  const result=await run('<div class="mw-parser-output"><p>Lead<span class="mw-ext-cite-error">Fixture citation error</span>.</p>'+
+    '<p class="error">Fixture parser diagnostic</p>'+heading+'</div>');
+  assert.equal(result.excerpt.text,'Lead.');
+  const missing=await run('<div class="mw-parser-output">'+heading+'</div>');
+  assert.equal(missing.status,'partial');
+  assert.equal(missing.excerpt,null);
+});
+
 test('keeps the Japanese excerpt request on the fixed Japanese Wikipedia host',async()=>{
   const sample={id:123,key:'日食',title:'日食',latest:{id:99,timestamp:'2026-12-06T12:00:00Z'},
     content_model:'wikitext',license:{title:'CC BY-SA 4.0',url:'https://creativecommons.org/licenses/by-sa/4.0/'}};
