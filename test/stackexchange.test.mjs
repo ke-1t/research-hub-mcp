@@ -172,27 +172,28 @@ test('maps official API throttle errors and preserves backoff without returning 
   assert.doesNotMatch(JSON.stringify(result),/secret query|error_message/);
 });
 
-test('a reported method backoff keeps other Stack Exchange methods available',async()=>{
-  const requests=[];
+test('keeps method-specific API throttling separate from the shared transport cooldown',async()=>{
+  let searchCalls=0;
+  let questionAt;
+  let secondSearchAt;
   const fetcher=async(url,{mapBadRequest})=>{
-    requests.push(url.pathname);
-    if(requests.length===1)throw mapBadRequest({error_id:502,error_name:'throttle_violation',backoff:1});
-    if(url.pathname.endsWith('/answers'))return wrapper([answer()]);
-    return wrapper([question()]);
+    if(url.pathname.endsWith('/advanced')){
+      if(++searchCalls===1)throw mapBadRequest({error_id:502,error_name:'throttle_violation',backoff:1});
+      secondSearchAt=performance.now();
+    } else if(url.pathname.endsWith('/53242211'))questionAt=performance.now();
+    return wrapper(url.pathname.endsWith('/answers')?[answer()]:[question()]);
   };
-  const limited=await searchStackExchangeQuestions({query:'first search'},fetcher);
+  const limited=await searchStackExchangeQuestions({query:'synthetic first query'},fetcher);
   assert.equal(limited.error.kind,'rate_limited');
-  assert.equal(limited.api_backoff_seconds,1);
-  const [details,resumed]=await Promise.all([
+  const afterThrottle=performance.now();
+  const [questionResult,recovered]=await Promise.all([
     readStackExchangeQuestion({question_id:'53242211'},fetcher),
-    searchStackExchangeQuestions({query:'different search'},fetcher),
+    searchStackExchangeQuestions({query:'synthetic second query'},fetcher),
   ]);
-  assert.equal(details.question.item.post_id,'53242211');
-  assert.equal(details.answers.items[0].post_id,'53242307');
-  assert.equal(resumed.questions[0].post_id,'53242211');
-  assert.deepEqual(requests,[
-    '/2.3/search/advanced','/2.3/questions/53242211','/2.3/questions/53242211/answers','/2.3/search/advanced',
-  ]);
+  assert.equal(questionResult.status,'ok');
+  assert.equal(recovered.status,'ok');
+  assert.ok(questionAt<secondSearchAt);
+  assert.ok(secondSearchAt-afterThrottle>=900);
 });
 
 test('withholds email-like display names and keeps missing per-post attribution explicit',async()=>{
