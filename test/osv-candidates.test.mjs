@@ -45,6 +45,40 @@ test('projects one exact npm OSV page to safe advisory IDs, dates and origin lin
   assert.ok(result.next_page_token.length<=4096);
 });
 
+test('keeps a 434-candidate result count scoped to the single returned page',async()=>{
+  const vulns=Array.from({length:434},(_,index)=>({
+    id:`SYNTHETIC-${String(index+1).padStart(4,'0')}`,modified:'2026-12-07T11:53:47Z',
+  }));
+  const result=await searchPackageAdvisories({ecosystem:'pypi',name:'tensorflow',version:'2.6.0'},async()=>batch({vulns}));
+  assert.equal(result.status,'ok');
+  assert.equal(result.coverage,'one_osv_query_page');
+  assert.equal(result.page_size,434);
+  assert.equal(result.returned_count,434);
+  assert.equal(result.omitted_count,0);
+  assert.equal(result.has_more,false);
+});
+
+test('keeps candidate counts page-scoped across a continuation boundary',async()=>{
+  const shared={id:'SYNTHETIC-BOUNDARY-0001',modified:'2026-12-07T11:53:47Z'};
+  const first=await searchPackageAdvisories(npm,async input=>{
+    assert.deepEqual(input,npm);
+    return batch({vulns:[shared,{id:'SYNTHETIC-BOUNDARY-0002',modified:shared.modified}],next_page_token:'page-two'});
+  });
+  const second=await searchPackageAdvisories({...npm,page_token:first.next_page_token},async input=>{
+    assert.equal(input.page_token,'page-two');
+    return batch({vulns:[shared,{id:'SYNTHETIC-BOUNDARY-0003',modified:shared.modified}]});
+  });
+  assert.equal(first.status,'partial');
+  assert.equal(first.coverage,'one_osv_query_page');
+  assert.equal(first.returned_count,2);
+  assert.equal(first.has_more,true);
+  assert.equal(second.status,'ok');
+  assert.equal(second.coverage,'one_osv_query_page');
+  assert.equal(second.page_size,2);
+  assert.equal(second.returned_count,2);
+  assert.equal(second.duplicate_count,0);
+});
+
 test('continues a package-bound page token and accepts an empty token-only OSV page',async()=>{
   const first=await searchPackageAdvisories(npm,async()=>queryPage);
   let rawToken;

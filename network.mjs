@@ -56,7 +56,8 @@ export function pace(interval, {waitAfterRequest=false,honorRateLimits=true}={})
   };
 }
 
-const restricted = ['localhost','local','internal','lan','home','test','invalid','onion',
+const nonPublicHosts = ['localhost','local','internal','lan','home','test','invalid','onion'];
+const userSelectedHostRestrictions = [...nonPublicHosts,
   'reddit.com','redd.it','redditmedia.com','redditstatic.com','redditinc.com',
   'youtube.com','youtu.be','youtube-nocookie.com','googlevideo.com','ytimg.com',
   'x.com','twitter.com','t.co','fixupx.com','fxtwitter.com','vxtwitter.com',
@@ -65,16 +66,20 @@ const secretKey = /^(?:access[-_]?token|api[-_]?key|auth(?:orization)?|bearer|co
 const hostnameRe = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,62}$/;
 const unsafe = () => new ReaderError('unsafe_url','Use a public HTTPS URL without credentials or a custom port.');
 
-export function publicUrl(value) {
+function checkedHttpsUrl(value, restrictedHosts) {
   if (typeof value !== 'string' || value.length > 2048 || /[\s\\\u0000-\u001f\u007f]/.test(value) || !/^https:\/\//i.test(value)) throw unsafe();
   let url;
   try { url = new URL(value); } catch { throw unsafe(); }
   const hostname = url.hostname.replace(/\.$/,'');
   if (url.username || url.password || url.port || hostname !== url.hostname ||
-      !hostnameRe.test(hostname) || restricted.some(h => hostname === h || hostname.endsWith('.'+h)) ||
+      !hostnameRe.test(hostname) || restrictedHosts.some(h => hostname === h || hostname.endsWith('.'+h)) ||
       [...url.searchParams.keys()].some(k => secretKey.test(k))) throw unsafe();
   url.hash = '';
   return url;
+}
+
+export function publicUrl(value) {
+  return checkedHttpsUrl(value, userSelectedHostRestrictions);
 }
 
 export function safeUrl(value, base) {
@@ -181,6 +186,8 @@ export function decodeResponseBody(body,contentEncoding) {
 
 async function requestBytes(url,{signal,accept,readBadRequest=false,decompress=false,
   userAgent='ResearchHubMCP/0.1 (public content reader)',jsonBody,returnRedirects=true}={}) {
+  // Arbitrary destinations have additional provider restrictions in publicUrl.
+  url = checkedHttpsUrl(url instanceof URL ? url.href : url, nonPublicHosts);
   signal ??= AbortSignal.timeout(15_000);
   try {
     const ip = await publicDns(url,signal);
