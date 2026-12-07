@@ -196,12 +196,25 @@ function projectFile(data,title){
   const mimeType=typeof image.mime==='string'&&image.mime.length<=100&&
     /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/i.test(image.mime)?image.mime:null;
   const sizeBytes=Number.isSafeInteger(image.size)&&image.size>=0?image.size:null;
-  const attributionTruncated=customAttribution.text?customAttribution.truncated:artist.truncated||credit.truncated;
-  const partial=attributionTruncated||
-    licenseShortName.truncated||usageTerms.truncated||restrictions.truncated||!uploadedAt||!mimeType||
-    sizeBytes===null||!licenseShortName.text||!licenseUrl||
-    attributionRequired===null||(attributionRequired&&!(customAttribution.text||artist.text||credit.text));
   const attributionMethod=customAttribution.text?'custom':artist.text||credit.text?'artist_credit':'unavailable';
+  const missing=Object.entries({
+    file_version_uploaded_at:!uploadedAt,
+    'media.mime_type':!mimeType,
+    'media.size_bytes':sizeBytes===null,
+    'license.short_name':!licenseShortName.text,
+    'license.url':!licenseUrl,
+    'attribution.required':attributionRequired===null,
+    attribution:attributionRequired===true&&attributionMethod==='unavailable',
+  }).filter(([,value])=>value).map(([field])=>field);
+  const truncated=Object.entries({
+    'attribution.custom_text':customAttribution.truncated,
+    'attribution.artist':!customAttribution.text&&artist.truncated,
+    'attribution.credit':!customAttribution.text&&credit.truncated,
+    'license.short_name':licenseShortName.truncated,
+    'license.usage_terms':usageTerms.truncated,
+    restrictions:restrictions.truncated,
+  }).filter(([,value])=>value).map(([field])=>field);
+  const partial=Boolean(missing.length||truncated.length);
   return {provider:'wikimedia_commons',status:partial?'partial':'ok',coverage:'one_exact_file',
     retrieved_at:new Date().toISOString(),file:{title:page.title,page_id:page.pageid,source_url:pageUrl(page.title)},
     page_revision:{id:revision.revid,timestamp:revision.timestamp,source_url:revisionUrl(revision.revid)},
@@ -211,7 +224,8 @@ function projectFile(data,title){
     attribution:{required:attributionRequired,method:attributionMethod,
       custom_text:customAttribution.text,artist:customAttribution.text?null:artist.text,
       credit:customAttribution.text?null:credit.text},
-    restrictions:restrictions.values};
+    restrictions:restrictions.values,
+    ...(partial?{missing_fields:missing,truncated_fields:truncated}:{})};
 }
 
 export async function readWikimediaCommonsFile(input={},json=getJson){

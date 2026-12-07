@@ -70,6 +70,8 @@ test('keeps missing file-specific licensing and attribution unknown',async()=>{
     short_name:null,usage_terms:null,url:null,copyrighted:null});
   assert.deepEqual(result.attribution,{required:null,method:'unavailable',custom_text:null,artist:null,credit:null});
   assert.equal(result.restrictions,null);
+  assert.deepEqual(result.missing_fields,['license.short_name','license.url','attribution.required']);
+  assert.deepEqual(result.truncated_fields,[]);
 });
 
 test('uses a supplied custom attribution instead of the Artist and Credit fields',async()=>{
@@ -124,6 +126,8 @@ test('returns bounded plain-text metadata and marks truncation partial',async()=
   assert.equal(result.status,'partial');
   assert.equal(result.attribution.artist.length,1000);
   assert.equal(result.attribution.artist.includes('token=fixture'),false);
+  assert.deepEqual(result.missing_fields,[]);
+  assert.deepEqual(result.truncated_fields,['attribution.artist']);
 });
 
 test('records a missing file and sanitized API or HTTP denials',async()=>{
