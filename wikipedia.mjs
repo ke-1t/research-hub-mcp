@@ -177,9 +177,8 @@ function leadExcerpt(html,page,host){
       article_url:page.source_url,contributors_url:history.href,license:page.license}};
 }
 
-const titleIdentity=key=>key.normalize('NFC').replace(/^./u,initial=>initial.toUpperCase());
-
-function titleNormalizationTarget(url,route,originalKey,status,location) {
+function titleNormalizationTarget(url,route,status,location) {
+  // These MediaWiki routes distinguish server title normalization (301) from wiki redirects (307).
   if(status!==301||typeof location!=='string'||location.length>2048)return null;
   try{
     const target=new URL(location,url);
@@ -191,8 +190,7 @@ function titleNormalizationTarget(url,route,originalKey,status,location) {
     const segment=target.pathname.slice(prefix.length,-suffix.length);
     if(!segment||segment.includes('/'))return null;
     const requestedKey=canonicalPageKey(decodeURIComponent(segment));
-    if(!requestedKey||!cleanSearchInput(requestedKey,500)||requestedKey.includes('#')||
-        titleIdentity(requestedKey)!==titleIdentity(originalKey))return null;
+    if(!requestedKey||!cleanSearchInput(requestedKey,500)||requestedKey.includes('#'))return null;
     const canonical=new URL(prefix+encodeURIComponent(requestedKey)+suffix,url);
     canonical.search=url.search;
     if(canonical.href===url.href)return null;
@@ -215,7 +213,7 @@ export async function readWikipediaPage(input={},json=getJson) {
     let target;
     const normalizationRedirect=new ReaderError('invalid_upstream_response','Wikipedia normalized the page title.',301);
     const mapRedirect=(status,location)=>{
-      target=titleNormalizationTarget(url,route,requestedKey,status,location);
+      target=titleNormalizationTarget(url,route,status,location);
       return target?normalizationRedirect:new ReaderError('invalid_upstream_response',errorMessages.invalid_upstream_response,status);
     };
     let data;
