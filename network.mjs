@@ -67,11 +67,12 @@ const hostnameRe = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0
 const unsafe = () => new ReaderError('unsafe_url','Use a public HTTPS URL without credentials or a custom port.');
 
 function checkedHttpsUrl(value, restrictedHosts) {
-  if (typeof value !== 'string' || value.length > 2048 || /[\s\\\u0000-\u001f\u007f]/.test(value) || !/^https:\/\//i.test(value)) throw unsafe();
+  if (typeof value === 'string' && (value.length > 2048 || /[\s\\\u0000-\u001f\u007f]/.test(value) || !/^https:\/\//i.test(value))) throw unsafe();
+  if (typeof value !== 'string' && !(value instanceof URL)) throw unsafe();
   let url;
   try { url = new URL(value); } catch { throw unsafe(); }
   const hostname = url.hostname.replace(/\.$/,'');
-  if (url.username || url.password || url.port || hostname !== url.hostname ||
+  if (url.protocol !== 'https:' || url.username || url.password || url.port || hostname !== url.hostname ||
       !hostnameRe.test(hostname) || restrictedHosts.some(h => hostname === h || hostname.endsWith('.'+h)) ||
       [...url.searchParams.keys()].some(k => secretKey.test(k))) throw unsafe();
   url.hash = '';
@@ -79,6 +80,7 @@ function checkedHttpsUrl(value, restrictedHosts) {
 }
 
 export function publicUrl(value) {
+  if (typeof value !== 'string') throw unsafe();
   return checkedHttpsUrl(value, userSelectedHostRestrictions);
 }
 
@@ -187,7 +189,7 @@ export function decodeResponseBody(body,contentEncoding) {
 async function requestBytes(url,{signal,accept,readBadRequest=false,decompress=false,
   userAgent='ResearchHubMCP/0.1 (public content reader)',jsonBody,returnRedirects=true}={}) {
   // Arbitrary destinations have additional provider restrictions in publicUrl.
-  url = checkedHttpsUrl(url instanceof URL ? url.href : url, nonPublicHosts);
+  url = checkedHttpsUrl(url, nonPublicHosts);
   signal ??= AbortSignal.timeout(15_000);
   try {
     const ip = await publicDns(url,signal);
