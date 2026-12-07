@@ -214,7 +214,17 @@ async function requestApi(method,url,kind,signal,fetcher) {
       signal.throwIfAborted();
     }
     try {
-      const raw = await state.dispatch(signal,()=>fetcher(url,{signal,mapBadRequest:mapApiError,decompress:true}));
+      const raw = await state.dispatch(signal,async()=>{
+        try {
+          return await fetcher(url,{signal,mapBadRequest:mapApiError,decompress:true});
+        } catch (error) {
+          // This API response explicitly limits a single method. Let its own queue handle backoff.
+          if(error instanceof ReaderError&&error.kind==='rate_limited'&&error.upstreamStatus===400&&
+             validBackoff(error.backoff)!==null)return error;
+          throw error;
+        }
+      });
+      if(raw instanceof ReaderError)throw raw;
       const data = responseWrapper(raw);
       const projected = publicSnapshot(data,kind);
       if (data.backoff !== undefined) state.cooldown.set(method,Math.max(state.cooldown.get(method) ?? 0,performance.now()+data.backoff*1000));

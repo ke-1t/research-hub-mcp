@@ -172,6 +172,30 @@ test('maps official API throttle errors and preserves backoff without returning 
   assert.doesNotMatch(JSON.stringify(result),/secret query|error_message/);
 });
 
+test('keeps method-specific API throttling separate from the shared transport cooldown',async()=>{
+  let searchCalls=0;
+  let questionAt;
+  let secondSearchAt;
+  const fetcher=async(url,{mapBadRequest})=>{
+    if(url.pathname.endsWith('/advanced')){
+      if(++searchCalls===1)throw mapBadRequest({error_id:502,error_name:'throttle_violation',backoff:1});
+      secondSearchAt=performance.now();
+    } else if(url.pathname.endsWith('/53242211'))questionAt=performance.now();
+    return wrapper(url.pathname.endsWith('/answers')?[answer()]:[question()]);
+  };
+  const limited=await searchStackExchangeQuestions({query:'synthetic first query'},fetcher);
+  assert.equal(limited.error.kind,'rate_limited');
+  const afterThrottle=performance.now();
+  const [questionResult,recovered]=await Promise.all([
+    readStackExchangeQuestion({question_id:'53242211'},fetcher),
+    searchStackExchangeQuestions({query:'synthetic second query'},fetcher),
+  ]);
+  assert.equal(questionResult.status,'ok');
+  assert.equal(recovered.status,'ok');
+  assert.ok(questionAt<secondSearchAt);
+  assert.ok(secondSearchAt-afterThrottle>=900);
+});
+
 test('withholds email-like display names and keeps missing per-post attribution explicit',async()=>{
   const result=await searchStackExchangeQuestions({query:'synthetic'},async()=>wrapper([
     question({content_license:undefined,owner:{display_name:'private@example.com',link:'https://stackoverflow.com/users/123/example'}}),
