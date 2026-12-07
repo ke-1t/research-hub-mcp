@@ -105,7 +105,7 @@ function crossrefDepositedReferences(item,doi,sourceUrl) {
   const rows=Array.isArray(item.reference)?item.reference:null;
   const rawCount=item['reference-count'];
   const reported=Number.isSafeInteger(rawCount)&&rawCount>=0?rawCount:null;
-  const ids=new Set();
+  const ids=new Map();
   let missing=0,invalid=0,duplicates=0;
   for(const row of rows??[]){
     if(!row||typeof row!=='object'||Array.isArray(row)){
@@ -117,9 +117,18 @@ function crossrefDepositedReferences(item,doi,sourceUrl) {
       continue;
     }
     const id=canonicalDoi(row.DOI);
-    if(!id)invalid++;
-    else if(ids.has(id))duplicates++;
-    else ids.add(id);
+    if(!id){
+      invalid++;
+      continue;
+    }
+    const value=row['doi-asserted-by'];
+    const origin=value==='publisher'||value==='crossref'?value:'unknown';
+    if(ids.has(id)){
+      duplicates++;
+      ids.get(id).add(origin);
+    }else{
+      ids.set(id,new Set([origin]));
+    }
   }
   const limit=10;
   const unlisted=(reported===null||!rows)?null:Math.max(0,reported-rows.length);
@@ -128,10 +137,12 @@ function crossrefDepositedReferences(item,doi,sourceUrl) {
   else if(rows.length===0&&reported===0)status='empty';
   else if(missing||invalid||reported!==rows.length)status='partial';
   return {status,source:'crossref',source_url:sourceUrl,retrieved_at:now(),doi,direction:'outgoing',
-    coverage:'publisher_deposited_reference_dois',provider_reported_count:reported,records_received:rows?.length??null,
+    coverage:'crossref_reference_dois',provider_reported_count:reported,records_received:rows?.length??null,
     unlisted_records:unlisted,missing_doi_rows:rows?missing:null,invalid_rows:rows?invalid:null,
     duplicate_doi_rows:rows?duplicates:null,unique_doi_count:rows?ids.size:null,
-    limit,truncated:ids.size>limit,references:[...ids].slice(0,limit).map(id=>({doi:id,doi_url:'https://doi.org/'+encodedDoi(id)}))};
+    limit,truncated:ids.size>limit,references:[...ids].slice(0,limit).map(([id,origins])=>({
+      doi:id,doi_url:'https://doi.org/'+encodedDoi(id),doi_asserted_by:[...origins],
+    }))};
 }
 
 function dataciteRecord(item) {

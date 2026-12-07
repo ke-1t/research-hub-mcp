@@ -88,6 +88,10 @@ test('retains file-specific restrictions as separate from license metadata',asyn
   })]})));
   assert.equal(result.status,'ok');
   assert.deepEqual(result.restrictions,['insignia','personality']);
+  const delimited=await readWikimediaCommonsFile({title:'File:Example.svg'},async()=>response(page({imageinfo:[image({
+    extmetadata:metadata({Restrictions:{value:'personality|trademarked'}}),
+  })]})));
+  assert.deepEqual(delimited.restrictions,['personality','trademarked']);
 
   const emptyValue=await readWikimediaCommonsFile({title:'File:Example.svg'},async()=>response(page({imageinfo:[image({
     extmetadata:metadata({Restrictions:{value:''}}),
@@ -103,6 +107,14 @@ test('preserves a file-specific license label without applying a license allowli
   assert.equal(result.status,'ok');
   assert.equal(result.license.short_name,'Provider supplied license label');
   assert.equal(result.license.url,'https://licenses.example.org/file/42');
+  const fromHtml=async url=>readWikimediaCommonsFile({title:'File:Example.svg'},async()=>response(page({imageinfo:[image({
+    extmetadata:metadata({LicenseUrl:{value:'<a href="'+url+'">License</a>'}}),
+  })]})));
+  assert.equal((await fromHtml('http://creativecommons.org/licenses/by-sa/3.0/')).license.url,
+    'https://creativecommons.org/licenses/by-sa/3.0/');
+  const unrecognized=await fromHtml('http://creativecommons.org.example.invalid/licenses/by-sa/3.0/');
+  assert.equal(unrecognized.license.url,null);
+  assert.equal(unrecognized.status,'partial');
 });
 
 test('returns bounded plain-text metadata and marks truncation partial',async()=>{

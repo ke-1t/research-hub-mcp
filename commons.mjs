@@ -79,19 +79,23 @@ function fieldRestrictions(extmetadata){
   const field=extmetadata.Restrictions;
   if(field===undefined)return {values:null,truncated:false};
   if(!plainObject(field))throw malformed();
-  if(typeof field.value==='string'){
-    const text=fieldText(extmetadata,'Restrictions',200);
-    return {values:text.text?[text.text]:null,truncated:text.truncated};
-  }
-  if(!Array.isArray(field.value))throw malformed();
-  const truncated=field.value.length>10;
-  const values=field.value.slice(0,10).map(value=>{
+  const entries=typeof field.value==='string'?field.value.split('|'):field.value;
+  if(!Array.isArray(entries))throw malformed();
+  const truncated=entries.length>10;
+  const values=entries.slice(0,10).map(value=>{
     if(typeof value!=='string'||/[\u0000-\u001f\u007f]/.test(value))throw malformed();
     const text=value.replace(/\s+/gu,' ').trim();
     if(!text||secretLike.test(text))return null;
     return text.slice(0,100).toWellFormed();
   }).filter(Boolean);
-  return {values,truncated:truncated||field.value.some(value=>typeof value==='string'&&value.length>100)};
+  return {values:values.length||Array.isArray(field.value)?values:null,
+    truncated:truncated||entries.some(value=>typeof value==='string'&&value.length>100)};
+}
+
+function licenseLink(value,base){
+  const legacy=/^http:\/\/creativecommons\.org\/(?:licenses|publicdomain)\/[a-z-]+\/\d\.\d(?:\/[a-zA-Z0-9-]+)*\/?$/i;
+  const candidate=legacy.test(value)?'https://'+value.slice(7):value;
+  return safeUrl(candidate,base);
 }
 
 function fieldUrl(extmetadata,key){
@@ -99,12 +103,12 @@ function fieldUrl(extmetadata,key){
   if(field===undefined)return null;
   if(!plainObject(field)||typeof field.value!=='string')throw malformed();
   const candidates=[];
-  const direct=safeUrl(field.value);
+  const direct=licenseLink(field.value);
   if(direct)candidates.push(direct);
   const document=parseDocument(field.value);
   for(const anchor of DomUtils.findAll(item=>item.name==='a',document.children)){
     const href=anchor.attribs?.href;
-    const url=typeof href==='string'?safeUrl(href,endpoint):null;
+    const url=typeof href==='string'?licenseLink(href,endpoint):null;
     if(url)candidates.push(url);
   }
   const unique=[...new Set(candidates)];

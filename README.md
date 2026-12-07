@@ -111,7 +111,7 @@ These examples give the MCP client 50 seconds to wait for a tool result (`tool_t
 
 For an exact DOI editorial comparison, pass `cross_check_status: true` to `get_paper`. It returns distinct observations from Crossref and OpenAlex. Set `include_europe_pmc_status: true` to request Europe PMC as well. A missing or unavailable observation leaves the editorial status unknown for that source. The [exact record routes](docs/providers.md#compare-exact-records) are available when you need one index’s full record.
 
-Crossref works out of the box. Use `search_papers` with a keyword and an optional `limit` of 1–10 per source. For an exact lookup, pass a DOI to `get_paper`, for example `10.1038/171737a0`. Set `include_deposited_references: true` on the default DOI route for up to 10 outgoing reference DOIs, with deposit coverage and missing identifiers shown separately. See [Crossref deposited reference DOIs](docs/providers.md#crossref-deposited-reference-dois).
+Crossref works out of the box. Use `search_papers` with a keyword and an optional `limit` of 1–10 per source. For an exact lookup, pass a DOI to `get_paper`, for example `10.1038/171737a0`. Set `include_deposited_references: true` on the default DOI route for up to 10 outgoing reference DOIs, with asserted origin, deposit coverage and missing identifiers. See [Crossref deposited reference DOIs](docs/providers.md#crossref-deposited-reference-dois).
 
 Select `europe_pmc` or `all` in `search_papers`, or pass a PMID such as `PMID:13054692` to `get_paper`. The `pubmed` search selector is an alias for the PubMed-indexed collection in Europe PMC. Responses identify the actual provider as `europe_pmc`. Europe PMC has its own index, ranking, date fields, and coverage.
 

@@ -693,8 +693,8 @@ test('Crossref references expose bounded deposited DOI evidence without followin
     calls++;
     assert.equal(url.href,'https://api.crossref.org/works/'+doi);
     return {status:'ok',message:{...crossref,'reference-count':20,'is-referenced-by-count':500,
-      reference:[...Array.from({length:11},(_,i)=>({DOI:'10.1234/Ref.'+i})),
-        {DOI:'10.1234/ref.0'},{unstructured:'Synthetic unpublished reference text'},{DOI:'https://example.invalid/'},null]}};
+      reference:[...Array.from({length:11},(_,i)=>({DOI:'10.1234/Ref.'+i,...(i===0?{'doi-asserted-by':'publisher'}:{})})),
+        {DOI:'10.1234/ref.0','doi-asserted-by':'crossref'},{unstructured:'Synthetic unpublished reference text'},{DOI:'https://example.invalid/'},null]}};
   });
   const out=await c.getPaper({id:doi,include_deposited_references:true});
   assert.equal(calls,1);
@@ -708,7 +708,9 @@ test('Crossref references expose bounded deposited DOI evidence without followin
   assert.equal(rel.unique_doi_count,11);
   assert.equal(rel.truncated,true);
   assert.equal(rel.references.length,10);
-  assert.deepEqual(rel.references[0],{doi:'10.1234/ref.0',doi_url:'https://doi.org/10.1234/ref.0'});
+  assert.deepEqual(rel.references[0],{doi:'10.1234/ref.0',doi_url:'https://doi.org/10.1234/ref.0',
+    doi_asserted_by:['publisher','crossref']});
+  assert.deepEqual(rel.references[1].doi_asserted_by,['unknown']);
   assert.ok(!JSON.stringify(out).includes('Synthetic unpublished reference text'));
   assert.equal((await c.getPaper({id:doi})).relations,undefined);
 });
