@@ -26,6 +26,7 @@ Research Hub MCP is a local, read-only stdio server for public feeds, GitHub iss
 | `read_wikidata_entity` | Labels, descriptions, sitelinks and revision metadata for one exact Wikidata QID. |
 | `read_wikimedia_commons_file` | File identity, timestamps, and file-specific license and attribution metadata for one Commons file. |
 | `get_youtube_video` | YouTube title and channel for one embeddable video ID or URL, from the provider's oEmbed response. |
+| `transcribe_local_audio_sample` | Optional CPU transcription of an authorized local WAV sample. |
 | `read_webvtt_captions` | Up to 10 timestamped cues from an authorized, direct HTTPS WebVTT file. |
 | `search_papers` | Bounded search in Crossref, Europe PMC, DataCite, OpenAlex, or opt-in arXiv. Defaults to Crossref. |
 | `get_paper` | Metadata by DOI, PMID, PMCID, OpenAlex work ID, or opt-in arXiv ID, with explicit index selection where supported. |

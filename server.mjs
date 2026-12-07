@@ -7,6 +7,7 @@ import { readFeed } from './providers.mjs';
 import { readWebArticle } from './web-article.mjs';
 import { discoverFeeds } from './feed-discovery.mjs';
 import { maxWebVttOffset, readWebVtt } from './webvtt.mjs';
+import { transcribeLocalAudio } from './local-asr.mjs';
 import { getYouTubeVideo } from './youtube.mjs';
 import { readSoftwareAdvisory, searchPackageAdvisories } from './osv.mjs';
 import { getPackageMetadata } from './packages.mjs';
@@ -163,6 +164,12 @@ const definitions = {
     description:'Read bounded plain text from one authorized HTTPS publisher page with an identifiable article. Provides observed title, author and dates when declared. Only static HTML is read.',
     schema:z.strictObject({url,max_chars:z.number().int().min(100).max(12_000).default(6000)}),
     run:readWebArticle,
+  },
+  transcribe_local_audio_sample: {
+    description:'Run optional CPU Whisper recognition on a WAV basename from the operator-authorized local input directory. Returns approximate timestamped segments. No audio is downloaded.',
+    schema:z.strictObject({file:z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,118}\.wav$/i),
+      language:z.string().regex(/^(?:auto|[a-z]{2,3})$/).optional()}),
+    run:transcribeLocalAudio,
   },
   discover_web_feeds: {
     description:'Find up to five publisher-declared RSS or Atom feed URLs in the head of one authorized HTTPS page. Pass a returned URL to read_rss_feed to read entries.',
