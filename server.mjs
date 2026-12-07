@@ -4,6 +4,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod';
 import { fetchFeed, publicUrl, ReaderError } from './network.mjs';
 import { readFeed } from './providers.mjs';
+import { readWebArticle } from './web-article.mjs';
 import { discoverFeeds } from './feed-discovery.mjs';
 import { maxWebVttOffset, readWebVtt } from './webvtt.mjs';
 import { getYouTubeVideo } from './youtube.mjs';
@@ -157,6 +158,11 @@ const definitions = {
     description:'Read an exact public GitHub tag and compare a full commit SHA with the tag target. Optionally check whether a published GitHub release is attached to that tag.',
     schema:z.strictObject({repository:githubRepository,tag:z.string().min(1).max(255),
       commit_sha:z.string().regex(/^[a-f0-9]{40}$/i),include_release_metadata:z.boolean().optional()}),run:getGithubTagCommitLineage,
+  },
+  read_web_article: {
+    description:'Read bounded plain text from one authorized HTTPS publisher page with an identifiable article. Provides observed title, author and dates when declared. Only static HTML is read.',
+    schema:z.strictObject({url,max_chars:z.number().int().min(100).max(12_000).default(6000)}),
+    run:readWebArticle,
   },
   discover_web_feeds: {
     description:'Find up to five publisher-declared RSS or Atom feed URLs in the head of one authorized HTTPS page. Pass a returned URL to read_rss_feed to read entries.',

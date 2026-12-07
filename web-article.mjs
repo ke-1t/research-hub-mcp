@@ -1,0 +1,126 @@
+import { parseDocument } from 'htmlparser2';
+import { ReaderError } from './network.mjs';
+import { fetchPublicHtml } from './public-html.mjs';
+
+const excluded = new Set(['aside','button','dialog','footer','form','head','iframe','nav','noscript','script','style','template']);
+const blocks = new Set(['article','blockquote','br','dd','div','dl','dt','figure','figcaption',
+  'h1','h2','h3','h4','h5','h6','hr','li','ol','p','pre','section','table','tr','ul']);
+const clip = (value, limit) => value?.slice(0,limit).toWellFormed() || null;
+
+function* visibleNodes(root, suppress = () => false) {
+  const stack = [{node:root,closing:false}];
+  while (stack.length) {
+    const entry = stack.pop();
+    const {node,closing} = entry;
+    if (!closing && suppress(node)) continue;
+    yield entry;
+    if (!closing && node.children?.length) {
+      stack.push({node,closing:true});
+      for (let i=node.children.length-1;i>=0;i--) stack.push({node:node.children[i],closing:false});
+    }
+  }
+}
+
+function hidden(node) {
+  const attrs = node.attribs ?? {};
+  return excluded.has(node.name) || ['hidden','inert','data-nosnippet'].some(name=>Object.hasOwn(attrs,name)) ||
+    attrs['aria-hidden']?.trim().toLowerCase()==='true' ||
+    /(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden)\s*(?:!important)?\s*(?:;|$)/i.test(attrs.style ?? '') ||
+    (node.name==='details' && !Object.hasOwn(attrs,'open'));
+}
+
+function textOf(root) {
+  const parts = [];
+  for (const {node} of visibleNodes(root,hidden)) {
+    if (node.type==='text') parts.push(node.data);
+    else if (blocks.has(node.name)) parts.push('\n');
+  }
+  return parts.join('').replace(/[^\S\n]+/g,' ').replace(/ *\n[ \n]*/g,'\n').trim();
+}
+
+function observedDate(values) {
+  const distinct = new Set();
+  for (const value of values) {
+    if (!/^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:\d{2}))?$/.test(value)) continue;
+    const day = Date.parse(value.slice(0,10));
+    const time = Date.parse(value);
+    if (Number.isFinite(day) && new Date(day).toISOString().startsWith(value.slice(0,10)+'T') && Number.isFinite(time)) {
+      distinct.add(value.length===10 ? value : new Date(time).toISOString());
+    }
+  }
+  return distinct.size===1 ? [...distinct][0] : null;
+}
+
+function articleMetadata(document) {
+  const head = document.children.find(node=>node.name==='html')?.children.find(node=>node.name==='head') ??
+    document.children.find(node=>node.name==='head');
+  const metadata = new Map();
+  let title;
+  for (const node of head?.children ?? []) {
+    if (node.name==='title') title ??= textOf(node);
+    if (node.name==='meta') {
+      const {name,property,itemprop,content} = node.attribs;
+      const key = (property ?? name ?? itemprop)?.trim().toLowerCase();
+      if (key && content?.trim()) {
+        if (!metadata.has(key)) metadata.set(key,[]);
+        metadata.get(key).push(content.trim());
+      }
+    }
+    if (node.name==='script' && node.attribs.type?.split(';',1)[0].trim().toLowerCase()==='application/ld+json' &&
+        node.children.some(child=>/"isAccessibleForFree"\s*:\s*(?:false\b|"false")/i.test(child.data ?? ''))) {
+      throw new ReaderError('upstream_denied','The publisher identifies restricted article content.');
+    }
+  }
+  const get = key => metadata.get(key) ?? [];
+  if (get('isaccessibleforfree').some(value=>/^(?:false|0)$/i.test(value)) ||
+      get('robots').some(value=>/(?:^|[\s,])(?:nosnippet|max-snippet:\s*0)(?:$|[\s,])/i.test(value))) {
+    throw new ReaderError('upstream_denied','The publisher identifies restricted article content.');
+  }
+  return {
+    page_type:get('og:type')[0]?.toLowerCase(),
+    title:clip(get('og:title')[0] ?? title,300),
+    author:clip(get('author')[0] ?? get('article:author')[0],300),
+    published_at:observedDate([...get('article:published_time'),...get('datepublished')]),
+    updated_at:observedDate([...get('article:modified_time'),...get('datemodified')]),
+  };
+}
+
+export async function readWebArticle({url,max_chars=6000}, fetchBytes, signal) {
+  const {html,pageUrl,requestedUrl} = await fetchPublicHtml(url,fetchBytes,signal);
+  if (requestedUrl.pathname!=='/' && pageUrl.pathname==='/') {
+    throw new ReaderError('article_identity_mismatch','The requested article redirected to a site home page.');
+  }
+  const document = parseDocument(html);
+  const {page_type,...metadata} = articleMetadata(document);
+  const articles = [];
+  const bodies = [];
+  const mains = [];
+  for (const {node,closing} of visibleNodes(document,hidden)) {
+    if (closing) continue;
+    if (node.name==='article') articles.push(node);
+    if (node.name==='main') mains.push(node);
+    if (node.attribs?.itemprop?.split(/\s+/).includes('articleBody')) bodies.push(node);
+    if (node.attribs?.itemprop?.toLowerCase()==='isaccessibleforfree' && /^(?:false|0)$/i.test(node.attribs.content?.trim() ?? '')) {
+      throw new ReaderError('upstream_denied','The publisher identifies restricted article content.');
+    }
+  }
+  const candidates = bodies.length ? bodies : articles.length ? articles : page_type==='article' ? mains : [];
+  if (candidates.length!==1) {
+    throw new ReaderError('empty_upstream_content','The publisher HTML did not identify one unambiguous article body.');
+  }
+  const article = candidates[0];
+  const body = textOf(article);
+  if (!body) throw new ReaderError('empty_upstream_content','No text was observed in the identified article body.');
+  return {
+    source_url:pageUrl.href,
+    ...(pageUrl.href!==requestedUrl.href ? {requested_url:requestedUrl.href} : {}),
+    ...metadata,
+    retrieved_at:new Date().toISOString(),
+    provider:'publisher',
+    coverage:'bounded_static_article_text',
+    status:'partial',
+    body:clip(body,max_chars),
+    truncated:body.length>max_chars,
+    media:[],
+  };
+}

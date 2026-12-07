@@ -18,6 +18,12 @@ Use this server for individual, authorized lookups. Public access does not grant
 | Wikimedia | Wikipedia REST/Action API, the Wikidata API and the Wikimedia Commons Action API, with an identified User-Agent. | Wikipedia pages and excerpts, Wikidata labels and sitelinks, and the claimed rights metadata for one exact Commons file. |
 | Wikidata | Exact QID and bounded language and site selectors sent to the official Wikidata Action API. | Structured labels, descriptions and sitelink titles with version provenance and CC0 metadata. |
 
+## Publisher articles
+
+`read_web_article` sends the supplied authorized HTTPS URL directly to its publisher. It uses the same bounded, DNS-validated transport and redirect checks as feed discovery, with no account, scripts, cookies, third-party extractor or subresource requests. Supply a feed item's `source_url` to read its page if the publisher authorizes automated access. The final fetched URL identifies the result.
+
+The reader extracts text from one static HTML article body. It reports publisher-declared title, author, publication and modification values where unambiguous, and clips the text to `max_chars`. Coverage is partial even when the text is within that limit. Declared access restrictions and challenges are errors. Ambiguous article markup or missing text is an explicit extraction error. Publisher and author rights apply to the text. Cite the final URL and check the publisher's terms before storing or sharing an excerpt.
+
 ## Publisher feed discovery
 
 `discover_web_feeds` reads one publisher page with a 1 MiB response cap, at most three validated HTTPS redirects, and a shared 12-second deadline. Use publisher pages available for automated reading. The tool reports links declared with `rel="alternate"` and an RSS or Atom media type in the page head. Candidates include their advertised format and optional title. The page URL and retrieval time identify where the links were found.
