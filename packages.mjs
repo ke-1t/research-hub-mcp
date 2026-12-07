@@ -1,7 +1,7 @@
 import {getJson, pace, ReaderError, safeUrl} from './network.mjs';
 
 const registries = {
-  npm:{name:/^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/,schedule:pace(1100)},
+  npm:{name:/^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/i,schedule:pace(1100)},
   pypi:{name:/^[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?$/i,schedule:pace(1100)},
   'crates.io':{name:/^[a-z0-9][a-z0-9_-]{0,63}$/i,schedule:pace(1100)},
 };
@@ -95,7 +95,7 @@ export async function getPackageMetadata({ecosystem,name,version}={},json=getJso
   const request=()=>json(url,{signal,userAgent,decompress:true});
   const data=await (json===getJson?registries[ecosystem].schedule(signal,request):request());
   const result=releaseMetadata(ecosystem,data);
-  if(typeof result.name!=='string'||!registries[ecosystem].name.test(result.name)||
+  if(typeof result.name!=='string'||result.name.length>214||!registries[ecosystem].name.test(result.name)||
     typeof result.version!=='string'||!exactVersion.test(result.version))throw malformed();
   const sameName=ecosystem==='pypi'?pythonName(result.name)===pythonName(name):result.name===name;
   if(!sameName||result.version!==version)throw mismatch();

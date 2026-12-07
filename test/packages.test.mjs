@@ -22,6 +22,17 @@ test('reads an exact npm package version without returning a download or publish
   assert.doesNotMatch(JSON.stringify(result),/example\.invalid|tarball|maintainers/);
 });
 
+test('keeps the case of legacy npm names and requires the returned name to match',async()=>{
+  const input={ecosystem:'npm',name:'FixtureLegacy',version:'1.0.0'};
+  const result=await getPackageMetadata(input,async url=>{
+    assert.equal(url.pathname,'/FixtureLegacy/1.0.0');
+    return {name:input.name,version:input.version};
+  });
+  assert.equal(result.name,'FixtureLegacy');
+  await assert.rejects(getPackageMetadata(input,async()=>({name:'fixturelegacy',version:'1.0.0'})),
+    {kind:'identity_mismatch'});
+});
+
 test('checks PyPI normalized names and preserves explicit yank and upload metadata',async()=>{
   const result=await getPackageMetadata({ecosystem:'pypi',name:'Fixture_Pkg',version:'2.0.0rc1'},async url=>{
     assert.equal(url.href,'https://pypi.org/pypi/fixture-pkg/2.0.0rc1/json');
