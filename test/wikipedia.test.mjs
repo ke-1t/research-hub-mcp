@@ -182,3 +182,51 @@ test('preserves an exact non-ASCII title without applying Unicode title casing',
   assert.equal(result.status,'ok');
   assert.equal(result.page_key,title);
 });
+
+
+test('uses one same-origin MediaWiki title normalization under the original deadline',async()=>{
+  const canonical='/w/rest.php/v1/page/%C3%89mile_Zola/with_html';
+  const urls=[];
+  let signal;
+  const result=await readWikipediaPage({title:'émile Zola',include_excerpt:true},async(url,options)=>{
+    urls.push(url.href);
+    assert.equal(url.searchParams.get('redirect'),'no');
+    if(urls.length===1){
+      signal=options.signal;
+      throw options.mapRedirect(301,canonical);
+    }
+    assert.equal(options.signal,signal);
+    assert.equal(options.mapRedirect,undefined);
+    assert.equal(url.pathname,canonical);
+    return barePage({key:'Émile_Zola',title:'Émile Zola'});
+  });
+  assert.equal(result.status,'partial');
+  assert.equal(result.page_key,'Émile_Zola');
+  assert.equal(urls.length,2);
+});
+
+test('refuses Wikipedia redirects outside title normalization and verifies the normalized result',async()=>{
+  const path='/w/rest.php/v1/page/%C3%89mile_Zola/bare';
+  for(const [status,location] of [
+    [307,path],
+    [301,'https://ja.wikipedia.org'+path],
+    [301,'https://name@en.wikipedia.org'+path],
+    [301,path+'?unexpected=parameter'],
+    [301,path.replace('/bare','/with_html')],
+    [301,path.replace('%C3%89mile_Zola','Jupiter')],
+    [301,path.replace('%C3%89','%C3%A9')],
+  ]){
+    let calls=0;
+    const result=await readWikipediaPage({title:'émile Zola'},async(_url,options)=>{
+      calls++;
+      throw options.mapRedirect(status,location);
+    });
+    assert.equal(calls,1);
+    assert.equal(result.error.kind,'invalid_upstream_response');
+  }
+  const mismatch=await readWikipediaPage({title:'émile Zola'},async(_url,options)=>{
+    if(options.mapRedirect)throw options.mapRedirect(301,path);
+    return barePage();
+  });
+  assert.equal(mismatch.error.kind,'identity_mismatch');
+});
