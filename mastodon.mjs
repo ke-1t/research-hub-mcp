@@ -1,15 +1,16 @@
 import {parseDocument, DomUtils} from 'htmlparser2';
+import {domainToASCII} from 'node:url';
 import {getJson, pace, publicUrl, ReaderError} from './network.mjs';
 
 /**
- * Anonymous, read-only Mastodon REST access. This sends the status ID from a
- * canonical permalink to that same instance's GET /api/v1/statuses/:id and
- * GET /api/v1/statuses/:id/context endpoints. Mastodon documents public
- * statuses as OAuth-public and caps anonymous context at 60 descendants and
- * depth 20: https://docs.joinmastodon.org/methods/statuses/ . The instance's
- * current terms are available at GET /api/v1/instance/terms_of_service; the
- * mastodon.social terms say authors retain ownership and do not grant a broad
- * content-reuse licence: https://mastodon.social/terms-of-service .
+ * Anonymous, read-only Mastodon REST access. Account feeds use an exact local
+ * lookup without WebFinger, then GET /api/v1/accounts/:id/statuses;
+ * status reads use GET /api/v1/statuses/:id and /context. Public statuses are
+ * OAuth-public and anonymous context is capped at 60 descendants and depth 20:
+ * https://docs.joinmastodon.org/methods/statuses/ . Instance terms are
+ * available at GET /api/v1/instance/terms_of_service; mastodon.social's current
+ * terms preserve author ownership and grant no broad content-reuse licence:
+ * https://mastodon.social/terms-of-service .
  */
 
 const maxReplyLimit=20;
@@ -190,6 +191,103 @@ export async function readMastodonStatus({url,limit=10},fetch=getJson){
     identity_scope:'status IDs are local to the requested instance',
     remote_origin_ids_unmatched:remoteOriginIdsUnmatched,
     ...(replyError?{replies_error:replyError}:{}),
+  };
+}
+
+
+const accountIdPattern=/^[A-Za-z0-9_-]{1,100}$/;
+const accountNamePattern=/^[A-Za-z0-9_][A-Za-z0-9._-]{0,252}$/;
+const invalidAccount=()=>new ReaderError('invalid_input','Use a canonical profile URL or a Mastodon instance and account, with a limit from 1 to 10.');
+
+function accountKey(value){
+  if(typeof value!=='string'||!value||value.length>253)return null;
+  const [name,domain,...extra]=value.replace(/^@/,'').split('@');
+  if(extra.length||!accountNamePattern.test(name))return null;
+  if(domain===undefined)return {name:name.toLowerCase(),domain:null};
+  if(/[\s/:\\?#%\[\]\u0000-\u001f\u007f]/.test(domain))return null;
+  const ascii=domainToASCII(domain).toLowerCase();
+  if(ascii.length+name.length+1>253||!/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(ascii))return null;
+  return {name:name.toLowerCase(),domain:ascii};
+}
+
+function accountInput(args){
+  const hasProfile=typeof args?.profile_url==='string';
+  const hasInstance=typeof args?.instance_url==='string';
+  const hasAcct=typeof args?.acct==='string';
+  if(hasProfile&&(hasInstance||hasAcct))throw invalidAccount();
+  if(hasProfile){
+    if(args.profile_url.includes('#'))throw invalidAccount();
+    const instance=publicUrl(args.profile_url);
+    const profile=canonicalAccountUrl(instance.href);
+    if(!profile||profile.key.domain!==null)throw invalidAccount();
+    return {instance,key:profile.key};
+  }
+  if(!hasInstance||!hasAcct||args.instance_url.includes('#'))throw invalidAccount();
+  const instance=publicUrl(args.instance_url);
+  if(instance.pathname!=='/'||instance.search)throw invalidAccount();
+  const key=accountKey(args.acct);
+  if(!key)throw invalidAccount();
+  return {instance,key};
+}
+
+function canonicalAccountUrl(value){
+  if(typeof value!=='string'||value.includes('#'))return null;
+  try{
+    const url=publicUrl(value);
+    const match=/^\/@([^/]+)\/?$/.exec(url.pathname);
+    if(url.search||!match)return null;
+    const slug=decodeURIComponent(match[1]);
+    const key=slug.startsWith('@')?null:accountKey(slug);
+    return key?{href:url.href,origin:url.origin,key}:null;
+  }catch{return null;}
+}
+
+/** Read one bounded page of public posts from a verified account's home instance. */
+export async function readMastodonAccountFeed(args,fetch=getJson){
+  const limit=args?.limit??5;
+  if(!Number.isInteger(limit)||limit<1||limit>10)throw invalidAccount();
+  const input=accountInput(args);
+  const instance=input.instance;
+  const signal=AbortSignal.timeout(15_000);
+  const lookupUrl=new URL('/api/v1/accounts/lookup',instance);
+  lookupUrl.searchParams.set('acct',input.key.domain?input.key.name+'@'+input.key.domain:input.key.name);
+  const account=await requestJson(lookupUrl,fetch,signal);
+  const actual=accountKey(account?.acct);
+  if(typeof account?.id!=='string'||!accountIdPattern.test(account.id)||!actual)throw malformed();
+  if(actual.domain!==null)throw new ReaderError('unsupported_record','Use the Mastodon account\'s own instance and canonical profile URL.');
+  const profile=canonicalAccountUrl(account.url);
+  if(!profile||profile.origin!==instance.origin||profile.key.domain!==null||
+     profile.key.name!==input.key.name||actual.name!==input.key.name){
+    throw new ReaderError('identity_mismatch','Mastodon returned a different account identity.');
+  }
+
+  const timelineUrl=new URL(`/api/v1/accounts/${encodeURIComponent(account.id)}/statuses`,instance);
+  timelineUrl.search=new URLSearchParams({limit:String(limit),exclude_reblogs:'true'}).toString();
+  const rows=await requestJson(timelineUrl,fetch,signal);
+  if(!Array.isArray(rows)||rows.length>limit)throw malformed();
+
+  const posts=[],seen=new Set(),excluded={non_public:0,reblogs:0,invalid:0,duplicates:0};
+  for(const raw of rows){
+    if(!raw||typeof raw!=='object'||Array.isArray(raw)){excluded.invalid++;continue;}
+    if(raw.visibility!=='public'){excluded.non_public++;continue;}
+    if(raw.reblog){excluded.reblogs++;continue;}
+    if(raw.account?.id!==account.id){excluded.invalid++;continue;}
+    const post=normalizeStatus(raw,instance.origin);
+    if(!post){excluded.invalid++;continue;}
+    const id=post.source_id.status_id;
+    if(seen.has(id)){excluded.duplicates++;continue;}
+    seen.add(id);
+    const {parent_status_id,...item}=post;
+    posts.push(item);
+  }
+  const omitted_count=Object.values(excluded).reduce((sum,count)=>sum+count,0);
+  return {
+    platform:'mastodon',source_url:profile.href,retrieved_at:new Date().toISOString(),
+    account:{acct:account.acct,profile_url:profile.href},instance_url:instance.origin,
+    limit,coverage:'one_public_account_timeline_page',sort:'provider_timeline_order',
+    status:omitted_count?'partial':posts.length?'ok':'empty',
+    candidates_received:rows.length,posts_returned:posts.length,
+    limit_reached:rows.length===limit,omitted_count,excluded,posts,
   };
 }
 

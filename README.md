@@ -15,6 +15,7 @@ Research Hub MCP is a local, read-only stdio server for public feeds, GitHub iss
 | `read_bluesky_author_feed` | One page of original public posts by a Bluesky handle or DID, with an optional continuation cursor. |
 | `search_bluesky_actors` | Up to 10 public Bluesky account candidates from the AppView search index. |
 | `read_mastodon_status` | One public Mastodon post and, optionally, a bounded public reply sample. |
+| `read_mastodon_account_feed` | One bounded page of public posts for an exact account resolved on an explicit instance. |
 | `read_mastodon_tag` | Up to 10 local public posts tagged on one specified Mastodon instance. |
 | `search_stack_exchange_questions` | One title-search page from a named Stack Exchange site with a continuation when available. |
 | `read_stack_exchange_question` | A question, one page of answers, and optional question comments with attributed excerpts. |
@@ -143,6 +144,8 @@ Use `read_bluesky_quotes` with the URL or AT URI of a known post to find public 
 ### Mastodon posts and hashtags
 
 Pass a canonical status URL to `read_mastodon_status`. Use `limit: 0` for the status alone, or request up to 20 replies. For topical discovery, call `read_mastodon_tag` with an instance origin such as `https://mastodon.social` and a hashtag such as `linux`. Access and results depend on the selected instance. See [Mastodon coverage](docs/providers.md#mastodon).
+
+Use `read_mastodon_account_feed` with a profile URL such as `https://mastodon.social/@Gargron`, or with both `instance_url` and an exact `acct`. It resolves the account on its home instance and returns one public page of up to 10 posts. No continuation cursor is available. Check the instance's terms and preserve the account and post attribution.
 
 ### GitHub issues and pull requests
 
