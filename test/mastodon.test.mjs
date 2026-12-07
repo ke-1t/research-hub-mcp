@@ -106,6 +106,18 @@ test('compares Mastodon handles in normalized IDNA form',async()=>{
   }
 });
 
+test('uses the qualified account for identity when a remote profile has a different web path',async()=>{
+  const result=await readMastodonAccountFeed({instance_url:'https://social.example',acct:'alice@remote.example'},async url=>{
+    assert.equal(url.origin,'https://social.example');
+    if(url.pathname==='/api/v1/accounts/lookup')return {id:'55',acct:'alice@remote.example',
+      url:'https://profiles.example/people/alice-photography'};
+    assert.equal(url.pathname,'/api/v1/accounts/55/statuses');
+    return [];
+  });
+  assert.equal(result.source_url,'https://profiles.example/people/alice-photography');
+  assert.equal(result.status,'empty');
+});
+
 test('Mastodon account feed refuses approximate identities and unsafe inputs',async()=>{
   let calls=0;
   await assert.rejects(readMastodonAccountFeed({profile_url:'https://social.example/@alice'},async()=>{

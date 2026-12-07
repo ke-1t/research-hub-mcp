@@ -206,7 +206,7 @@ function accountKey(value){
   if(domain===undefined)return {name:name.toLowerCase(),domain:null};
   if(/[\s/:\\?#%\[\]\u0000-\u001f\u007f]/.test(domain))return null;
   const ascii=domainToASCII(domain).toLowerCase();
-  if(!/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(ascii))return null;
+  if(ascii.length+name.length+1>253||!/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(ascii))return null;
   return {name:name.toLowerCase(),domain:ascii};
 }
 
@@ -219,7 +219,7 @@ function accountInput(args){
     if(args.profile_url.includes('#'))throw invalidAccount();
     const instance=publicUrl(args.profile_url);
     const profile=canonicalAccountUrl(instance.href);
-    if(!profile)throw invalidAccount();
+    if(!profile||profile.key.domain!==null)throw invalidAccount();
     return {instance,key:profile.key,profile};
   }
   if(!hasInstance||!hasAcct||args.instance_url.includes('#'))throw invalidAccount();
@@ -230,23 +230,35 @@ function accountInput(args){
   return {instance,key};
 }
 
-function canonicalAccountUrl(value){
+function publicAccountProfile(value){
   if(typeof value!=='string'||value.includes('#'))return null;
   try{
     const url=publicUrl(value);
-    const match=/^\/@([^/]+)\/?$/.exec(url.pathname);
-    const slug=match?decodeURIComponent(match[1]):'';
-    const key=slug.startsWith('@')?null:accountKey(slug);
-    if(url.search||!key)return null;
+    if(url.search||url.pathname==='/')return null;
     url.pathname=url.pathname.replace(/\/$/,'');
-    return {href:url.href,origin:url.origin,key};
+    return url;
+  }catch{return null;}
+}
+
+function canonicalAccountUrl(value){
+  const url=publicAccountProfile(value);
+  const match=url&&/^\/@([^/]+)$/.exec(url.pathname);
+  if(!match)return null;
+  try{
+    const slug=decodeURIComponent(match[1]);
+    const key=slug.startsWith('@')?null:accountKey(slug);
+    return key?{href:url.href,origin:url.origin,key}:null;
   }catch{return null;}
 }
 
 function accountMatches(actual,profile,input){
   const {key,instance}=input;
-  if(actual.name!==key.name||profile.key.name!==key.name)return false;
-  if(input.profile&&(profile.origin!==input.profile.origin||profile.key.domain!==input.profile.key.domain))return false;
+  if(actual.name!==key.name)return false;
+  if(input.profile||actual.domain===null){
+    const canonical=canonicalAccountUrl(profile.href);
+    if(!canonical||canonical.origin!==instance.origin||
+       canonical.key.name!==key.name||canonical.key.domain!==null)return false;
+  }
   // An exact qualified lookup of a local account can return a short acct when WEB_DOMAIN differs.
   if(actual.domain===null)return profile.origin===instance.origin;
   return actual.domain===key.domain;
@@ -262,7 +274,7 @@ export async function readMastodonAccountFeed(args,fetch=getJson){
   const lookupUrl=new URL('/api/v1/accounts/lookup',instance);
   lookupUrl.searchParams.set('acct',input.key.domain?input.key.name+'@'+input.key.domain:input.key.name);
   const account=await requestJson(lookupUrl,fetch,signal);
-  const profile=canonicalAccountUrl(account?.url);
+  const profile=publicAccountProfile(account?.url);
   const actual=accountKey(account?.acct);
   if(typeof account?.id!=='string'||!accountIdPattern.test(account.id)||!actual||!profile)throw malformed();
   if(!accountMatches(actual,profile,input))throw new ReaderError('identity_mismatch','Mastodon returned a different account identity.');
