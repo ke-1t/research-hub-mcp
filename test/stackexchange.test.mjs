@@ -121,6 +121,7 @@ test('reads one question and one votes-ordered answer page with separate provena
   assert.equal(result.question.item.attribution.content_license,'CC BY-SA 3.0');
   assert.equal(result.answers.items[0].attribution.content_license,'CC BY-SA 4.0');
   assert.equal(result.answers.items[0].source_url,'https://stackoverflow.com/a/53242307');
+  assert.equal(Object.hasOwn(result,'answer_comments'),false);
   assert.equal(result.question.api_backoff_seconds,0);
   assert.equal(result.answers.api_backoff_seconds,2);
   assert.equal(result.question.quota_remaining,296);
@@ -271,6 +272,103 @@ test('continues answer pages and optionally verifies licensed question comments'
   assert.equal(result.comments.items[0].body_excerpt,'Comment fixture');
   assert.match(result.comments.items[0].source_url,/#comment501_53242211$/);
   assert.equal(result.comments.items[0].attribution.license_url,'https://creativecommons.org/licenses/by-sa/4.0/');
+});
+
+test('samples one bounded answer-comment page across only the returned answer IDs',async()=>{
+  const calls=[];
+  const result=await readStackExchangeQuestion({question_id:'53242211',answer_limit:2,answer_comment_limit:2},async url=>{
+    calls.push(url);
+    assert.equal(url.searchParams.has('key'),false);
+    assert.equal(url.searchParams.has('access_token'),false);
+    if(url.pathname==='/2.3/questions/53242211')return wrapper([question()]);
+    if(url.pathname==='/2.3/questions/53242211/answers')return wrapper([
+      answer(),answer({answer_id:53242309,is_accepted:false}),
+    ],{page:1,page_size:2});
+    assert.equal(url.pathname,'/2.3/answers/53242307;53242309/comments');
+    assert.deepEqual(Object.fromEntries(url.searchParams),{
+      site:'stackoverflow',sort:'creation',order:'desc',page:'1',pagesize:'2',filter:'withbody',
+    });
+    return wrapper([
+      {comment_id:610,post_id:53242307,score:1,creation_date:1541875830,content_license:'CC BY-SA 4.0',edited:false,
+        body:'<p>First answer comment.</p>',owner:question().owner},
+      {comment_id:611,post_id:53242309,score:0,creation_date:1541875831,content_license:'CC BY-SA 4.0',edited:false,
+        body:'<p>Second answer comment.</p>',owner:question().owner},
+    ],{has_more:true,page:1,page_size:2,quota_remaining:287,backoff:1});
+  });
+  assert.equal(calls.length,3);
+  assert.equal(result.status,'partial');
+  assert.equal(result.answers.items.length,2);
+  assert.deepEqual(result.answer_comments.answer_ids,['53242307','53242309']);
+  assert.deepEqual(result.answer_comments.items.map(item=>item.answer_id),['53242307','53242309']);
+  assert.deepEqual(result.answer_comments.items.map(item=>item.question_id),['53242211','53242211']);
+  assert.deepEqual(result.answer_comments.items.map(item=>item.body_excerpt),['First answer comment.','Second answer comment.']);
+  assert.equal(result.answer_comments.items[0].source_url,'https://stackoverflow.com/posts/comments/610');
+  assert.equal(result.answer_comments.items[1].source_url,'https://stackoverflow.com/posts/comments/611');
+  assert.equal(result.answer_comments.items[0].attribution.license_url,'https://creativecommons.org/licenses/by-sa/4.0/');
+  assert.equal(result.answer_comments.status,'partial');
+  assert.equal(result.answer_comments.has_more,true);
+  assert.equal(result.answer_comments.truncated,true);
+  assert.equal(result.answer_comments.api_backoff_seconds,1);
+  assert.equal(result.answer_comments.quota_remaining,287);
+  assert.equal(result.completeness.answer_comments,'partial');
+});
+
+test('withholds answer-comment excerpts for edited or unattributed comments',async()=>{
+  const result=await readStackExchangeQuestion({question_id:'53242211',answer_comment_limit:2},async url=>{
+    if(url.pathname.endsWith('/answers'))return wrapper([answer()]);
+    if(url.pathname.endsWith('/comments'))return wrapper([
+      {comment_id:612,post_id:53242307,score:0,creation_date:1541875830,content_license:'CC BY-SA 4.0',edited:true,
+        body:'<p>Edited answer comment must stay withheld.</p>',owner:question().owner},
+      {comment_id:613,post_id:53242307,score:0,creation_date:1541875831,content_license:null,edited:false,
+        body:'<p>Unlicensed answer comment must stay withheld.</p>'},
+    ]);
+    return wrapper([question()]);
+  });
+  assert.equal(result.status,'partial');
+  assert.equal(result.answer_comments.status,'partial');
+  assert.equal(result.answer_comments.items[0].body_excerpt,null);
+  assert.ok(result.answer_comments.items[0].missing_fields.includes('excerpt_revision_attribution'));
+  assert.equal(result.answer_comments.items[1].body_excerpt,null);
+  assert.ok(result.answer_comments.items[1].missing_fields.includes('licensed_excerpt'));
+  assert.doesNotMatch(JSON.stringify(result),/Edited answer comment must stay withheld|Unlicensed answer comment must stay withheld/);
+});
+
+test('rejects answer comments outside the verified returned answer IDs but retains the question and answers',async()=>{
+  const result=await readStackExchangeQuestion({question_id:'53242211',answer_comment_limit:1},async url=>{
+    if(url.pathname.endsWith('/answers'))return wrapper([answer()]);
+    if(url.pathname.endsWith('/comments'))return wrapper([{comment_id:614,post_id:53242308,
+      score:0,creation_date:1541875830,content_license:'CC BY-SA 4.0',edited:false,
+      body:'<p>Foreign answer comment.</p>',owner:question().owner}]);
+    return wrapper([question()]);
+  });
+  assert.equal(result.status,'partial');
+  assert.equal(result.question.status,'ok');
+  assert.equal(result.answers.items[0].post_id,'53242307');
+  assert.equal(result.answer_comments.status,'error');
+  assert.equal(result.answer_comments.error.kind,'identity_mismatch');
+  assert.deepEqual(result.answer_comments.answer_ids,['53242307']);
+  assert.equal(result.answer_comments.items.length,0);
+  assert.doesNotMatch(JSON.stringify(result),/Foreign answer comment/);
+});
+
+test('retains the question and answers when the answer-comments method is rate limited',async()=>{
+  const result=await readStackExchangeQuestion({question_id:'53242211',answer_comment_limit:2},async url=>{
+    if(url.pathname.endsWith('/answers'))return wrapper([answer()]);
+    if(url.pathname.endsWith('/comments')){
+      const error=new ReaderError('rate_limited','private provider detail',429);
+      error.backoff=7;
+      error.rateLimitScope='method';
+      throw error;
+    }
+    return wrapper([question()]);
+  });
+  assert.equal(result.status,'partial');
+  assert.equal(result.question.status,'ok');
+  assert.equal(result.answers.items[0].post_id,'53242307');
+  assert.equal(result.answer_comments.status,'error');
+  assert.equal(result.answer_comments.error.kind,'rate_limited');
+  assert.equal(result.answer_comments.api_backoff_seconds,7);
+  assert.doesNotMatch(JSON.stringify(result),/private provider detail/);
 });
 
 test('withholds excerpts when the API cannot establish revision attribution',async()=>{
