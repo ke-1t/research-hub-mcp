@@ -551,3 +551,43 @@ test('all missing editorial observations report root not_found',async()=>{
   assert.equal(result.error.kind,'not_found');
   assert.deepEqual(result.sources.map(s=>s.error.kind),['not_found','not_found']);
 });
+
+test('Crossref references expose bounded deposited DOI evidence without following or quoting it',async()=>{
+  let calls=0;
+  const c=reader(async url=>{
+    calls++;
+    assert.equal(url.href,'https://api.crossref.org/works/'+doi);
+    return {status:'ok',message:{...crossref,'reference-count':20,'is-referenced-by-count':500,
+      reference:[...Array.from({length:11},(_,i)=>({DOI:'10.1234/Ref.'+i})),
+        {DOI:'10.1234/ref.0'},{unstructured:'Synthetic unpublished reference text'},{DOI:'https://example.invalid/'},null]}};
+  });
+  const out=await c.getPaper({id:doi,include_deposited_references:true});
+  assert.equal(calls,1);
+  assert.equal(out.status,'partial');
+  const rel=out.relations.deposited_references;
+  assert.equal(rel.direction,'outgoing');
+  assert.equal(rel.source_url,'https://api.crossref.org/works/'+doi);
+  assert.equal(rel.doi,doi);
+  assert.deepEqual([rel.provider_reported_count,rel.records_received,rel.unlisted_records],[20,15,5]);
+  assert.deepEqual([rel.missing_doi_rows,rel.invalid_rows,rel.duplicate_doi_rows],[1,2,1]);
+  assert.equal(rel.unique_doi_count,11);
+  assert.equal(rel.truncated,true);
+  assert.equal(rel.references.length,10);
+  assert.deepEqual(rel.references[0],{doi:'10.1234/ref.0',doi_url:'https://doi.org/10.1234/ref.0'});
+  assert.ok(!JSON.stringify(out).includes('Synthetic unpublished reference text'));
+  assert.equal((await c.getPaper({id:doi})).relations,undefined);
+});
+
+test('Crossref reference absence and malformed data differ from reported zero',async()=>{
+  for(const [reference,count,status] of [[undefined,undefined,'missing'],[undefined,0,'empty'],
+    [[],2,'partial'],[{},0,'invalid'],[[{DOI:'10.1234/b'}],1,'ok']]){
+    const c=reader(async()=>({status:'ok',message:{...crossref,...(reference===undefined?{}:{reference}),'reference-count':count}}));
+    const out=await c.getPaper({id:doi,include_deposited_references:true});
+    assert.equal(out.relations.deposited_references.status,status);
+    assert.equal(out.status,['ok','empty'].includes(status)?'ok':'partial');
+  }
+  const wrong=reader(async()=>({status:'ok',message:{DOI:'10.1234/other',reference:[]}}));
+  assert.equal((await wrong.getPaper({id:doi,include_deposited_references:true})).error.kind,'identity_mismatch');
+  assert.equal((await wrong.getPaper({id:doi,source:'datacite',include_deposited_references:true})).error.kind,'invalid_input');
+  assert.equal((await wrong.getPaper({id:doi,cross_check_status:true,include_deposited_references:true})).error.kind,'invalid_input');
+});

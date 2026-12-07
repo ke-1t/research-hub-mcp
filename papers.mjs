@@ -100,6 +100,39 @@ function crossrefRecord(item,{includeUpdateSource=false}={}) {
   });
 }
 
+function crossrefDepositedReferences(item,doi,sourceUrl) {
+  const rows=Array.isArray(item.reference)?item.reference:null;
+  const rawCount=item['reference-count'];
+  const reported=Number.isSafeInteger(rawCount)&&rawCount>=0?rawCount:null;
+  const ids=new Set();
+  let missing=0,invalid=0,duplicates=0;
+  for(const row of rows??[]){
+    if(!row||typeof row!=='object'||Array.isArray(row)){
+      invalid++;
+      continue;
+    }
+    if(row.DOI===undefined||row.DOI===null||row.DOI===''){
+      missing++;
+      continue;
+    }
+    const id=canonicalDoi(row.DOI);
+    if(!id)invalid++;
+    else if(ids.has(id))duplicates++;
+    else ids.add(id);
+  }
+  const limit=10;
+  const unlisted=(reported===null||!rows)?null:Math.max(0,reported-rows.length);
+  let status='ok';
+  if(!rows)status=item.reference!==undefined?'invalid':reported===0?'empty':'missing';
+  else if(rows.length===0&&reported===0)status='empty';
+  else if(missing||invalid||reported!==rows.length)status='partial';
+  return {status,source:'crossref',source_url:sourceUrl,retrieved_at:now(),doi,direction:'outgoing',
+    coverage:'publisher_deposited_reference_dois',provider_reported_count:reported,records_received:rows?.length??null,
+    unlisted_records:unlisted,missing_doi_rows:rows?missing:null,invalid_rows:rows?invalid:null,
+    duplicate_doi_rows:rows?duplicates:null,unique_doi_count:rows?ids.size:null,
+    limit,truncated:ids.size>limit,references:[...ids].slice(0,limit).map(id=>({doi:id,doi_url:'https://doi.org/'+encodedDoi(id)}))};
+}
+
 function dataciteRecord(item) {
   const a=item?.attributes;
   const doi=canonicalDoi(item?.id);
@@ -445,7 +478,7 @@ export function createPaperClient({json=getJson,bytes=getBytes,arxivEnabled=proc
   }
   async function getPaper({id,source,include_references=false,include_citations=false,include_related_identifiers=false,
     cross_check_status=false,include_europe_pmc_status=false,
-    citation_limit=4,citation_page},deadline) {
+    citation_limit=4,citation_page,include_deposited_references=false},deadline) {
     const signal=deadline??AbortSignal.timeout(15_000);
     const input=id.trim();
     const pmid=input.replace(/^pmid:/i,'');
@@ -467,13 +500,17 @@ export function createPaperClient({json=getJson,bytes=getBytes,arxivEnabled=proc
       }
       if(cross_check_status){
         if(!doi||doi.includes('"')||(source!==undefined&&source!=='crossref')||kinds.length||
-           include_related_identifiers||citation_page!==undefined){
+           include_related_identifiers||include_deposited_references||citation_page!==undefined){
           throw new ReaderError('invalid_input','cross_check_status requires one DOI and cannot be combined with a source or relationship lookup.');
         }
         return await crossCheckEditorialStatus(doi,signal,{includeEuropePmcStatus:include_europe_pmc_status});
       }
       if(include_related_identifiers&&source!=='datacite'){
         throw new ReaderError('invalid_input','Use include_related_identifiers only with source datacite.');
+      }
+      if(typeof include_deposited_references!=='boolean'||
+        (include_deposited_references&&(!doi||source!==undefined||kinds.length||include_related_identifiers))){
+        throw new ReaderError('invalid_input','Use include_deposited_references with an exact DOI on the default Crossref route.');
       }
       if(citation_page!==undefined&&!kinds.length)
         throw new ReaderError('invalid_input','Use citation_page with include_references or include_citations.');
@@ -543,6 +580,11 @@ export function createPaperClient({json=getJson,bytes=getBytes,arxivEnabled=proc
       if(data?.status!=='ok')throw bad();
       const result=crossrefRecord(data.message);
       if(result.ids.doi!==doi)throw mismatch();
+      if(include_deposited_references){
+        const references=crossrefDepositedReferences(data.message,doi,url.href);
+        return {status:['ok','empty'].includes(references.status)?'ok':'partial',record:result,
+          relations:{deposited_references:references}};
+      }
       return {status:'ok',record:result};
     }catch(error){return {status:'error',retrieved_at:now(),error:failure(error)};}
   }
