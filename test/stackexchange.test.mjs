@@ -215,7 +215,7 @@ test('continues answer pages and optionally verifies licensed question comments'
     }
     if(url.pathname.endsWith('/comments')){
       assert.equal(url.searchParams.get('pagesize'),'1');
-      return wrapper([{comment_id:501,post_id:53242211,score:0,creation_date:1541875830,content_license:'CC BY-SA 4.0',
+      return wrapper([{comment_id:501,post_id:53242211,score:0,creation_date:1541875830,content_license:'CC BY-SA 4.0',edited:false,
         body:'<p>Comment fixture</p>',owner:question().owner}],{page:1,page_size:1});
     }
     return wrapper([question()],{page:1,page_size:1});
@@ -228,6 +228,38 @@ test('continues answer pages and optionally verifies licensed question comments'
   assert.equal(result.comments.items[0].body_excerpt,'Comment fixture');
   assert.match(result.comments.items[0].source_url,/#comment501_53242211$/);
   assert.equal(result.comments.items[0].attribution.license_url,'https://creativecommons.org/licenses/by-sa/4.0/');
+});
+
+test('withholds excerpts when the API cannot establish revision attribution',async()=>{
+  const result=await readStackExchangeQuestion({question_id:'53242211',comment_limit:1},async url=>{
+    if(url.pathname.endsWith('/answers'))return wrapper([answer({community_owned_date:1541875830})]);
+    if(url.pathname.endsWith('/comments'))return wrapper([{comment_id:501,post_id:53242211,
+      score:0,creation_date:1541875830,content_license:'CC BY-SA 4.0',edited:true,
+      owner:question().owner,body:'<p>Unverified comment revision.</p>'}]);
+    return wrapper([question({last_edit_date:1541875999})]);
+  });
+  assert.equal(result.status,'partial');
+  for(const row of [result.question.item,result.answers.items[0],result.comments.items[0]]){
+    assert.equal(row.body_excerpt,null);
+    assert.ok(row.missing_fields.includes('excerpt_revision_attribution'));
+  }
+  assert.equal(result.question.item.attribution.revision_history_url,'https://stackoverflow.com/posts/53242211/revisions');
+  assert.equal(result.answers.items[0].attribution.revision_history_url,'https://stackoverflow.com/posts/53242307/revisions');
+  assert.doesNotMatch(JSON.stringify(result),/Unverified comment revision|Question body fixture|Answer body fixture/);
+});
+
+test('spaces concurrent requests to different Stack Exchange API methods',async()=>{
+  const started=[];
+  const fetcher=async url=>{
+    started.push(performance.now());
+    return wrapper(url.pathname.endsWith('/answers')?[answer()]:[question()]);
+  };
+  await Promise.all([
+    searchStackExchangeQuestions({query:'synthetic title'},fetcher),
+    readStackExchangeQuestion({question_id:'53242211'},fetcher),
+  ]);
+  assert.equal(started.length,3);
+  assert.ok(started.slice(1).every((time,index)=>time-started[index]>=90));
 });
 
 test('withholds excerpts when attribution or a supported license is absent',async()=>{
