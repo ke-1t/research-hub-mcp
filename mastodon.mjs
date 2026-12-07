@@ -19,7 +19,8 @@ const maxTextLength=1600;
 const statusIdPattern=/^[1-9]\d{0,39}$/;
 const canonicalStatusPath=/^\/@[A-Za-z0-9_][A-Za-z0-9._-]{0,254}\/([1-9]\d{0,39})\/?$/;
 const requests=pace(1100);
-const tagPattern=/^[\p{L}\p{N}_][\p{L}\p{M}\p{N}_]{0,79}$/u;
+const tagPattern=/^[\p{L}\p{N}_](?:[\p{L}\p{M}\p{N}_\u00b7\u30fb\u200c]{0,78}[\p{L}\p{M}\p{N}_])?$/u;
+const validHashtag=tag=>tagPattern.test(tag)&&/\p{L}/u.test(tag);
 
 function requestJson(url,fetch,signal){
   const get=()=>fetch(url,{signal});
@@ -72,7 +73,7 @@ function normalizeStatus(raw,instanceUrl,{expectedPath}={}){
     typeof raw.in_reply_to_id==='string'&&statusIdPattern.test(raw.in_reply_to_id)?raw.in_reply_to_id:undefined;
   if(!source||!publishedAt||parentId===undefined)return null;
   const fullText=plain(raw.content);
-  const fullWarning=typeof raw.spoiler_text==='string'?plain(raw.spoiler_text):'';
+  const fullWarning=typeof raw.spoiler_text==='string'?raw.spoiler_text.trim():'';
   return {
     source_id:relation(instanceUrl,raw.id),source_url:source.href,
     source_url_status_id_matches:source.statusUrlIdMatches,
@@ -192,17 +193,33 @@ export async function readMastodonStatus({url,limit=10},fetch=getJson){
 }
 
 
+function safeTagPage(value){
+  try{return publicUrl(value).href;}catch{return null;}
+}
+
 /** Read a local hashtag page on one explicitly supplied public instance. */
 export async function readMastodonTag({instance_url,hashtag,limit=5},fetch=getJson){
   const instance=publicUrl(instance_url);
-  const tag=typeof hashtag==='string'?hashtag.normalize('NFC').toLowerCase():'';
-  if(instance.pathname!=='/'||instance.search||instance_url.includes('#')||!tagPattern.test(tag)||
-      !/[\p{L}\p{N}]/u.test(tag)||!Number.isInteger(limit)||limit<1||limit>10){
+  const requested=typeof hashtag==='string'?hashtag.normalize('NFKC').toLowerCase():'';
+  if(instance.pathname!=='/'||instance.search||instance_url.includes('#')||!validHashtag(requested)||
+      !Number.isInteger(limit)||limit<1||limit>10){
     throw new ReaderError('invalid_input','Use a Mastodon HTTPS origin, a hashtag without #, and a limit from 1 to 10.');
+  }
+
+  const signal=AbortSignal.timeout(15_000);
+  let tag=requested;
+  if(/[^\x00-\x7f]/.test(requested)){
+    // Let the selected instance perform its own canonical hashtag folding.
+    const lookup=new URL('/api/v1/tags/'+encodeURIComponent(requested),instance);
+    const data=await requestJson(lookup,fetch,signal);
+    if(typeof data?.name!=='string'||!validHashtag(data.name))throw malformed();
+    const expectedUrl=new URL('/tags/'+encodeURIComponent(data.name),instance);
+    if(typeof data.url!=='string'||safeTagPage(data.url)!==expectedUrl.href)throw malformed();
+    tag=data.name;
   }
   const apiUrl=new URL('/api/v1/timelines/tag/'+encodeURIComponent(tag),instance);
   apiUrl.search=new URLSearchParams({local:'true',limit:String(limit)}).toString();
-  const rows=await requestJson(apiUrl,fetch,AbortSignal.timeout(15_000));
+  const rows=await requestJson(apiUrl,fetch,signal);
   if(!Array.isArray(rows)||rows.length>limit)throw malformed();
 
   const posts=[];

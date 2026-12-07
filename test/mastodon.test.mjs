@@ -145,3 +145,28 @@ test('distinguishes genuine empty Mastodon tag pages from denied access and unsa
   await assert.rejects(readMastodonTag(args,async()=>{throw new ReaderError('upstream_denied','fixture',403);}),
     {kind:'upstream_denied',upstreamStatus:403});
 });
+
+
+test('uses the instance canonical tag for accents and supports Mastodon tag separators',async()=>{
+  const instance_url=new URL(url).origin;
+  for(const [supplied,canonical] of [['café','cafe'],['アイス・コーヒー','アイス・コーヒー']]){
+    let requests=0;
+    const result=await readMastodonTag({instance_url,hashtag:supplied,limit:1},async target=>{
+      requests++;
+      if(requests===1){
+        assert.equal(target.pathname,'/api/v1/tags/'+encodeURIComponent(supplied));
+        return {name:canonical,url:instance_url+'/tags/'+encodeURIComponent(canonical)};
+      }
+      assert.equal(target.pathname,'/api/v1/timelines/tag/'+encodeURIComponent(canonical));
+      return [{...status(301),tags:[{name:canonical}]}];
+    });
+    assert.equal(requests,2);
+    assert.equal(result.status,'ok');
+    assert.equal(result.hashtag,canonical);
+  }
+});
+
+test('preserves a plain-text Mastodon content warning',async()=>{
+  const result=await readMastodonStatus({url,limit:0},async()=>({...status(100),spoiler_text:'HTML: <img>'}));
+  assert.equal(result.item.content_warning,'HTML: <img>');
+});
