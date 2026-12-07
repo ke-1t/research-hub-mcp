@@ -91,7 +91,7 @@ test('stdio registers all public tools with bounded schemas', async () => {
       ['read_paper',{id:'PMC1',section:'opening',max_chars:3501}],
       ['search_stack_exchange_questions',{query:'a'}],
       ['search_wikipedia',{query:'earth',language:'unknown'}],
-      ['read_wikipedia_page',{title:'invalid?query',include_excerpt:true}],
+      ['read_wikipedia_page',{title:'invalid#fragment',include_excerpt:true}],
       ['read_stack_exchange_question',{question_id:'../12'}],
       ['read_stack_exchange_question',{question_id:'12',comment_limit:6}],
       ['search_papers',{query:'bibliography',source:'other'}],

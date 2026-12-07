@@ -31,7 +31,7 @@ test('searches the documented endpoint with a bounded page and contact-bearing U
   assert.equal(result.returned_count,1);
   assert.deepEqual(result.results,[{page_id:5024887,title:'Solar eclipse',
     source_url:'https://en.wikipedia.org/wiki/Solar_eclipse',description:{text:'A synthetic short description.',
-      source:'wikidata',license:{id:'CC0-1.0',url:'https://creativecommons.org/publicdomain/zero/1.0/'}}}]);
+      source:'wikipedia_search_api',license:null}}]);
   assert.equal(JSON.stringify(result).includes('fixture excerpt'),false);
   assert.equal(JSON.stringify(result).includes('upload.wikimedia.org'),false);
   assert.ok(Number.isFinite(Date.parse(result.retrieved_at)));
@@ -75,7 +75,10 @@ test('reads only page metadata and preserves the latest revision and page licens
   assert.equal('html_url' in result,false);
   assert.equal('source' in result,false);
 
-  const canonicalized=await readWikipediaPage({title:'solar eclipse'},async()=>barePage());
+  const canonicalized=await readWikipediaPage({title:'solar eclipse'},async url=>{
+    assert.equal(url.pathname,'/w/rest.php/v1/page/Solar_eclipse/bare');
+    return barePage();
+  });
   assert.equal(canonicalized.status,'ok');
   assert.equal(canonicalized.page_key,'Solar_eclipse');
 });
@@ -154,4 +157,18 @@ test('reads a verified lead excerpt with revision, contributors and reported lic
   assert.equal(restricted.status,'partial');
   assert.equal(restricted.excerpt,null);
   assert.equal(restricted.latest_revision.id,88);
+});
+
+
+test('preserves question marks in verified page names without creating query parameters',async()=>{
+  const page={id:99,title:'What Is Life?',key:'What_Is_Life?'};
+  const search=await searchWikipedia({query:'What Is Life?'},async()=>({pages:[searchRow(page)]}));
+  assert.equal(search.results[0].source_url,'https://en.wikipedia.org/wiki/What_Is_Life%3F');
+  const detail=await readWikipediaPage({title:'what Is Life?'},async url=>{
+    assert.equal(url.pathname,'/w/rest.php/v1/page/What_Is_Life%3F/bare');
+    assert.equal(url.search,'');
+    return barePage(page);
+  });
+  assert.equal(detail.status,'ok');
+  assert.equal(detail.page_id,99);
 });

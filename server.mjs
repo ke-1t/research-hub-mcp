@@ -83,7 +83,7 @@ const definitions = {
       comment_limit:z.number().int().min(0).max(5).default(0)}),run:readStackExchangeQuestion,
   },
   search_wikipedia: {
-    description:'Find English or Japanese Wikipedia page candidates and available Wikidata short descriptions.',
+    description:'Find English or Japanese Wikipedia page candidates and available short descriptions from the search API.',
     schema:z.strictObject({query:communityQuery,language:wikipediaLanguage,limit}),run:searchWikipedia,
   },
   read_wikipedia_page: {
