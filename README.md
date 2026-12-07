@@ -39,11 +39,11 @@ The server needs a network connection when a tool runs. It reads the publisher p
 
 ## Install and connect
 
-Use Git, Node.js 26 and npm. This release is tested with Node.js 26.7.0 on macOS arm64 and Ubuntu Linux. Clone the [v1.13.0 release](https://github.com/ke-1t/research-hub-mcp/releases/tag/v1.13.0) and install its locked dependencies.
+Use Git, Node.js 24.23.0 or later in the 24.x line, or Node.js 26.x, and the npm bundled with Node.js. This release is tested with Node.js 24.23.0 and 26.14.0 on macOS arm64 and Ubuntu Linux. Clone the [v1.14.0 release](https://github.com/ke-1t/research-hub-mcp/releases/tag/v1.14.0) and install its locked dependencies.
 
 ```sh
 node -v
-git clone --branch v1.13.0 --depth 1 https://github.com/ke-1t/research-hub-mcp.git
+git clone --branch v1.14.0 --depth 1 https://github.com/ke-1t/research-hub-mcp.git
 cd research-hub-mcp
 npm ci --ignore-scripts
 npm test
@@ -105,7 +105,8 @@ The MCP connection itself needs only the local Node executable and server path; 
 
 ### Troubleshooting
 
-- If the server is missing or fails to start, check that the client loaded the intended configuration, the Node path reports version 26, and `npm ci --ignore-scripts` completed in the clone. Launch the Node executable and script directly as shown above. MCP stdio reserves stdout for protocol messages. `npm start` also prints a package banner to stdout.
+- If the server is missing or fails to start, check that the client loaded the intended configuration, the configured Node executable reports a supported release with `--version`, and `npm ci --ignore-scripts` completed in the clone. Launch the Node executable and script directly as shown above. MCP stdio reserves stdout for protocol messages. `npm start` also prints a package banner to stdout.
+- To check the installed reader outside your client, run `node server.mjs read_hacker_news '{"item":"8863","limit":0}'` from the clone with the same Node executable. This one-shot command prints a JSON result or a provider error. In a client configuration, pass only the script path so the process starts in MCP mode.
 - If a result is `partial`, use the returned data with its coverage information and check any per-source error. For `rate_limited`, pause and follow the provider's limits before retrying. Some providers report throttling as HTTP 403. For `timeout`, check both the client and provider deadlines. Time spent waiting for a provider’s request slot can count toward its deadline. See [retrieval errors](docs/providers.md#retrieval-errors).
 
 The examples below are input arguments only; they do not promise a hit or a successful live request. Public indexes can change between calls.
@@ -174,7 +175,7 @@ Call `get_package_metadata` with an ecosystem, package name, and exact version f
 ### Package advisories and fix evidence
 
 1. Start from a lockfile's package ecosystem, name, and version. For example, call `search_package_advisories` with `{"ecosystem":"npm","name":"cross-spawn","version":"7.0.4"}`. Pass a returned `next_page_token` as `page_token` with the same input if more OSV results are needed.
-2. Use a returned ID with `read_software_advisory`. For example, `{"id":"GHSA-3xgq-45jj-v275"}` retrieves that advisory record. Check its reported version ranges, source, and reference types.
+2. Use a returned ID with `read_software_advisory`. For example, `{"id":"GHSA-3xgq-45jj-v275"}` retrieves that advisory record. Check its withdrawal state, reported version ranges, source, and reference types. A partial record can flag malformed or duplicate aliases and inconsistent range events while preserving the usable evidence.
 3. If a reference identifies a public pull request, use `get_github_issue_metadata` with its repository and number and `include_merge_details: true`. Use `get_github_tag_commit_lineage` with the exact tag and verified full SHA.
 4. Call `get_package_metadata` for the exact registry version with `include_artifact_metadata: true` to inspect the registry-declared archive link and digest. For byte integrity, pass the file name from that result as `verify_artifact_filename`. For example, use `{"ecosystem":"npm","name":"cross-spawn","version":"7.0.5","verify_artifact_filename":"cross-spawn-7.0.5.tgz"}`. Use the reported verification status as evidence for the observed archive.
 

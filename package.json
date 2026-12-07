@@ -1,10 +1,10 @@
 {
   "name": "research-hub-mcp",
-  "version": "1.13.0",
+  "version": "1.14.0",
   "private": true,
   "type": "module",
   "engines": {
-    "node": "26.x"
+    "node": "^24.23.0 || 26.x"
   },
   "scripts": {
     "test": "node --test",

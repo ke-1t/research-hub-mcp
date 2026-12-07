@@ -92,10 +92,17 @@ function text(value,max) {
     value.length&&!/[\u0000-\u001f\u007f]/.test(value)?value:null;
 }
 
+function eventKind(event) {
+  const keys=Object.keys(event??{});
+  const kind=keys[0];
+  return keys.length===1&&eventTypes.has(kind)&&typeof event[kind]==='string'&&eventValue.test(event[kind])?kind:null;
+}
+
 function projectRanges(rows, repositoryOnly) {
-  if(rows===undefined)return {ranges:[],invalid:0,truncated:false};
-  if(!Array.isArray(rows))return {ranges:[],invalid:1,truncated:false};
+  if(rows===undefined)return {ranges:[],invalid:0,truncated:false,schemaIssues:[]};
+  if(!Array.isArray(rows))return {ranges:[],invalid:1,truncated:false,schemaIssues:[]};
   const ranges=[];
+  const schemaIssues=[];
   let invalid=0;
   let truncated=rows.length>10;
   for(const row of rows.slice(0,10)){
@@ -105,17 +112,20 @@ function projectRanges(rows, repositoryOnly) {
       continue;
     }
     const events=[];
+    const sourceKinds=row.events.map(eventKind).filter(Boolean);
     truncated ||= row.events.length>24;
     for(const event of row.events.slice(0,24)){
-      const keys=Object.keys(event??{});
-      const kind=keys[0];
-      if(keys.length!==1||!eventTypes.has(kind)||typeof event[kind]!=='string'||!eventValue.test(event[kind])){
+      const kind=eventKind(event);
+      if(!kind){
         invalid++;
         continue;
       }
       events.push({[kind]:event[kind]});
     }
     if(!events.length)continue;
+    const codes=[];
+    if(!sourceKinds.includes('introduced'))codes.push('missing_introduced');
+    if(sourceKinds.includes('fixed')&&sourceKinds.includes('last_affected'))codes.push('mixed_fixed_and_last_affected');
     const item={type:row.type,events};
     if(row.type==='GIT'){
       const repo=typeof row.repo==='string'&&!/[?#]/.test(row.repo)?safeUrl(row.repo):null;
@@ -125,9 +135,34 @@ function projectRanges(rows, repositoryOnly) {
       }
       item.repository_url=repo;
     }
+    const returnedRangeIndex=ranges.length;
     ranges.push(item);
+    if(codes.length)schemaIssues.push({range_index:returnedRangeIndex,codes});
   }
-  return {ranges,invalid,truncated};
+  return {ranges,invalid,truncated,schemaIssues};
+}
+
+function projectAliases(value,present) {
+  if(!present)return {aliases:[],inputCount:null,invalid:0,duplicates:0,omitted:0,truncated:false};
+  if(!Array.isArray(value))return {aliases:[],inputCount:null,invalid:1,duplicates:0,omitted:1,truncated:false};
+  const all=[];
+  const seen=new Set();
+  let invalid=0,duplicates=0;
+  for(const alias of value){
+    if(!validId(alias)){
+      invalid++;
+      continue;
+    }
+    if(seen.has(alias)){
+      duplicates++;
+      continue;
+    }
+    seen.add(alias);
+    all.push(alias);
+  }
+  const truncated=all.length>10;
+  const omitted=invalid+duplicates+Math.max(0,all.length-10);
+  return {aliases:all.slice(0,10),inputCount:value.length,invalid,duplicates,omitted,truncated};
 }
 
 function fixCommits(references) {
@@ -173,6 +208,7 @@ export async function readSoftwareAdvisory({id}={},json=getJson) {
   if(data.id!==id)throw new ReaderError('identity_mismatch','OSV returned a different advisory identifier.');
   const affected=[];
   let invalidCount=0;
+  let rangeSchemaIssueCount=0;
   let truncated=(data.affected?.length??0)>10;
   for(const row of (data.affected??[]).slice(0,10)){
     const ecosystem=text(row?.package?.ecosystem,60);
@@ -184,21 +220,28 @@ export async function readSoftwareAdvisory({id}={},json=getJson) {
     }
     const projected=projectRanges(row?.ranges,repositoryOnly);
     invalidCount+=projected.invalid;
+    rangeSchemaIssueCount+=projected.schemaIssues.reduce((count,issue)=>count+issue.codes.length,0);
     truncated ||= projected.truncated;
     if(repositoryOnly&&!projected.ranges.length){
       if(!projected.invalid)invalidCount++;
       continue;
     }
     affected.push({ecosystem,name,ranges:projected.ranges,
+      ...(projected.schemaIssues.length?{range_schema_issues:projected.schemaIssues}:{}),
       ...(Array.isArray(row.versions)?{explicit_version_count:row.versions.length}:{})});
   }
-  const aliases=[...new Set((Array.isArray(data.aliases)?data.aliases:[]).filter(validId))];
+  const aliasProjection=projectAliases(data.aliases,Object.hasOwn(data,'aliases'));
+  const aliases=aliasProjection.aliases;
   const fixes=fixCommits(data.references);
   const web=githubWebReferences(data.references);
-  truncated ||= aliases.length>10||fixes.length>10||web.length>10;
-  return {status:truncated||invalidCount?'partial':'ok',advisory_id:id,retrieved_at:new Date().toISOString(),
+  truncated ||= aliasProjection.truncated||fixes.length>10||web.length>10;
+  const aliasOmissions=aliasProjection.omitted>0;
+  return {status:truncated||invalidCount||rangeSchemaIssueCount||aliasOmissions?'partial':'ok',advisory_id:id,retrieved_at:new Date().toISOString(),
     source_url:'https://osv.dev/vulnerability/'+encodeURIComponent(id),api_url:url.href,
     published_at:data.published??null,modified_at:data.modified,withdrawn_at:data.withdrawn??null,
-    aliases:aliases.slice(0,10),affected_count:data.affected?.length??null,affected,
+    withdrawal_state:data.withdrawn?'withdrawn':'not_marked_withdrawn',
+    aliases,alias_input_count:aliasProjection.inputCount,alias_invalid_count:aliasProjection.invalid,
+    alias_duplicate_count:aliasProjection.duplicates,alias_omitted_count:aliasProjection.omitted,
+    affected_count:data.affected?.length??null,affected,range_schema_issue_count:rangeSchemaIssueCount,
     fix_commit_urls:fixes.slice(0,10),github_web_references:web.slice(0,10),truncated,invalid_count:invalidCount};
 }

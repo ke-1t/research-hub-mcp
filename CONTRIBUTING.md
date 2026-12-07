@@ -2,7 +2,7 @@
 
 ## Local setup and checks
 
-Use Node.js 26.7.0, run `npm ci --ignore-scripts`, and run `npm test` before submitting a focused pull request. The package supports Node.js 26.x. The checked-in CI job runs Node.js 26.7.0 on Ubuntu; the published README also records release testing on macOS arm64. Do not widen those version or OS claims without a direct run on each named environment.
+Use Node.js 24.23.0 or later in the 24.x line, or Node.js 26.x, run `npm ci --ignore-scripts`, and run `npm test` before submitting a focused pull request. CI tests Node.js 24.23.0 and 26.14.0 on Ubuntu. The published README also records release testing on macOS arm64. Do not widen those version or OS claims without a direct run on each named environment.
 
 Keep the default suite deterministic and credential-free. Use injected JSON or feed fixtures; do not add live provider calls, required API keys, accounts, or hosted-model dependencies to tests. A passing fixture test verifies the adapter contract, not current provider availability.
 
