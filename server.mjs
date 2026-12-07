@@ -7,7 +7,7 @@ import { readFeed } from './providers.mjs';
 import { discoverFeeds } from './feed-discovery.mjs';
 import { maxWebVttOffset, readWebVtt } from './webvtt.mjs';
 import { getYouTubeVideo } from './youtube.mjs';
-import { readSoftwareAdvisory } from './osv.mjs';
+import { readSoftwareAdvisory, searchPackageAdvisories } from './osv.mjs';
 import { getPackageMetadata } from './packages.mjs';
 import { readMastodonAccountFeed, readMastodonStatus, readMastodonTag } from './mastodon.mjs';
 import { readStackExchangeQuestion, searchStackExchangeQuestions } from './stackexchange.mjs';
@@ -40,6 +40,11 @@ const definitions = {
     schema:z.strictObject({ecosystem:z.enum(['npm','pypi','crates.io']),name:z.string().min(1).max(214),
       version:z.string().min(1).max(128),include_npm_publication_time:z.boolean().optional(),
       include_artifact_metadata:z.boolean().optional()}),run:getPackageMetadata,
+  },
+  search_package_advisories: {
+    description:'Discover public OSV advisory candidates for one specified package version in npm, PyPI or crates.io. Pass the returned next_page_token with the same inputs to continue. Use read_software_advisory for exact advisory details. An empty result is not evidence of safety.',
+    schema:z.strictObject({ecosystem:z.enum(['npm','pypi','crates.io']),name:z.string().min(1).max(214),
+      version:z.string().min(1).max(128),page_token:z.string().min(1).max(4096).optional()}),run:searchPackageAdvisories,
   },
   read_software_advisory: {
     description:'Read one public OSV advisory by exact ID. Returns reported ranges, dates, typed fix references and separate GitHub WEB references. Does not infer whether a version is vulnerable or safe.',
