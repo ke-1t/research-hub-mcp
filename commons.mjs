@@ -112,8 +112,10 @@ function fieldUrl(extmetadata,key){
 }
 
 function apiFailure(data){
-  const code=data?.error?.code;
-  if(typeof code!=='string')return null;
+  if(data?.errors===undefined)return null;
+  if(!Array.isArray(data.errors)||!data.errors.length)return malformed();
+  const code=data.errors[0]?.code;
+  if(typeof code!=='string')return malformed();
   if(['readapidenied','permissiondenied','badaccess-groups','blocked'].includes(code))
     return new ReaderError('upstream_denied',errorMessages.upstream_denied);
   if(['ratelimited','maxlag'].includes(code))

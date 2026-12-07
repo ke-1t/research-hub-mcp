@@ -122,11 +122,17 @@ test('records a missing file and sanitized API or HTTP denials',async()=>{
   assert.deepEqual(missing.error,{kind:'not_found',message:'Wikimedia Commons did not find this file.'});
 
   const apiDenied=await readWikimediaCommonsFile({title:'File:Example.svg'},async()=>({
-    error:{code:'readapidenied',info:'private upstream denial detail'},
+    errors:[{code:'readapidenied',params:['private upstream denial detail']}],
   }));
   assert.equal(apiDenied.status,'error');
   assert.equal(apiDenied.error.kind,'upstream_denied');
   assert.equal(JSON.stringify(apiDenied).includes('private upstream denial detail'),false);
+
+  const apiLimited=await readWikimediaCommonsFile({title:'File:Example.svg'},async()=>({
+    errors:[{code:'maxlag',params:['private upstream limit detail']}],
+  }));
+  assert.equal(apiLimited.error.kind,'rate_limited');
+  assert.equal(JSON.stringify(apiLimited).includes('private upstream limit detail'),false);
 
   const httpDenied=await readWikimediaCommonsFile({title:'File:Example.svg'},async()=>{
     throw new ReaderError('upstream_denied','raw denial body',403);
