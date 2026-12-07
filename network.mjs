@@ -12,7 +12,7 @@ export class ReaderError extends Error {
   }
 }
 
-export function pace(interval, {waitAfterRequest=false}={}) {
+export function pace(interval, {waitAfterRequest=false,honorRateLimits=true}={}) {
   let tail=Promise.resolve(),nextAt=0,blockedUntil=0,blockedStatus,pending=0;
   return async (signal,request)=>{
     signal.throwIfAborted();
@@ -31,7 +31,7 @@ export function pace(interval, {waitAfterRequest=false}={}) {
       if(!waitAfterRequest)nextAt=performance.now()+interval;
       try{return await request();}
       catch(error){
-        if(error instanceof ReaderError&&error.kind==='rate_limited'&&error.rateLimitScope!=='method'){
+        if(honorRateLimits&&error instanceof ReaderError&&error.kind==='rate_limited'&&error.rateLimitScope!=='method'){
           const header=String(error.retryAfter??'');
           const now=Date.now();
           const retryAt=/^\d+$/.test(header)?now+Number(header)*1000:Date.parse(header);
