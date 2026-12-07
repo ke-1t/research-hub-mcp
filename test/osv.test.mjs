@@ -81,3 +81,17 @@ test('distinguishes identity, malformed, not found and rate limit failures',asyn
     await assert.rejects(readSoftwareAdvisory({id},async()=>{throw new ReaderError(kind,'fixture',http);}),{kind});
   }
 });
+
+test('keeps explicit GitHub web provenance separate from OSV FIX references',async()=>{
+  const pull='https://github.com/example/fixture/pull/29';
+  const commit='https://github.com/example/fixture/commit/'+'b'.repeat(40);
+  const result=await readSoftwareAdvisory({id},async()=>({...sample,references:[
+    {type:'WEB',url:pull},{type:'WEB',url:commit},{type:'WEB',url:pull},
+    {type:'WEB',url:pull+'?token=synthetic'},{type:'WEB',url:pull+'/files'},
+    {type:'WEB',url:'https://other.example/example/fixture/pull/29'},{type:'FIX',url:fix},
+  ]}));
+  assert.deepEqual(result.github_web_references,[
+    {type:'WEB',kind:'pull_request',url:pull},{type:'WEB',kind:'commit',url:commit},
+  ]);
+  assert.deepEqual(result.fix_commit_urls,[fix]);
+});

@@ -6,6 +6,7 @@ const rangeTypes=new Set(['SEMVER','ECOSYSTEM','GIT']);
 const eventTypes=new Set(['introduced','fixed','last_affected','limit']);
 const eventValue=/^[a-zA-Z0-9._+~:-]{1,160}$/;
 const commitPath=/\/commit\/(?:[a-f0-9]{40}|[a-f0-9]{64})$/i;
+const githubWebPath=/^\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/(?:(issues|pull)\/[1-9]\d{0,15}|(commit)\/[a-f0-9]{40})$/i;
 const schedule=pace(1100);
 const invalid=()=>new ReaderError('invalid_input','Supply one exact OSV advisory identifier.');
 const malformed=()=>new ReaderError('invalid_upstream_response','OSV returned an unexpected advisory record.');
@@ -70,6 +71,22 @@ function fixCommits(references) {
   return urls;
 }
 
+function githubWebReferences(references) {
+  const records=new Map();
+  for(const ref of Array.isArray(references)?references:[]){
+    if(ref?.type!=='WEB'||typeof ref.url!=='string'||/[?#]/.test(ref.url))continue;
+    const href=safeUrl(ref.url);
+    if(!href)continue;
+    const url=new URL(href);
+    const match=githubWebPath.exec(url.pathname);
+    if(url.hostname!=='github.com'||!match)continue;
+    const kind=match[2]?'commit':match[1].toLowerCase()==='pull'?'pull_request':'issue';
+    records.set(href,{type:'WEB',kind,url:href});
+    if(records.size>10)break;
+  }
+  return [...records.values()];
+}
+
 export async function readSoftwareAdvisory({id}={},json=getJson) {
   if(!validId(id))throw invalid();
   const url=new URL('https://api.osv.dev/v1/vulns/'+encodeURIComponent(id));
@@ -103,10 +120,11 @@ export async function readSoftwareAdvisory({id}={},json=getJson) {
   }
   const aliases=[...new Set((Array.isArray(data.aliases)?data.aliases:[]).filter(validId))];
   const fixes=fixCommits(data.references);
-  truncated ||= aliases.length>10||fixes.length>10;
+  const web=githubWebReferences(data.references);
+  truncated ||= aliases.length>10||fixes.length>10||web.length>10;
   return {status:truncated||invalidCount?'partial':'ok',advisory_id:id,retrieved_at:new Date().toISOString(),
     source_url:'https://osv.dev/vulnerability/'+encodeURIComponent(id),api_url:url.href,
     published_at:data.published??null,modified_at:data.modified,withdrawn_at:data.withdrawn??null,
     aliases:aliases.slice(0,10),affected_count:data.affected?.length??null,affected,
-    fix_commit_urls:fixes.slice(0,10),truncated,invalid_count:invalidCount};
+    fix_commit_urls:fixes.slice(0,10),github_web_references:web.slice(0,10),truncated,invalid_count:invalidCount};
 }

@@ -162,3 +162,22 @@ test('preserves GitHub issue metadata when optional timeline retrieval is refuse
   assert.equal(result.status,'partial');
   assert.deepEqual(result.references,{status:'error',page:1,error:{kind:'rate_limited',upstream_status:429}});
 });
+
+test('reads an official merge SHA only for the exact merged pull request',async()=>{
+  const sha='a'.repeat(40);
+  const mergedAt='2026-12-01T10:00:00Z';
+  const source='https://github.com/nodejs/node/pull/43';
+  const pr={number:43,html_url:source,base:{repo:{full_name:repository,private:false}},merged:true,
+    merge_commit_sha:sha,merged_at:mergedAt,body:'not projected'};
+  const fetch=async(url)=>url.pathname.endsWith('/issues/43')?fixture(43,{kind:'pull_request'}):pr;
+  const args={repository,issue_number:43,include_merge_details:true};
+  const result=await getGithubIssueMetadata(args,fetch);
+  assert.deepEqual(result.merge,{status:'merged',merged_at:mergedAt,merge_commit_sha:sha,
+    commit_url:`https://github.com/nodejs/node/commit/${sha}`,source_url:source});
+  assert.doesNotMatch(JSON.stringify(result),/not projected/);
+  const open=await getGithubIssueMetadata(args,async url=>url.pathname.includes('/issues/')?fetch(url):{...pr,merged:false,merged_at:null});
+  assert.deepEqual(open.merge,{status:'unmerged',source_url:source});
+  const bad=await getGithubIssueMetadata(args,async url=>url.pathname.includes('/issues/')?fetch(url):{...pr,number:44});
+  assert.equal(bad.status,'partial');
+  assert.deepEqual(bad.merge,{status:'error',error:{kind:'identity_mismatch'}});
+});

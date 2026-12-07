@@ -29,7 +29,7 @@ Research Hub MCP is a local, read-only stdio server for public feeds, GitHub iss
 | `search_research_organizations` | ROR organization name search or exact lookup by ROR identifier. |
 | `search_earthquakes` | A bounded page of USGS catalog earthquake events for a UTC date range. |
 | `get_package_metadata` | Metadata for one exact public package version on npm, PyPI or crates.io. |
-| `read_software_advisory` | One exact public OSV advisory with reported package ranges and fix references. |
+| `read_software_advisory` | One exact public OSV advisory with reported package ranges, typed fix references and separate GitHub web references. |
 
 The server needs a network connection when a tool runs. It reads the publisher page, feed or caption URL you supply, or sends the identifier or search terms to the provider listed for that tool. Supply material you are authorized to access and process. See [provider conditions and limits](docs/providers.md) before storing or sharing results.
 
@@ -152,7 +152,7 @@ Use `read_mastodon_account_feed` with a profile URL such as `https://mastodon.so
 
 ### GitHub issues and pull requests
 
-Use `search_github_issues` with `repository: "owner/repo"` and optional plain title terms. The tool verifies the repository is public before searching titles. The default searches open issues and pull requests; select `kind` as `issue`, `pull_request`, or `all`, and `state` as `open`, `closed`, or `all`. Each call returns one page of at most 10 results. Pass `next_page` with the same filters to continue. `get_github_issue_metadata` reads one item by repository and number. Set `reference_page: 1` to inspect up to 20 timeline events for incoming references from within the repository. Use `references.next_page` to continue. A reference identifies a recorded mention; a fix or a closure needs separate evidence. Both tools return short titles and metadata with source links. Issue bodies and comment text are omitted. See [GitHub coverage and terms](docs/providers.md#github-issues-and-pull-requests).
+Use `search_github_issues` with `repository: "owner/repo"` and optional plain title terms. The tool verifies the repository is public before searching titles. The default searches open issues and pull requests; select `kind` as `issue`, `pull_request`, or `all`, and `state` as `open`, `closed`, or `all`. Each call returns one page of at most 10 results. Pass `next_page` with the same filters to continue. `get_github_issue_metadata` reads one item by repository and number. Set `reference_page: 1` to inspect up to 20 timeline events for incoming references from within the repository. Use `references.next_page` to continue. A reference identifies a recorded mention. Set `include_merge_details: true` for GitHub’s recorded PR merge time and commit SHA. Use a separate source to establish what a merge fixed. Both tools return short titles and metadata with source links. Issue bodies and comment text are omitted. See [GitHub coverage and terms](docs/providers.md#github-issues-and-pull-requests).
 
 ### Stack Exchange Q&A
 
@@ -182,7 +182,7 @@ Call `get_package_metadata` with an ecosystem, package name and the exact versio
 
 ### Software advisories
 
-Supply an exact OSV advisory ID to `read_software_advisory`. The result retains the index's affected ranges, dates, and available fix-commit references. Compare those ranges to the exact package version reported by your registry or lockfile. Advisory coverage and an individual fix do not establish that a package is safe. See [OSV coverage](docs/providers.md#software-advisories).
+Supply an exact OSV advisory ID to `read_software_advisory`. The result retains the index's affected ranges, dates, and available fix-commit references. It also exposes bounded `WEB` links to GitHub issues, pull requests, and commits as separate evidence. Compare those ranges to the exact package version reported by your registry or lockfile. Advisory coverage and an individual fix do not establish that a package is safe. See [OSV coverage](docs/providers.md#software-advisories).
 
 ## Earthquake catalog
 
