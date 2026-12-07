@@ -19,7 +19,7 @@ test('stdio registers all public tools with bounded schemas', async () => {
     assert.deepEqual(tools.map(tool=>tool.name).sort(),
       ['discover_web_feeds','get_github_issue_metadata','get_github_tag_commit_lineage','get_package_metadata','get_paper','get_youtube_video','read_bluesky_author_feed','read_bluesky_post','read_bluesky_quotes','read_hacker_news','read_mastodon_account_feed','read_mastodon_status','read_mastodon_tag','read_paper','read_rss_feed','read_software_advisory','read_stack_exchange_question','read_webvtt_captions','read_wikidata_entity','read_wikipedia_page','search_bluesky_actors','search_earthquakes','search_github_issues','search_hacker_news','search_papers','search_research_organizations','search_stack_exchange_questions','search_wikipedia']);
     const expected={
-      get_package_metadata:{required:['ecosystem','name','version'],properties:['ecosystem','include_npm_publication_time','name','version']},
+      get_package_metadata:{required:['ecosystem','name','version'],properties:['ecosystem','include_artifact_metadata','include_npm_publication_time','name','version']},
       read_software_advisory:{required:'id',properties:['id']},
       discover_web_feeds:{required:'url',properties:['url']},
       read_bluesky_author_feed:{required:'actor',properties:['actor','cursor','limit'],limit:[1,10]},
@@ -38,7 +38,7 @@ test('stdio registers all public tools with bounded schemas', async () => {
       search_github_issues:{required:'repository',properties:['kind','limit','page','query','repository','state'],limit:[1,10],page:[1,100]},
       get_github_issue_metadata:{required:['repository','issue_number'],properties:['include_merge_details','issue_number','reference_page','repository'],issue_number:[1,2147483647]},
       get_github_tag_commit_lineage:{required:['repository','tag','commit_sha'],properties:['commit_sha','include_release_metadata','repository','tag']},
-      get_paper:{required:'id',properties:['citation_limit','citation_page','id','include_citations','include_references','include_related_identifiers','source'],
+      get_paper:{required:'id',properties:['citation_limit','citation_page','cross_check_status','id','include_citations','include_europe_pmc_status','include_references','include_related_identifiers','source'],
         citation_limit:[1,8],citation_page:[1,1000]},
       get_youtube_video:{required:'video',properties:['video']},
       search_research_organizations:{required:'query',properties:['limit','query'],limit:[1,10]},
