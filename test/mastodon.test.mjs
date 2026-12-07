@@ -149,7 +149,7 @@ test('distinguishes genuine empty Mastodon tag pages from denied access and unsa
 
 test('uses the instance canonical tag for accents and supports Mastodon tag separators',async()=>{
   const instance_url=new URL(url).origin;
-  for(const [supplied,canonical] of [['café','cafe'],['アイス・コーヒー','アイス・コーヒー']]){
+  for(const [supplied,canonical] of [['café','cafe'],['アイス・コーヒー','アイス・コーヒー'],['〇','〇'],['2025・2026','2025・2026']]){
     let requests=0;
     const result=await readMastodonTag({instance_url,hashtag:supplied,limit:1},async target=>{
       requests++;

@@ -20,7 +20,8 @@ const statusIdPattern=/^[1-9]\d{0,39}$/;
 const canonicalStatusPath=/^\/@[A-Za-z0-9_][A-Za-z0-9._-]{0,254}\/([1-9]\d{0,39})\/?$/;
 const requests=pace(1100);
 const tagPattern=/^[\p{L}\p{N}_](?:[\p{L}\p{M}\p{N}_\u00b7\u30fb\u200c]{0,78}[\p{L}\p{M}\p{N}_])?$/u;
-const validHashtag=tag=>tagPattern.test(tag)&&/\p{L}/u.test(tag);
+const validHashtag=tag=>tagPattern.test(tag)&&(/\p{Alphabetic}/u.test(tag)||
+  (tag.length>2&&/\p{N}/u.test(tag)&&/[_\u00b7\u30fb\u200c]/u.test(tag)));
 
 function requestJson(url,fetch,signal){
   const get=()=>fetch(url,{signal});
