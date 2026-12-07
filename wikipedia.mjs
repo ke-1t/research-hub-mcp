@@ -3,6 +3,7 @@ import {getJson, pace, ReaderError, safeUrl} from './network.mjs';
 
 const hosts=Object.freeze({en:'en.wikipedia.org',ja:'ja.wikipedia.org'});
 const apiPath='/w/rest.php/v1';
+const actionApiPath='/w/api.php';
 const userAgent='ResearchHubMCP-Wikipedia/0.1 (https://github.com/ke-1t/research-hub-mcp)';
 const timeoutMs=15_000;
 const maxLimit=10;
@@ -159,9 +160,15 @@ export async function searchWikipedia(input={},json=getJson) {
 function leadExcerpt(html,page,host){
   if(typeof html!=='string'||page.content_model!=='wikitext'||!excerptLicense.test(page.license.url))return null;
   const doc=parseDocument(html);
-  const lead=DomUtils.findOne(node=>node.name==='section'&&node.attribs?.['data-mw-section-id']==='0',doc.children);
-  if(!lead)return null;
-  const paragraphs=lead.children.filter(node=>node.name==='p');
+  const sections=DomUtils.findAll(node=>node.name==='section'&&node.attribs?.['data-mw-section-id']!==undefined,doc.children);
+  let container=doc;
+  if(sections.length){
+    container=sections.find(node=>node.attribs['data-mw-section-id']==='0');
+    if(!container)return null;
+  }else{
+    container=DomUtils.findOne(node=>node.name==='div'&&node.attribs?.class?.split(/\s+/).includes('mw-parser-output'),doc.children)??doc;
+  }
+  const paragraphs=container.children.filter(node=>node.name==='p');
   for(const node of DomUtils.findAll(node=>['figure','script','style','blockquote','q'].includes(node.name)||
        (node.name==='sup'&&node.attribs?.class?.split(/\s+/).includes('reference')),paragraphs)){
     DomUtils.removeElement(node);
@@ -175,6 +182,16 @@ function leadExcerpt(html,page,host){
   return {text:text.slice(0,maxExcerptChars).toWellFormed(),truncated:text.length>maxExcerptChars,
     representation:'plain_text_lead_excerpt',source_url:revision.href,attribution:{title:page.title,
       article_url:page.source_url,contributors_url:history.href,license:page.license}};
+}
+
+function parsedLeadHtml(data,page){
+  const parsed=data?.parse;
+  if(!parsed||!Number.isSafeInteger(parsed.pageid)||!Number.isSafeInteger(parsed.revid)||
+      typeof parsed.title!=='string'||typeof parsed.text!=='string')throw malformed();
+  if(parsed.pageid!==page.page_id||parsed.title!==page.title||parsed.revid!==page.latest_revision.id){
+    throw new ReaderError('identity_mismatch',errorMessages.identity_mismatch);
+  }
+  return parsed.text;
 }
 
 function titleNormalizationTarget(url,route,status,location) {
@@ -204,11 +221,10 @@ export async function readWikipediaPage(input={},json=getJson) {
     const host=languageHost(language);
     const pageTitle=cleanSearchInput(title,255);
     if(!host||!pageTitle||pageTitle.includes('#')||typeof include_excerpt!=='boolean'||typeof json!=='function')throw invalidInput();
-    const route=include_excerpt?'with_html':'bare';
+    const route='bare';
     let requestedKey=canonicalPageKey(pageTitle);
     if(!requestedKey)throw invalidInput();
     const url=new URL(`https://${host}${apiPath}/page/${encodeURIComponent(requestedKey)}/${route}`);
-    if(include_excerpt)url.searchParams.set('redirect','no');
     const signal=AbortSignal.timeout(timeoutMs);
     let target;
     const normalizationRedirect=new ReaderError('invalid_upstream_response','Wikipedia normalized the page title.',301);
@@ -229,7 +245,15 @@ export async function readWikipediaPage(input={},json=getJson) {
       throw new ReaderError('identity_mismatch',errorMessages.identity_mismatch);
     }
     if(!include_excerpt)return {provider:'wikipedia',status:'ok',retrieved_at:now(),language,...page};
-    const excerpt=leadExcerpt(data.html,page,host);
+    if(page.content_model!=='wikitext'||!excerptLicense.test(page.license.url)){
+      return {provider:'wikipedia',status:'partial',retrieved_at:now(),language,...page,
+        excerpt:null,excerpt_status:'unavailable'};
+    }
+    const parseUrl=new URL(actionApiPath,`https://${host}`);
+    parseUrl.search=new URLSearchParams({action:'parse',oldid:String(page.latest_revision.id),section:'0',
+      prop:'text|revid',format:'json',formatversion:'2'});
+    const parsed=await requestJson(parseUrl,json,{signal});
+    const excerpt=leadExcerpt(parsedLeadHtml(parsed,page),page,host);
     return {provider:'wikipedia',status:excerpt?'ok':'partial',retrieved_at:now(),language,...page,
       excerpt,excerpt_status:excerpt?'ok':'unavailable'};
   } catch(error) {
