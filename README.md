@@ -24,7 +24,7 @@ Research Hub MCP is a local, read-only stdio server for public feeds, GitHub iss
 | `get_youtube_video` | YouTube title and channel for one embeddable video ID or URL, from the provider's oEmbed response. |
 | `read_webvtt_captions` | Up to 10 timestamped cues from an authorized, direct HTTPS WebVTT file. |
 | `search_papers` | Bounded search in Crossref, Europe PMC, DataCite, OpenAlex, or opt-in arXiv. Defaults to Crossref. |
-| `get_paper` | Metadata by DOI, PMID, PMCID, or opt-in arXiv ID, including a requested version. |
+| `get_paper` | Metadata by DOI, PMID, PMCID, OpenAlex work ID, or opt-in arXiv ID, with explicit index selection where supported. |
 | `read_paper` | A bounded excerpt from a Europe PMC article whose identity and CC BY 4.0 license can be verified. |
 | `search_research_organizations` | ROR organization name search or exact lookup by ROR identifier. |
 | `search_earthquakes` | A bounded page of USGS catalog earthquake events for a UTC date range. |
