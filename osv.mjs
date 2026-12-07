@@ -95,7 +95,8 @@ function text(value,max) {
 function eventKind(event) {
   const keys=Object.keys(event??{});
   const kind=keys[0];
-  return keys.length===1&&eventTypes.has(kind)&&typeof event[kind]==='string'&&eventValue.test(event[kind])?kind:null;
+  if(keys.length!==1||!eventTypes.has(kind)||typeof event[kind]!=='string')return null;
+  return (kind==='limit'&&event[kind]==='*')||eventValue.test(event[kind])?kind:null;
 }
 
 function projectRanges(rows, repositoryOnly) {

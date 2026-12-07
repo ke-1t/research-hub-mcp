@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { getBytes, publicUrl } from '../network.mjs';
+import { decodeJsonResponse, getBytes, publicUrl } from '../network.mjs';
 
 test('transport rejects unsafe destinations and URL credentials before DNS or socket work', async () => {
   const signal = AbortSignal.abort(new Error('synthetic cancellation'));
@@ -31,4 +31,18 @@ test('preserves a valid publisher URL after Unicode path encoding', async () => 
   assert.throws(() => publicUrl(parsed.href), { kind: 'unsafe_url' });
   const signal = AbortSignal.abort(new DOMException('Deadline reached', 'TimeoutError'));
   await assert.rejects(getBytes(parsed, { signal }), { kind: 'timeout' });
+});
+
+test('accepts UTF-8 JSON with a complete JSON media type', () => {
+  const bytes = Buffer.from('{"title":"研究"}');
+  for (const type of ['application/json', 'Application/Json; charset=utf-8', 'application/vnd.example+json']) {
+    assert.deepEqual(decodeJsonResponse(bytes,type), { title: '研究' });
+  }
+  assert.throws(() => decodeJsonResponse(bytes,'application/json-seq'), { kind: 'invalid_upstream_response' });
+  assert.throws(() => decodeJsonResponse(bytes,'application/vnd.example+json.other'), { kind: 'invalid_upstream_response' });
+});
+
+test('rejects malformed UTF-8 instead of emitting a replacement character', () => {
+  const bytes = Buffer.concat([Buffer.from('{"title":"'), Buffer.from([0xff]), Buffer.from('"}')]);
+  assert.throws(() => decodeJsonResponse(bytes,'application/json'), { kind: 'invalid_upstream_response' });
 });
