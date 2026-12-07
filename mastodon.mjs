@@ -2,14 +2,14 @@ import {parseDocument, DomUtils} from 'htmlparser2';
 import {getJson, pace, publicUrl, ReaderError} from './network.mjs';
 
 /**
- * Anonymous, read-only Mastodon REST access. This sends the status ID from a
- * canonical permalink to that same instance's GET /api/v1/statuses/:id and
- * GET /api/v1/statuses/:id/context endpoints. Mastodon documents public
- * statuses as OAuth-public and caps anonymous context at 60 descendants and
- * depth 20: https://docs.joinmastodon.org/methods/statuses/ . The instance's
- * current terms are available at GET /api/v1/instance/terms_of_service; the
- * mastodon.social terms say authors retain ownership and do not grant a broad
- * content-reuse licence: https://mastodon.social/terms-of-service .
+ * Anonymous, read-only Mastodon REST access. Account feeds use public v2
+ * account search without resolve/offset, then GET /api/v1/accounts/:id/statuses;
+ * status reads use GET /api/v1/statuses/:id and /context. Public statuses are
+ * OAuth-public and anonymous context is capped at 60 descendants and depth 20:
+ * https://docs.joinmastodon.org/methods/statuses/ . Instance terms are
+ * available at GET /api/v1/instance/terms_of_service; mastodon.social's current
+ * terms preserve author ownership and grant no broad content-reuse licence:
+ * https://mastodon.social/terms-of-service .
  */
 
 const maxReplyLimit=20;
@@ -190,6 +190,106 @@ export async function readMastodonStatus({url,limit=10},fetch=getJson){
     identity_scope:'status IDs are local to the requested instance',
     remote_origin_ids_unmatched:remoteOriginIdsUnmatched,
     ...(replyError?{replies_error:replyError}:{}),
+  };
+}
+
+
+const accountIdPattern=/^[A-Za-z0-9_-]{1,100}$/;
+const accountSlugPattern=/^[A-Za-z0-9_][A-Za-z0-9._-]{0,254}(?:@[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?)?$/;
+const accountPageLimit=5;
+
+function accountInput(args){
+  const hasProfile=typeof args?.profile_url==='string';
+  const hasInstance=typeof args?.instance_url==='string';
+  const hasAcct=typeof args?.acct==='string';
+  if(hasProfile&&(hasInstance||hasAcct))throw invalid();
+  if(hasProfile){
+    if(args.profile_url.includes('#'))throw invalid();
+    const profile=publicUrl(args.profile_url);
+    const match=/^\/@([A-Za-z0-9_][A-Za-z0-9._-]{0,254}(?:@[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?)?)\/?$/.exec(profile.pathname);
+    if(profile.search||!match)throw invalid();
+    profile.pathname=`/@${match[1]}`;
+    return {instance:profile,query:match[1],profileUrl:profile.href};
+  }
+  if(!hasInstance||!hasAcct||args.instance_url.includes('#'))throw invalid();
+  const instance=publicUrl(args.instance_url);
+  if(instance.pathname!=='/'||instance.search)throw invalid();
+  const acct=args.acct.startsWith('@')?args.acct.slice(1):args.acct;
+  if(!accountSlugPattern.test(acct))throw invalid();
+  return {instance,query:acct,acct};
+}
+
+function canonicalAccountUrl(value){
+  if(typeof value!=='string')return null;
+  try{
+    const url=publicUrl(value);
+    if(url.search||url.pathname.includes('//')||!/^\/@[A-Za-z0-9_][A-Za-z0-9._-]{0,254}(?:@[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?)?\/?$/.test(url.pathname))return null;
+    url.pathname=url.pathname.replace(/\/$/,'');
+    return {href:url.href,origin:url.origin};
+  }catch{return null;}
+}
+
+function accountMatches(raw,input,instance){
+  if(!raw||typeof raw!=='object'||Array.isArray(raw)||
+     typeof raw.id!=='string'||!accountIdPattern.test(raw.id)||
+     typeof raw.acct!=='string'||raw.acct.length>253||/[\u0000-\u001f\u007f]/.test(raw.acct))return false;
+  const profile=canonicalAccountUrl(raw.url);
+  if(!profile)return false;
+  if(input.profileUrl)return profile.href===input.profileUrl;
+
+  const requested=input.acct.toLowerCase();
+  const actual=raw.acct.replace(/^@/,'').toLowerCase();
+  if(requested===actual)return true;
+  const split=requested.lastIndexOf('@');
+  return split>0&&requested.slice(split+1)===instance.hostname&&actual===requested.slice(0,split)&&
+    profile.origin===instance.origin;
+}
+
+/** Read one bounded page of public posts for an exactly matched Mastodon account. */
+export async function readMastodonAccountFeed(args,fetch=getJson){
+  const limit=args?.limit??5;
+  if(!Number.isInteger(limit)||limit<1||limit>10)throw invalid();
+  const input=accountInput(args);
+  const instance=input.instance;
+  const signal=AbortSignal.timeout(15_000);
+  const searchUrl=new URL('/api/v2/search',instance);
+  searchUrl.search=new URLSearchParams({q:input.query,type:'accounts',limit:String(accountPageLimit)}).toString();
+  const search=await requestJson(searchUrl,fetch,signal);
+  if(!Array.isArray(search?.accounts)||search.accounts.length>accountPageLimit)throw malformed();
+  const matches=search.accounts.filter(account=>accountMatches(account,input,instance));
+  if(matches.length===0)throw new ReaderError('not_found','Mastodon did not resolve this exact public account on the selected instance.');
+  if(matches.length!==1)throw malformed();
+  const account=matches[0];
+  const profile=canonicalAccountUrl(account.url);
+  if(!profile)throw malformed();
+
+  const timelineUrl=new URL(`/api/v1/accounts/${encodeURIComponent(account.id)}/statuses`,instance);
+  timelineUrl.search=new URLSearchParams({limit:String(limit),exclude_reblogs:'true'}).toString();
+  const rows=await requestJson(timelineUrl,fetch,signal);
+  if(!Array.isArray(rows)||rows.length>limit)throw malformed();
+
+  const posts=[],seen=new Set(),excluded={non_public:0,reblogs:0,invalid:0,duplicates:0};
+  for(const raw of rows){
+    if(!raw||typeof raw!=='object'||Array.isArray(raw)){excluded.invalid++;continue;}
+    if(raw.visibility!=='public'){excluded.non_public++;continue;}
+    if(raw.reblog){excluded.reblogs++;continue;}
+    if(raw.account?.id!==account.id){excluded.invalid++;continue;}
+    const post=normalizeStatus(raw,instance.origin);
+    if(!post){excluded.invalid++;continue;}
+    const id=post.source_id.status_id;
+    if(seen.has(id)){excluded.duplicates++;continue;}
+    seen.add(id);
+    const {parent_status_id,...item}=post;
+    posts.push(item);
+  }
+  const omitted_count=Object.values(excluded).reduce((sum,count)=>sum+count,0);
+  return {
+    platform:'mastodon',source_url:profile.href,retrieved_at:new Date().toISOString(),
+    account:{acct:account.acct,profile_url:profile.href},instance_url:instance.origin,
+    limit,coverage:'one_public_account_timeline_page',sort:'provider_timeline_order',
+    status:omitted_count?'partial':posts.length?'ok':'empty',
+    candidates_received:rows.length,posts_returned:posts.length,
+    limit_reached:rows.length===limit,omitted_count,excluded,posts,
   };
 }
 

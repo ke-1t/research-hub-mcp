@@ -7,7 +7,7 @@ import { readFeed } from './providers.mjs';
 import { discoverFeeds } from './feed-discovery.mjs';
 import { maxWebVttOffset, readWebVtt } from './webvtt.mjs';
 import { getYouTubeVideo } from './youtube.mjs';
-import { readMastodonStatus, readMastodonTag } from './mastodon.mjs';
+import { readMastodonAccountFeed, readMastodonStatus, readMastodonTag } from './mastodon.mjs';
 import { readStackExchangeQuestion, searchStackExchangeQuestions } from './stackexchange.mjs';
 import { readWikipediaPage, searchWikipedia } from './wikipedia.mjs';
 import { searchResearchOrganizations } from './ror.mjs';
@@ -58,6 +58,11 @@ const definitions = {
   read_mastodon_status: {
     description:'Read a canonical public Mastodon status and a bounded sample of public replies from its instance. Set limit=0 for just the status.',
     schema:z.strictObject({url,limit:replyLimit}),run:readMastodonStatus,
+  },
+  read_mastodon_account_feed: {
+    description:'Read one page of public Mastodon posts for an exact account match. Supply profile_url, or both instance_url and acct. Returns up to 10 posts; no continuation cursor.',
+    schema:z.strictObject({profile_url:url.optional(),instance_url:url.optional(),acct:z.string().trim().min(1).max(253).optional(),limit}),
+    run:readMastodonAccountFeed,
   },
   read_mastodon_tag: {
     description:'Read one bounded local public hashtag page from an explicitly supplied Mastodon instance. Supply an HTTPS origin and a hashtag without #.',

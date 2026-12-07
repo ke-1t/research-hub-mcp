@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {readMastodonStatus, readMastodonTag} from '../mastodon.mjs';
+import {readMastodonAccountFeed, readMastodonStatus, readMastodonTag} from '../mastodon.mjs';
 import {ReaderError} from '../network.mjs';
 
 const url='https://social.example/@alice/100';
@@ -9,6 +9,80 @@ const status=(id,parent=null,options={})=>({
   visibility:options.visibility??'public',in_reply_to_id:parent===null?null:String(parent),
   created_at:'2026-01-02T03:04:05.000Z',content:`<p>Fixture ${id}</p>`,spoiler_text:'',
   sensitive:false,replies_count:0,account:{acct:options.author??'alice'},
+});
+const account={id:'55',acct:'alice',username:'alice',display_name:'Alice',url:'https://social.example/@alice'};
+const accountRow=(id,{visibility='public',accountId='55',reblog=null,spoiler_text=''}={})=>({
+  ...status(id,null,{visibility}),account:{id:String(accountId),acct:'alice'},reblog,spoiler_text,
+});
+
+test('Mastodon account feed resolves one exact profile and returns only attributed public posts',async()=>{
+  const calls=[];
+  const result=await readMastodonAccountFeed({profile_url:'https://social.example/@alice/',limit:5},async(request,{signal})=>{
+    calls.push(request);
+    assert.ok(signal instanceof AbortSignal);
+    assert.equal(request.origin,'https://social.example');
+    if(request.pathname==='/api/v2/search'){
+      assert.deepEqual(Object.fromEntries(request.searchParams),{q:'alice',type:'accounts',limit:'5'});
+      return {accounts:[account]};
+    }
+    assert.equal(request.pathname,'/api/v1/accounts/55/statuses');
+    assert.deepEqual(Object.fromEntries(request.searchParams),{limit:'5',exclude_reblogs:'true'});
+    return [
+      accountRow(201,{spoiler_text:'CW: fixture warning'}),
+      accountRow(202),
+      accountRow(203,{visibility:'unlisted'}),
+      accountRow(204,{reblog:{id:'900'}}),
+      accountRow(205,{accountId:'77'}),
+    ];
+  });
+  assert.equal(calls.length,2);
+  assert.equal(result.status,'partial');
+  assert.equal(result.coverage,'one_public_account_timeline_page');
+  assert.deepEqual(result.account,{acct:'alice',profile_url:'https://social.example/@alice'});
+  assert.equal(result.candidates_received,5);
+  assert.equal(result.posts_returned,2);
+  assert.equal(result.limit_reached,true);
+  assert.equal(result.omitted_count,3);
+  assert.deepEqual(result.excluded,{non_public:1,reblogs:1,invalid:1,duplicates:0});
+  assert.equal(result.posts[0].source_id.status_id,'201');
+  assert.equal(result.posts[0].author,'alice');
+  assert.equal(result.posts[0].source_url,'https://social.example/@alice/201');
+  assert.equal(result.posts[0].published_at,'2026-01-02T03:04:05.000Z');
+  assert.equal(result.posts[0].content_warning,'CW: fixture warning');
+  assert.equal(result.posts[0].visibility,'public');
+});
+
+test('Mastodon account feed resolves an exact acct on the explicit instance',async()=>{
+  const calls=[];
+  const result=await readMastodonAccountFeed({instance_url:'https://social.example',acct:'@alice@social.example',limit:1},async request=>{
+    calls.push(request);
+    if(request.pathname==='/api/v2/search'){
+      assert.equal(request.searchParams.get('q'),'alice@social.example');
+      return {accounts:[account]};
+    }
+    return [];
+  });
+  assert.equal(calls.length,2);
+  assert.equal(result.status,'empty');
+  assert.equal(result.source_url,'https://social.example/@alice');
+  assert.deepEqual(result.posts,[]);
+});
+
+test('Mastodon account feed refuses approximate identities and unsafe inputs',async()=>{
+  let calls=0;
+  await assert.rejects(readMastodonAccountFeed({profile_url:'https://social.example/@alice'},async()=>{
+    calls++;
+    return {accounts:[{...account,url:'https://social.example/@alice-copy'}]};
+  }),{kind:'not_found'});
+  for(const [args,kind] of [
+    [{profile_url:'https://social.example/@alice?tab=posts'},'invalid_input'],
+    [{profile_url:'https://127.0.0.1/@alice'},'unsafe_url'],
+    [{profile_url:'https://social.example/@alice',instance_url:'https://social.example',acct:'alice'},'invalid_input'],
+    [{instance_url:'https://social.example/path',acct:'alice'},'invalid_input'],
+    [{instance_url:'https://social.example',acct:'../alice'},'invalid_input'],
+    [{profile_url:'https://social.example/@alice',limit:11},'invalid_input'],
+  ])await assert.rejects(readMastodonAccountFeed(args,async()=>{calls++;assert.fail('Unexpected provider call');}),{kind});
+  assert.equal(calls,1);
 });
 
 test('Mastodon reads a canonical public status and only linked public descendants',async()=>{
