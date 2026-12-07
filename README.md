@@ -25,6 +25,7 @@ Research Hub MCP is a local, read-only stdio server for public feeds, Hacker New
 | `read_paper` | A bounded excerpt from a Europe PMC article whose identity and CC BY 4.0 license can be verified. |
 | `search_research_organizations` | ROR organization name search or exact lookup by ROR identifier. |
 | `search_earthquakes` | A bounded page of USGS catalog earthquake events for a UTC date range. |
+| `get_package_metadata` | Metadata for one exact public package version on npm, PyPI or crates.io. |
 
 The server needs a network connection when a tool runs. It reads the publisher page, feed or caption URL you supply, or sends the identifier or search terms to the provider listed for that tool. Supply material you are authorized to access and process. See [provider conditions and limits](docs/providers.md) before storing or sharing results.
 
@@ -162,6 +163,10 @@ Use `get_youtube_video` with an explicit video URL or ID for embed metadata. Att
 ### Publisher captions
 
 Pass the publisher's direct WebVTT URL to `read_webvtt_captions`. It returns the source URL, retrieval time, and cue text with start and end times in milliseconds. Continue with `next_offset` and `track_revision` from the same track. Follow the publisher's attribution and reuse terms. See [caption coverage and limits](docs/providers.md#publisher-captions).
+
+### Package versions
+
+Call `get_package_metadata` with an ecosystem, package name and the exact version from a lockfile or registry. The result identifies the official registry record and can include a declared license, runtime requirement, repository link and version status. Registry metadata alone does not establish code provenance or software safety. See [registry coverage](docs/providers.md#package-registries).
 
 ## Earthquake catalog
 

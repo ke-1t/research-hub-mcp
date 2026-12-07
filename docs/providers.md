@@ -80,6 +80,12 @@ Each cue has track-relative `start_ms` and `end_ms`. Plain text omits cue markup
 
 The server keeps no caption archive. Cite the original publisher, preserve any required attribution, and follow the publisher's terms when quoting or sharing captions. W3C WAI, for example, [links to its own caption files and explains its permissions](https://www.w3.org/WAI/videos/standards-and-benefits/).
 
+## Package registries
+
+`get_package_metadata` sends one exact package name and version to the official npm, PyPI or crates.io JSON API. Requests are anonymous and paced per registry within the process. The reader checks the returned name and version, applying PyPI name normalization for case and punctuation. Provide the exact version as displayed in the registry. Missing records, denied access, throttling and malformed or mismatched records are separate errors.
+
+License and repository values are registry declarations. Recognized HTTPS repository links are returned as references. The reader omits package artifacts, documentation, maintainer contact information and dependency trees. PyPI reports the earliest observed artifact upload separately from the crates.io release date. The npm version endpoint does not supply a publication date. Unknown or unavailable fields are null. [npm Registry API](https://github.com/npm/registry/blob/main/docs/REGISTRY-API.md) · [npm terms](https://docs.npmjs.com/policies/terms/) · [PyPI JSON API](https://docs.pypi.org/api/json/) · [PyPI terms](https://policies.python.org/pypi.org/Terms-of-Service/) · [crates.io data access](https://crates.io/data-access)
+
 ## Retrieval errors
 
 The server rejects non-public addresses and credential-bearing URLs in the feed path. MCP marks failed calls as errors. When a reader supplies a structured error, `error.kind` explains the failure and `error.upstream_status` gives the upstream HTTP status when available.
