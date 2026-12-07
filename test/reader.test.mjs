@@ -20,6 +20,21 @@ test('recovers from an unusable Retry-After value and honors a valid longer cool
   }
 });
 
+test('shares one provider cooldown across pacing queues without extending it on blocked calls',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:new Date('2026-01-02T00:00:00Z')});
+  const signal=new AbortController().signal;
+  const provider=pace(0);
+  const search=pace(0,{honorRateLimits:false});
+  const core=pace(0,{honorRateLimits:false});
+  const limited=new ReaderError('rate_limited','Fixture',403);
+  limited.retryAfter='60';
+  await assert.rejects(search(signal,()=>provider(signal,async()=>{throw limited;})),{kind:'rate_limited'});
+  t.mock.timers.tick(50_000);
+  await assert.rejects(core(signal,()=>provider(signal,()=>assert.fail('Still in cooldown'))),{kind:'rate_limited'});
+  t.mock.timers.tick(10_000);
+  assert.equal(await core(signal,()=>provider(signal,()=>42)),42);
+});
+
 test('returns a queued deadline promptly while keeping the active provider request serialized', async () => {
   const paced=pace(0);
   const active=Promise.withResolvers();
