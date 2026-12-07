@@ -47,7 +47,7 @@ test('stdio registers all public tools with bounded schemas', async () => {
         answer_comment_limit:[1,10]},
       search_wikipedia:{required:'query',properties:['language','limit','query'],limit:[1,10]},
       read_wikidata_entity:{required:'qid',properties:['languages','qid','sites']},
-      read_wikipedia_page:{required:'title',properties:['include_excerpt','language','title']},
+      read_wikipedia_page:{required:'title',properties:['include_excerpt','include_wikidata_linkage','language','title']},
       search_papers:{required:'query',properties:['arxiv_start','datacite_resource_type','limit','query','source'],limit:[1,10],arxiv_start:[0,1000]},
     };
     for(const tool of tools){

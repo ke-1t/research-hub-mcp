@@ -109,9 +109,9 @@ const definitions = {
     schema:z.strictObject({query:communityQuery,language:wikipediaLanguage,limit}),run:searchWikipedia,
   },
   read_wikipedia_page: {
-    description:'Read verified Wikipedia page and revision metadata, with an optional revision-pinned CC BY-SA lead excerpt.',
+    description:'Read verified Wikipedia page and revision metadata, with optional revision-pinned CC BY-SA lead excerpt and current Wikidata linkage.',
     schema:z.strictObject({title:z.string().trim().min(1).max(255),language:wikipediaLanguage,
-      include_excerpt:z.boolean().default(false)}),run:readWikipediaPage,
+      include_excerpt:z.boolean().default(false),include_wikidata_linkage:z.boolean().optional()}),run:readWikipediaPage,
   },
   read_wikidata_entity: {
     description:'Read labels, short descriptions and sitelinks for one exact Wikidata QID, with a verified item revision and structured-data license.',
