@@ -64,7 +64,7 @@ function editorial(notices, publicationTypes=[]) {
   return {status,notices:notices.slice(0,20),notices_truncated:notices.length>20,publication_types:publicationTypes};
 }
 
-function crossrefRecord(item) {
+function crossrefRecord(item,{includeUpdateSource=false}={}) {
   const doi=canonicalDoi(item?.DOI);
   if(!doi)throw bad();
   const notices=[];
@@ -72,7 +72,8 @@ function crossrefRecord(item) {
     for(const update of list(item[key])){
       const type=clip(update?.['update-type']??update?.type,80);
       const kind=noticeKinds.get(refType(type));
-      if(kind)notices.push({kind,type,direction,doi:canonicalDoi(update?.DOI??update?.doi),pmid:null});
+      if(kind)notices.push({kind,type,direction,doi:canonicalDoi(update?.DOI??update?.doi),pmid:null,
+        ...(includeUpdateSource&&['publisher','retraction-watch'].includes(update?.source)?{source:update.source}:{})});
     }
   }
   const publication_dates=[];
@@ -384,7 +385,55 @@ export function createPaperClient({json=getJson,bytes=getBytes,arxivEnabled=proc
     return {status,query,limit,...(source==='pubmed'?{requested_source:source}:{}),coverage:'single_bounded_batch_per_source',retrieved_at:now(),sources,groups,
       ...(failed?{error:sources[0].error}:{})};
   }
+  async function crossCheckEditorialStatus(doi,signal,{includeEuropePmcStatus=false}={}) {
+    const lookup=async(source,request)=>{
+      try{return await request();}
+      catch(error){
+        const details=failure(error);
+        return {source,status:details.kind==='not_found'?'not_found':'error',error:details};
+      }
+    };
+    const outcomes=await Promise.all([
+      lookup('crossref',async()=>{
+        const url=new URL(crossrefUrl+'/'+encodedDoi(doi));
+        const data=await crossref(signal,()=>json(url,{signal}));
+        if(data?.status!=='ok')throw bad();
+        const result=crossrefRecord(data.message,{includeUpdateSource:true});
+        if(result.ids.doi!==doi)throw mismatch();
+        return {source:'crossref',status:'ok',ids:{doi:result.ids.doi},source_url:result.source_url,
+          editorial:result.editorial};
+      }),
+      lookup('openalex',async()=>{
+        const url=new URL(openAlexUrl+'/'+encodeURIComponent('doi:'+doi));
+        url.searchParams.set('select',openAlexFields+',ids');
+        const item=await openAlex(signal,()=>json(url,{signal}));
+        if(item?.is_retracted!==undefined&&typeof item.is_retracted!=='boolean')throw bad();
+        const result=openAlexRecord(item,{withExternalIds:true});
+        if(result.ids.doi!==doi)throw mismatch();
+        const hasRetractionFlag=typeof item.is_retracted==='boolean';
+        return {source:'openalex',status:'ok',ids:{doi:result.ids.doi},source_url:result.source_url,
+          editorial:result.editorial,is_retracted:hasRetractionFlag?item.is_retracted:null,
+          retraction_flag_status:hasRetractionFlag?'reported':'missing'};
+      }),
+      ...(includeEuropePmcStatus?[lookup('europe_pmc',async()=>{
+        const {items,ids,total}=await searchEuropePmc('DOI:"'+doi+'"',2,signal);
+        if(total===0)throw missing();
+        if(total!==1||items.length!==1||ids.length!==1||canonicalDoi(items[0]?.doi)!==doi)throw mismatch();
+        if(isBook(items[0]))throw new ReaderError('unsupported_record','This identifier refers to a book record outside the reader scope.');
+        const result=europePmcRecord(items[0],ids[0],{withPmcid:true});
+        if(result.ids.doi!==doi)throw mismatch();
+        return {source:'europe_pmc',status:'ok',ids:{doi:result.ids.doi,pmid:result.ids.pmid},
+          source_url:result.source_url,editorial:result.editorial};
+      })]:[]),
+    ]);
+    const successful=outcomes.filter(outcome=>outcome.status==='ok').length;
+    const status=successful===outcomes.length?'ok':successful?'partial':
+      outcomes.some(outcome=>outcome.status==='error')?'error':'not_found';
+    return {status,requested_doi:doi,retrieved_at:now(),coverage:'one_exact_lookup_per_source',
+      requested_sources:outcomes.map(outcome=>outcome.source),sources:outcomes};
+  }
   async function getPaper({id,source,include_references=false,include_citations=false,include_related_identifiers=false,
+    cross_check_status=false,include_europe_pmc_status=false,
     citation_limit=4,citation_page},deadline) {
     const signal=deadline??AbortSignal.timeout(15_000);
     const input=id.trim();
@@ -395,6 +444,22 @@ export function createPaperClient({json=getJson,bytes=getBytes,arxivEnabled=proc
     try {
       if(typeof include_related_identifiers!=='boolean'){
         throw new ReaderError('invalid_input','Use true or false for include_related_identifiers.');
+      }
+      if(typeof cross_check_status!=='boolean'){
+        throw new ReaderError('invalid_input','Use true or false for cross_check_status.');
+      }
+      if(typeof include_europe_pmc_status!=='boolean'){
+        throw new ReaderError('invalid_input','Use true or false for include_europe_pmc_status.');
+      }
+      if(include_europe_pmc_status&&!cross_check_status){
+        throw new ReaderError('invalid_input','Use include_europe_pmc_status only with cross_check_status.');
+      }
+      if(cross_check_status){
+        if(!doi||doi.includes('"')||(source!==undefined&&source!=='crossref')||kinds.length||
+           include_related_identifiers||citation_page!==undefined){
+          throw new ReaderError('invalid_input','cross_check_status requires one DOI and cannot be combined with a source or relationship lookup.');
+        }
+        return await crossCheckEditorialStatus(doi,signal,{includeEuropePmcStatus:include_europe_pmc_status});
       }
       if(include_related_identifiers&&source!=='datacite'){
         throw new ReaderError('invalid_input','Use include_related_identifiers only with source datacite.');

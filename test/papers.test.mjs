@@ -18,6 +18,7 @@ const med={source:'MED',id:'42',pmid:'42',doi,title:'A synthetic title',
   ]},abstractText:'Do not expose this abstract.',fullTextUrlList:{fullTextUrl:[{url:'https://example.invalid/full'}]}};
 const ep=(items,total=items.length)=>({hitCount:total,resultList:{result:items}});
 const reader=json=>createPaperClient({json,intervals:{crossref:0,europe_pmc:0,datacite:0}});
+const statusReader=json=>createPaperClient({json,intervals:{crossref:0,europe_pmc:0,openalex:0}});
 
 test('bibliographic grouping keeps Europe PMC provenance and editorial direction',async()=>{
   const c=reader(async url=>{
@@ -57,13 +58,14 @@ test('lookup validates DOI and PMID identity and treats comments separately from
   const c=reader(async url=>{
     if(url.hostname==='api.crossref.org'){
       assert.equal(url.href,'https://api.crossref.org/works/'+doi);
-      return {status:'ok',message:{DOI:doi,'updated-by':[{type:'correction',doi:'10.1234/example.2'}]}};
+      return {status:'ok',message:{DOI:doi,'updated-by':[{type:'correction',doi:'10.1234/example.2',source:'publisher'}]}};
     }
     assert.equal(url.searchParams.get('query'),'EXT_ID:42 AND SRC:MED');
     return ep([{...med,commentCorrectionList:{commentCorrection:[{type:'Comment in',source:'MED',id:'40'}]}}]);
   });
   const d=await c.getPaper({id:'doi:10.1234/EXAMPLE.1'});
   assert.equal(d.record.editorial.status,'corrected');
+  assert.equal(d.record.editorial.notices[0].source,undefined);
   assert.deepEqual(d.record.missing_fields,['title','journal','authors','publication_dates','pmid']);
   const p=await c.getPaper({id:'PMID:42'});
   assert.equal(p.record.ids.pmid,'42');
@@ -118,6 +120,118 @@ test('OpenAlex singleton lookup verifies a requested DOI, PMID, PMCID or OpenAle
   assert.equal((await conflict.getPaper({id:doi,source:'openalex'})).error.kind,'identity_mismatch');
   const wrongSource=reader(async()=>({...item,ids:{pmid:'https://example.org/42'}}));
   assert.equal((await wrongSource.getPaper({id:'42',source:'openalex'})).error.kind,'identity_mismatch');
+});
+
+test('opt-in exact DOI status cross-check keeps Crossref, OpenAlex and Europe PMC independent',async()=>{
+  const retractionDoi='10.1234/retraction.1';
+  const article={...crossref,'updated-by':[{type:'retraction',DOI:retractionDoi,source:'retraction-watch'}]};
+  const openAlex={id:'https://openalex.org/W123456',doi:'https://doi.org/'+doi,
+    ids:{doi:'https://doi.org/'+doi},is_retracted:true};
+  const requests=[];
+  const c=statusReader(async url=>{
+    requests.push(url.origin);
+    if(url.hostname==='api.crossref.org'){
+      assert.equal(url.pathname,'/works/'+doi);
+      return {status:'ok',message:article};
+    }
+    if(url.hostname==='api.openalex.org'){
+      assert.equal(url.pathname,'/works/'+encodeURIComponent('doi:'+doi));
+      assert.match(url.searchParams.get('select'),/\bis_retracted\b/);
+      return openAlex;
+    }
+    assert.equal(url.hostname,'www.ebi.ac.uk');
+    assert.equal(url.searchParams.get('query'),'DOI:"'+doi+'" AND SRC:MED');
+    return ep([{...med,commentCorrectionList:{commentCorrection:[{type:'Retraction in',source:'MED',id:'44'}]}}]);
+  });
+  const result=await c.getPaper({id:'doi:10.1234/EXAMPLE.1',cross_check_status:true,include_europe_pmc_status:true});
+  assert.equal(result.status,'ok');
+  assert.equal(result.requested_doi,doi);
+  assert.equal(result.coverage,'one_exact_lookup_per_source');
+  assert.deepEqual(result.requested_sources,['crossref','openalex','europe_pmc']);
+  assert.deepEqual(result.sources.map(({source,status})=>[source,status]),[
+    ['crossref','ok'],['openalex','ok'],['europe_pmc','ok'],
+  ]);
+  assert.deepEqual(result.sources[0].ids,{doi});
+  assert.deepEqual(result.sources[0].editorial.notices.map(({kind,direction,source})=>[kind,direction,source]),[
+    ['retraction','about_record','retraction-watch'],
+    ['retraction','issued_by_record',undefined],
+  ]);
+  assert.equal(result.sources[0].editorial.status,'retracted');
+  assert.equal(result.sources[1].is_retracted,true);
+  assert.equal(result.sources[1].retraction_flag_status,'reported');
+  assert.equal(result.sources[1].editorial.status,'retracted');
+  assert.equal(result.sources[2].ids.doi,doi);
+  assert.equal(result.sources[2].editorial.status,'retracted');
+  assert.deepEqual(requests.sort(),['https://api.crossref.org','https://api.openalex.org','https://www.ebi.ac.uk']);
+  assert.ok(!JSON.stringify(result).includes('Do not expose this abstract.'));
+  assert.ok(!JSON.stringify(result).includes('example.invalid/full'));
+});
+
+test('OpenAlex false and missing retraction flags remain explicit without a not-retracted inference',async()=>{
+  for(const fixture of [
+    {flag:false,value:false,state:'reported'},
+    {flag:undefined,value:null,state:'missing'},
+  ]){
+    const item={id:'https://openalex.org/W123456',doi:'https://doi.org/'+doi,
+      ids:{doi:'https://doi.org/'+doi},...(fixture.flag===undefined?{}:{is_retracted:fixture.flag})};
+    const result=await statusReader(async url=>{
+      if(url.hostname==='api.crossref.org')return {status:'ok',message:{...crossref,DOI:doi}};
+      if(url.hostname==='api.openalex.org')return item;
+    }).getPaper({id:doi,cross_check_status:true});
+    assert.deepEqual(result.requested_sources,['crossref','openalex']);
+    assert.deepEqual(result.sources.map(source=>source.source),['crossref','openalex']);
+    const openAlexResult=result.sources.find(source=>source.source==='openalex');
+    assert.equal(openAlexResult.status,'ok');
+    assert.equal(openAlexResult.is_retracted,fixture.value);
+    assert.equal(openAlexResult.retraction_flag_status,fixture.state);
+    assert.equal(openAlexResult.editorial.status,'unknown');
+  }
+});
+
+test('status cross-check reports provider failures and misses without fallback',async()=>{
+  const openAlex={id:'https://openalex.org/W123456',doi:'https://doi.org/'+doi,
+    ids:{doi:'https://doi.org/'+doi},is_retracted:false};
+  const calls=[];
+  const result=await statusReader(async url=>{
+    calls.push(url.hostname);
+    if(url.hostname==='api.crossref.org')throw new ReaderError('rate_limited','Limit reached.',429);
+    if(url.hostname==='api.openalex.org')return openAlex;
+    return ep([]);
+  }).getPaper({id:doi,cross_check_status:true,include_europe_pmc_status:true});
+  assert.equal(result.status,'partial');
+  assert.deepEqual(result.sources.map(({source,status})=>[source,status]),[
+    ['crossref','error'],['openalex','ok'],['europe_pmc','not_found'],
+  ]);
+  assert.deepEqual(result.sources[0].error,{kind:'rate_limited',message:'Limit reached.',upstream_status:429});
+  assert.equal(result.sources[1].is_retracted,false);
+  assert.equal(result.sources[1].editorial.status,'unknown');
+  assert.equal(result.sources[2].error.kind,'not_found');
+  assert.deepEqual(calls.sort(),['api.crossref.org','api.openalex.org','www.ebi.ac.uk']);
+});
+
+test('status cross-check rejects mismatched provider identities and invalid scopes',async()=>{
+  const wrongDoi='10.1234/other';
+  const calls=[];
+  const c=statusReader(async url=>{
+    calls.push(url.hostname);
+    if(url.hostname==='api.crossref.org')return {status:'ok',message:{...crossref,DOI:wrongDoi}};
+    if(url.hostname==='api.openalex.org')return {id:'https://openalex.org/W123456',doi:'https://doi.org/'+wrongDoi,
+      ids:{doi:'https://doi.org/'+wrongDoi},is_retracted:true};
+    return ep([{...med,doi:wrongDoi}]);
+  });
+  const result=await c.getPaper({id:doi,cross_check_status:true,include_europe_pmc_status:true});
+  assert.equal(result.status,'error');
+  assert.deepEqual(result.sources.map(source=>[source.source,source.status,source.error?.kind]),[
+    ['crossref','error','identity_mismatch'],['openalex','error','identity_mismatch'],
+    ['europe_pmc','error','identity_mismatch'],
+  ]);
+  assert.equal(calls.length,3);
+  const noRequests=statusReader(async()=>assert.fail('invalid status-check scope must not call a provider'));
+  assert.equal((await noRequests.getPaper({id:'PMID:42',cross_check_status:true})).error.kind,'invalid_input');
+  assert.equal((await noRequests.getPaper({id:doi,source:'openalex',cross_check_status:true})).error.kind,'invalid_input');
+  assert.equal((await noRequests.getPaper({id:doi,include_citations:true,cross_check_status:true})).error.kind,'invalid_input');
+  assert.equal((await noRequests.getPaper({id:doi,cross_check_status:'true'})).error.kind,'invalid_input');
+  assert.equal((await noRequests.getPaper({id:doi,include_europe_pmc_status:true})).error.kind,'invalid_input');
 });
 
 test('a genuine zero, provider throttle and the PubMed search alias stay distinct',async()=>{
