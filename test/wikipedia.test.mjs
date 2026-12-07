@@ -1,0 +1,157 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {ReaderError} from '../network.mjs';
+import {readWikipediaPage,searchWikipedia} from '../wikipedia.mjs';
+
+const userAgent='ResearchHubMCP-Wikipedia/0.1 (https://github.com/ke-1t/research-hub-mcp)';
+const searchRow=(overrides={})=>({id:5024887,key:'Solar_eclipse',title:'Solar eclipse',
+  excerpt:'<span class="searchmatch">Solar eclipse</span> fixture excerpt',
+  description:'A synthetic short description.',
+  thumbnail:{url:'https://upload.wikimedia.org/example.jpg'},...overrides});
+const barePage=(overrides={})=>({id:5024887,key:'Solar_eclipse',title:'Solar eclipse',
+  latest:{id:1385612665,timestamp:'2026-11-14T06:01:30Z'},content_model:'wikitext',
+  license:{url:'https://creativecommons.org/licenses/by-sa/4.0/deed.en',
+    title:'Creative Commons Attribution-Share Alike 4.0'},
+  html_url:'https://en.wikipedia.org/w/rest.php/v1/page/Solar_eclipse/html',
+  source:'Unbounded article body must not be returned.',...overrides});
+
+test('searches the documented endpoint with a bounded page and contact-bearing User-Agent',async()=>{
+  const result=await searchWikipedia({query:'solar eclipse',language:'en',limit:3},async(url,options)=>{
+    assert.equal(url.protocol,'https:');
+    assert.equal(url.hostname,'en.wikipedia.org');
+    assert.equal(url.pathname,'/w/rest.php/v1/search/page');
+    assert.deepEqual(Object.fromEntries(url.searchParams),{q:'solar eclipse',limit:'3'});
+    assert.ok(options.signal instanceof AbortSignal);
+    assert.equal(options.userAgent,userAgent);
+    return {pages:[searchRow()]};
+  });
+  assert.equal(result.status,'ok');
+  assert.equal(result.provider,'wikipedia');
+  assert.equal(result.limit_reached,false);
+  assert.equal(result.returned_count,1);
+  assert.deepEqual(result.results,[{page_id:5024887,title:'Solar eclipse',
+    source_url:'https://en.wikipedia.org/wiki/Solar_eclipse',description:{text:'A synthetic short description.',
+      source:'wikidata',license:{id:'CC0-1.0',url:'https://creativecommons.org/publicdomain/zero/1.0/'}}}]);
+  assert.equal(JSON.stringify(result).includes('fixture excerpt'),false);
+  assert.equal(JSON.stringify(result).includes('upload.wikimedia.org'),false);
+  assert.ok(Number.isFinite(Date.parse(result.retrieved_at)));
+});
+
+test('keeps empty, truncated and partially invalid search pages distinct',async()=>{
+  const empty=await searchWikipedia({query:'no matching fixture'},async()=>({pages:[]}));
+  assert.equal(empty.status,'empty');
+  assert.deepEqual(empty.results,[]);
+
+  const undescribed=await searchWikipedia({query:'fixture'},async()=>({pages:[searchRow({description:''})]}));
+  assert.equal(undescribed.status,'ok');
+  assert.equal(undescribed.results[0].description,null);
+
+  const partial=await searchWikipedia({query:'fixture',limit:1},async()=>({pages:[
+    searchRow(),searchRow({id:0}),searchRow({id:5024888,key:'Second_fixture',title:'Second fixture'}),
+  ]}));
+  assert.equal(partial.status,'partial');
+  assert.equal(partial.candidate_count,3);
+  assert.equal(partial.returned_count,1);
+  assert.equal(partial.invalid_count,1);
+  assert.equal(partial.limit_reached,true);
+  assert.equal(partial.truncated,true);
+  assert.equal(partial.results.length,1);
+});
+
+test('reads only page metadata and preserves the latest revision and page license',async()=>{
+  const result=await readWikipediaPage({title:'日本語のページ',language:'ja'},async(url,options)=>{
+    assert.equal(url.hostname,'ja.wikipedia.org');
+    assert.equal(url.pathname,'/w/rest.php/v1/page/%E6%97%A5%E6%9C%AC%E8%AA%9E%E3%81%AE%E3%83%9A%E3%83%BC%E3%82%B8/bare');
+    assert.equal(options.userAgent,userAgent);
+    return barePage({key:'日本語のページ',title:'日本語のページ'});
+  });
+  assert.equal(result.status,'ok');
+  assert.equal(result.source_url,'https://ja.wikipedia.org/wiki/%E6%97%A5%E6%9C%AC%E8%AA%9E%E3%81%AE%E3%83%9A%E3%83%BC%E3%82%B8');
+  assert.deepEqual(result.latest_revision,{id:1385612665,timestamp:'2026-11-14T06:01:30Z'});
+  assert.deepEqual(result.license,{title:'Creative Commons Attribution-Share Alike 4.0',
+    url:'https://creativecommons.org/licenses/by-sa/4.0/deed.en'});
+  assert.equal(result.content_model,'wikitext');
+  assert.equal(result.page_key,'日本語のページ');
+  assert.equal('html_url' in result,false);
+  assert.equal('source' in result,false);
+
+  const canonicalized=await readWikipediaPage({title:'solar eclipse'},async()=>barePage());
+  assert.equal(canonicalized.status,'ok');
+  assert.equal(canonicalized.page_key,'Solar_eclipse');
+});
+
+test('rejects unsupported hosts, credential-like inputs and out-of-range limits without a request',async()=>{
+  let calls=0;
+  const json=async()=>{calls++;return {pages:[]};};
+  for(const args of [
+    {query:'valid topic',language:'fr'},
+    {query:'valid topic',limit:11},
+    {query:'api_key=fixture-only-value'},
+  ]){
+    const result=await searchWikipedia(args,json);
+    assert.equal(result.status,'error');
+    assert.equal(result.error.kind,'invalid_input');
+  }
+  const page=await readWikipediaPage({title:'token: fixture-only-value'},json);
+  assert.equal(page.error.kind,'invalid_input');
+  assert.equal(calls,0);
+});
+
+test('returns sanitized structured provider failures without upstream response text',async()=>{
+  const throttled=await searchWikipedia({query:'fixture'},async()=>{
+    throw new ReaderError('rate_limited','upstream body containing private fixture text',429);
+  });
+  assert.deepEqual(throttled.error,{kind:'rate_limited',message:'Wikipedia rate limited this request.',upstream_status:429});
+  assert.equal(JSON.stringify(throttled).includes('private fixture text'),false);
+
+  const absent=await readWikipediaPage({title:'Missing fixture'},async()=>{
+    throw new ReaderError('not_found','untrusted upstream message',404);
+  });
+  assert.deepEqual(absent.error,{kind:'not_found',message:'Wikipedia did not find this page.',upstream_status:404});
+  assert.equal(JSON.stringify(absent).includes('untrusted upstream'),false);
+});
+
+test('rejects malformed page metadata and unsafe license URLs',async()=>{
+  const malformed=await readWikipediaPage({title:'Solar eclipse'},async()=>barePage({
+    latest:{id:1385612665,timestamp:'2026-02-31T06:01:30Z'},
+  }));
+  assert.equal(malformed.status,'error');
+  assert.equal(malformed.error.kind,'invalid_upstream_response');
+
+  const unsafe=await readWikipediaPage({title:'Solar eclipse'},async()=>barePage({
+    license:{title:'Example license',url:'http://example.invalid/license'},
+  }));
+  assert.equal(unsafe.error.kind,'invalid_upstream_response');
+
+  const mismatch=await readWikipediaPage({title:'Solar eclipse'},async()=>barePage({
+    key:'Lunar_eclipse',title:'Lunar eclipse',
+  }));
+  assert.equal(mismatch.status,'error');
+  assert.equal(mismatch.error.kind,'identity_mismatch');
+  assert.equal(JSON.stringify(mismatch).includes('Lunar eclipse'),false);
+});
+
+
+test('reads a verified lead excerpt with revision, contributors and reported license',async()=>{
+  const sample={id:42,key:'Solar_eclipse',title:'Solar eclipse',latest:{id:88,timestamp:'2026-12-06T12:00:00Z'},
+    content_model:'wikitext',license:{title:'CC BY-SA 4.0',url:'https://creativecommons.org/licenses/by-sa/4.0/'},
+    html:'<section data-mw-section-id="0"><p>Synthetic lead with <b>attribution</b><sup class="reference">[1]</sup>.</p>'+
+      '<figure><p>Do not include this image caption</p></figure></section>'+
+      '<section data-mw-section-id="1"><p>Do not include later sections</p></section>'};
+  const out=await readWikipediaPage({title:'Solar eclipse',include_excerpt:true},async(request,options)=>{
+    assert.equal(request.pathname,'/w/rest.php/v1/page/Solar_eclipse/with_html');
+    assert.match(options.userAgent,/ke-1t\/research-hub-mcp/);
+    return sample;
+  });
+  assert.equal(out.status,'ok');
+  assert.equal(out.excerpt.text,'Synthetic lead with attribution.');
+  assert.equal(out.excerpt.source_url,'https://en.wikipedia.org/w/index.php?oldid=88');
+  assert.equal(out.excerpt.attribution.license.url,sample.license.url);
+  assert.equal(new URL(out.excerpt.attribution.contributors_url).searchParams.get('action'),'history');
+  const restricted=await readWikipediaPage({title:'Solar eclipse',include_excerpt:true},async()=>({
+    ...sample,license:{title:'Unrecognized license',url:'https://example.org/license'},
+  }));
+  assert.equal(restricted.status,'partial');
+  assert.equal(restricted.excerpt,null);
+  assert.equal(restricted.latest_revision.id,88);
+});
