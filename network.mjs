@@ -12,7 +12,7 @@ export class ReaderError extends Error {
   }
 }
 
-export function pace(interval, {waitAfterRequest=false}={}) {
+export function pace(interval, {waitAfterRequest=false,honorRateLimits=true}={}) {
   let tail=Promise.resolve(),nextAt=0,blockedUntil=0,blockedStatus,pending=0;
   return async (signal,request)=>{
     signal.throwIfAborted();
@@ -31,7 +31,7 @@ export function pace(interval, {waitAfterRequest=false}={}) {
       if(!waitAfterRequest)nextAt=performance.now()+interval;
       try{return await request();}
       catch(error){
-        if(error instanceof ReaderError&&error.kind==='rate_limited'&&error.rateLimitScope!=='method'){
+        if(honorRateLimits&&error instanceof ReaderError&&error.kind==='rate_limited'&&error.rateLimitScope!=='method'){
           const header=String(error.retryAfter??'');
           const now=Date.now();
           const retryAt=/^\d+$/.test(header)?now+Number(header)*1000:Date.parse(header);
@@ -111,11 +111,29 @@ export async function publicDns(url, signal, resolve = lookup) {
   return addresses.find(r=>r.family === 4) ?? addresses[0];
 }
 
-export function checkStatus(status) {
+const githubApiOrigin='https://api.github.com';
+const githubRateHeader=headers=>headers['x-ratelimit-remaining']==='0'||Boolean(headers['retry-after']);
+
+function githubSecondaryLimit(body){
+  if(!body)return false;
+  try {
+    const {message}=JSON.parse(body.toString('utf8'));
+    return typeof message==='string'&&/\bsecondary rate limits?\b/i.test(message);
+  }catch{return false;}
+}
+
+export function checkStatus(status, headers={}, origin, body) {
   if (status >= 200 && status < 300) return;
   if (status === 404 || status === 410) throw new ReaderError('not_found','The source did not find this item.',status);
+  const githubThrottle=status===403&&origin===githubApiOrigin&&
+    (githubRateHeader(headers)||githubSecondaryLimit(body));
+  if (status===429||githubThrottle) {
+    const error=new ReaderError('rate_limited','The source rate limited this request.',status);
+    const reset=origin===githubApiOrigin&&headers['x-ratelimit-remaining']==='0'?Number(headers['x-ratelimit-reset']):NaN;
+    error.retryAfter=headers['retry-after']??(Number.isFinite(reset)&&reset>Date.now()/1000?String(Math.ceil(reset-Date.now()/1000)):undefined);
+    throw error;
+  }
   if (status === 401 || status === 403 || status === 451) throw new ReaderError('upstream_denied','The source denied access.',status);
-  if (status === 429) throw new ReaderError('rate_limited','The source rate limited this request.',status);
   throw new ReaderError('upstream_error','The source returned an unsuccessful HTTP status.',status);
 }
 
@@ -149,7 +167,7 @@ export async function getBytes(url, {signal, accept, readBadRequest=false, decom
         method:'GET', family:ip.family, autoSelectFamily:false,
         lookup:(_name, _options, callback)=>callback(null,ip.address,ip.family),
         headers:{Accept:accept ?? 'application/json','Accept-Encoding':decompress?'gzip, deflate':'identity',
-          'User-Agent':userAgent},
+          'User-Agent':userAgent,...(url.origin===githubApiOrigin?{'X-GitHub-Api-Version':'2026-03-10'}:{})},
       }, async res=>{
         try {
           const status = res.statusCode;
@@ -157,7 +175,8 @@ export async function getBytes(url, {signal, accept, readBadRequest=false, decom
             res.destroy();
             return resolve({status,location:res.headers.location});
           }
-          if(!(readBadRequest&&status===400))checkStatus(status);
+          const githubDenial=status===403&&url.origin===githubApiOrigin&&!githubRateHeader(res.headers);
+          if(!(readBadRequest&&status===400)&&!githubDenial)checkStatus(status,res.headers,url.origin);
           if (Number(res.headers['content-length']) > MAX_BYTES) throw new ReaderError('response_too_large','The source exceeded the response size limit.');
           const chunks = [];
           let length = 0;
@@ -168,9 +187,10 @@ export async function getBytes(url, {signal, accept, readBadRequest=false, decom
           }
           const body=Buffer.concat(chunks,length);
           const content=decompress?decodeResponseBody(body,res.headers['content-encoding']):body;
+          if(githubDenial)checkStatus(status,res.headers,url.origin,content);
           resolve({status,body:content,type:res.headers['content-type'] ?? ''});
         } catch (e) {
-          if (e instanceof ReaderError && e.kind === 'rate_limited') e.retryAfter = res.headers['retry-after'];
+          if (e instanceof ReaderError && e.kind === 'rate_limited') e.retryAfter ??= res.headers['retry-after'];
           res.destroy();
           reject(e);
         }

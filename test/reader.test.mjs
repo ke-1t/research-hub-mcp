@@ -20,6 +20,21 @@ test('recovers from an unusable Retry-After value and honors a valid longer cool
   }
 });
 
+test('shares one provider cooldown across pacing queues without extending it on blocked calls',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:new Date('2026-01-02T00:00:00Z')});
+  const signal=new AbortController().signal;
+  const provider=pace(0);
+  const search=pace(0,{honorRateLimits:false});
+  const core=pace(0,{honorRateLimits:false});
+  const limited=new ReaderError('rate_limited','Fixture',403);
+  limited.retryAfter='60';
+  await assert.rejects(search(signal,()=>provider(signal,async()=>{throw limited;})),{kind:'rate_limited'});
+  t.mock.timers.tick(50_000);
+  await assert.rejects(core(signal,()=>provider(signal,()=>assert.fail('Still in cooldown'))),{kind:'rate_limited'});
+  t.mock.timers.tick(10_000);
+  assert.equal(await core(signal,()=>provider(signal,()=>42)),42);
+});
+
 test('returns a queued deadline promptly while keeping the active provider request serialized', async () => {
   const paced=pace(0);
   const active=Promise.withResolvers();
@@ -113,6 +128,24 @@ test('conflicting RSS publication dates remain unknown and HTTP failures preserv
   for (const [status,kind] of [[403,'upstream_denied'],[404,'not_found'],[429,'rate_limited'],[502,'upstream_error']]){
     assert.throws(()=>checkStatus(status),{kind,upstreamStatus:status});
   }
+  assert.throws(()=>checkStatus(403,{'x-ratelimit-remaining':'0','x-ratelimit-reset':String(Math.ceil(Date.now()/1000)+30)},'https://api.github.com'),
+    {kind:'rate_limited',upstreamStatus:403});
+  assert.throws(()=>checkStatus(403,{'retry-after':'60'},'https://api.github.com'),
+    {kind:'rate_limited',upstreamStatus:403,retryAfter:'60'});
+  assert.throws(()=>checkStatus(403,{'retry-after':'60'},'https://example.org'),
+    {kind:'upstream_denied',upstreamStatus:403});
+});
+
+test('uses the GitHub primary reset only for an exhausted quota and detects secondary throttling',()=>{
+  const origin='https://api.github.com';
+  const headers={'x-ratelimit-remaining':'5','x-ratelimit-reset':String(Math.ceil(Date.now()/1000)+8)};
+  const body=Buffer.from(JSON.stringify({message:'You have exceeded a secondary rate limit.'}));
+  for(const status of [403,429]){
+    assert.throws(()=>checkStatus(status,headers,origin,body),error=>error.kind==='rate_limited'&&
+      error.upstreamStatus===status&&error.retryAfter===undefined);
+  }
+  assert.throws(()=>checkStatus(403,headers,origin,Buffer.from('{"message":"Access denied"}')),
+    {kind:'upstream_denied',upstreamStatus:403});
 });
 
 test('reads an RSS 1.0 item and its Dublin Core publication date', () => {

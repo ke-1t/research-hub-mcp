@@ -13,6 +13,7 @@ import { readStackExchangeQuestion, searchStackExchangeQuestions } from './stack
 import { readWikipediaPage, searchWikipedia } from './wikipedia.mjs';
 import { searchResearchOrganizations } from './ror.mjs';
 import { searchEarthquakes } from './earthquakes.mjs';
+import { getGithubIssueMetadata, searchGithubIssues } from './github.mjs';
 import { readHackerNews, searchHackerNews, readBluesky, readBlueskyAuthorFeed, searchBlueskyActors, readBlueskyQuotes, blueskyCursorLength, blueskyQuoteCursor } from './community.mjs';
 import { searchPapers, getPaper, readPaper, maxArxivStart } from './papers.mjs';
 import { maxCitationPage } from './europe-pmc-relations.mjs';
@@ -25,6 +26,9 @@ const communityQuery=z.string().trim().min(1).max(200).regex(/^[^\u0000-\u001f\u
 const replyLimit=z.number().int().min(0).max(20).default(10);
 const replyDepth=z.number().int().min(1).max(3).default(2);
 const wikipediaLanguage=z.enum(['en','ja']).default('en');
+const githubRepository=z.string().trim().regex(/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?\/[A-Za-z0-9_.-]{1,100}$/)
+  .refine(value=>!['.','..'].includes(value.split('/')[1]));
+const githubQuery=z.string().trim().min(1).max(200).regex(/^[^:\u0000-\u001f\u007f]+$/);
 const stackSite=z.string().min(1).max(100).default('stackoverflow');
 const stackPage=z.number().int().min(1).max(25).default(1);
 const definitions = {
@@ -110,6 +114,17 @@ const definitions = {
     description:'Find USGS catalog earthquake events for an inclusive UTC date window of up to 31 days. Returns up to 10 recent matching events with source links, magnitude and available coordinates.',
     schema:z.strictObject({start_date:z.iso.date(),end_date:z.iso.date(),min_magnitude:z.number().min(0).max(10).default(5),limit}),
     run:searchEarthquakes,
+  },
+  search_github_issues: {
+    description:'Find one bounded title-search page of issues or pull requests in an explicitly named public GitHub repository. Returns short titles and metadata with source links, never body or comment text. Pass next_page with the same filters to continue.',
+    schema:z.strictObject({repository:githubRepository,query:githubQuery.optional(),state:z.enum(['open','closed','all']).default('open'),
+      kind:z.enum(['issue','pull_request','all']).default('all'),limit,page:z.number().int().min(1).max(100).default(1)}),
+    run:searchGithubIssues,
+  },
+  get_github_issue_metadata: {
+    description:'Read bounded metadata for one public GitHub issue or pull request by repository and number. Returns title, status, dates, labels, comment count, identity IDs and source link; it excludes body and comment text.',
+    schema:z.strictObject({repository:githubRepository,issue_number:z.number().int().min(1).max(2147483647)}),
+    run:getGithubIssueMetadata,
   },
   discover_web_feeds: {
     description:'Find up to five publisher-declared RSS or Atom feed URLs in the head of one authorized HTTPS page. Pass a returned URL to read_rss_feed to read entries.',
