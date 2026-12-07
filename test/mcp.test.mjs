@@ -36,7 +36,7 @@ test('stdio registers all public tools with bounded schemas', async () => {
       search_hacker_news:{required:'query',properties:['kind','limit','page','query','story_id'],limit:[1,10],page:[0,19]},
       search_earthquakes:{required:['start_date','end_date'],properties:['end_date','limit','min_magnitude','start_date'],limit:[1,10],min_magnitude:[0,10]},
       search_github_issues:{required:'repository',properties:['kind','limit','page','query','repository','state'],limit:[1,10],page:[1,100]},
-      get_github_issue_metadata:{required:['repository','issue_number'],properties:['issue_number','repository'],issue_number:[1,2147483647]},
+      get_github_issue_metadata:{required:['repository','issue_number'],properties:['issue_number','reference_page','repository'],issue_number:[1,2147483647]},
       get_paper:{required:'id',properties:['citation_limit','citation_page','id','include_citations','include_references','include_related_identifiers','source'],
         citation_limit:[1,8],citation_page:[1,1000]},
       get_youtube_video:{required:'video',properties:['video']},
