@@ -38,11 +38,11 @@ The server needs a network connection when a tool runs. It reads the publisher p
 
 ## Install and connect
 
-Use Git, Node.js 26 and npm. This release is tested with Node.js 26.7.0 on macOS arm64 and Ubuntu Linux. Clone the [v1.10.0 release](https://github.com/ke-1t/research-hub-mcp/releases/tag/v1.10.0) and install its locked dependencies.
+Use Git, Node.js 26 and npm. This release is tested with Node.js 26.7.0 on macOS arm64 and Ubuntu Linux. Clone the [v1.11.0 release](https://github.com/ke-1t/research-hub-mcp/releases/tag/v1.11.0) and install its locked dependencies.
 
 ```sh
 node -v
-git clone --branch v1.10.0 --depth 1 https://github.com/ke-1t/research-hub-mcp.git
+git clone --branch v1.11.0 --depth 1 https://github.com/ke-1t/research-hub-mcp.git
 cd research-hub-mcp
 npm ci --ignore-scripts
 npm test
@@ -122,6 +122,8 @@ Use `search_papers` with `source: "openalex"` to find indexed works, including c
 Set `include_related_identifiers: true` with `source: "datacite"` in `get_paper` to see deposited relationships from that DOI to datasets, publications or other research outputs. Each relationship keeps the provider's type and target identifier. See [DataCite relationship coverage](docs/providers.md#datacite-relationships).
 
 Set `citation_page: 1` to receive page details. To continue, pass that relation's `next_page` as `citation_page` and keep the same record, relation and `citation_limit`. A call reads one page per requested relation.
+
+For OpenAlex incoming citations, pass an exact OpenAlex W ID, `source: "openalex"`, `include_citations: true` and `citation_page: 1`. Each returned work lists the target in its OpenAlex references. The result covers one page of the OpenAlex default corpus. See [OpenAlex incoming citations](docs/providers.md#openalex-incoming-citations).
 
 Use `search_research_organizations` with an organization name to find ROR candidates, or with a ROR ID or URL to retrieve a specific registry entry.
 
