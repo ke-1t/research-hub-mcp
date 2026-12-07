@@ -29,7 +29,7 @@ Research Hub MCP is a local, read-only stdio server for public feeds, GitHub iss
 | `read_paper` | A bounded excerpt from a Europe PMC article whose identity and CC BY 4.0 license can be verified. |
 | `search_research_organizations` | ROR organization name search or exact lookup by ROR identifier. |
 | `search_earthquakes` | A bounded page of USGS catalog earthquake events for a UTC date range. |
-| `get_package_metadata` | Metadata for one exact public package version on npm, PyPI or crates.io. |
+| `get_package_metadata` | Metadata for one exact public package version, with an optional npm publication-time lookup. |
 | `read_software_advisory` | One exact public OSV advisory with reported package ranges, typed fix references and separate GitHub web references. |
 
 The server needs a network connection when a tool runs. It reads the publisher page, feed or caption URL you supply, or sends the identifier or search terms to the provider listed for that tool. Supply material you are authorized to access and process. See [provider conditions and limits](docs/providers.md) before storing or sharing results.

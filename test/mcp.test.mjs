@@ -19,7 +19,7 @@ test('stdio registers all public tools with bounded schemas', async () => {
     assert.deepEqual(tools.map(tool=>tool.name).sort(),
       ['discover_web_feeds','get_github_issue_metadata','get_package_metadata','get_paper','get_youtube_video','read_bluesky_author_feed','read_bluesky_post','read_bluesky_quotes','read_hacker_news','read_mastodon_account_feed','read_mastodon_status','read_mastodon_tag','read_paper','read_rss_feed','read_software_advisory','read_stack_exchange_question','read_webvtt_captions','read_wikidata_entity','read_wikipedia_page','search_bluesky_actors','search_earthquakes','search_github_issues','search_hacker_news','search_papers','search_research_organizations','search_stack_exchange_questions','search_wikipedia']);
     const expected={
-      get_package_metadata:{required:['ecosystem','name','version'],properties:['ecosystem','name','version']},
+      get_package_metadata:{required:['ecosystem','name','version'],properties:['ecosystem','include_npm_publication_time','name','version']},
       read_software_advisory:{required:'id',properties:['id']},
       discover_web_feeds:{required:'url',properties:['url']},
       read_bluesky_author_feed:{required:'actor',properties:['actor','cursor','limit'],limit:[1,10]},

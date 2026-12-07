@@ -37,7 +37,7 @@ const definitions = {
   get_package_metadata: {
     description:'Read one exact public npm, PyPI or crates.io package version. Reports registry-declared metadata, source link and available version dates. Does not download packages or assess security.',
     schema:z.strictObject({ecosystem:z.enum(['npm','pypi','crates.io']),name:z.string().min(1).max(214),
-      version:z.string().min(1).max(128)}),run:getPackageMetadata,
+      version:z.string().min(1).max(128),include_npm_publication_time:z.boolean().optional()}),run:getPackageMetadata,
   },
   read_software_advisory: {
     description:'Read one public OSV advisory by exact ID. Returns reported ranges, dates, typed fix references and separate GitHub WEB references. Does not infer whether a version is vulnerable or safe.',
