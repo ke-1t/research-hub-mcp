@@ -23,6 +23,7 @@ Research Hub MCP is a local, read-only stdio server for public feeds, GitHub iss
 | `search_wikipedia` | Page candidates and available search descriptions from English or Japanese Wikipedia. |
 | `read_wikipedia_page` | Page identity, latest revision and license, with optional attributed lead excerpt and verified current Wikidata linkage. |
 | `read_wikidata_entity` | Labels, descriptions, sitelinks and revision metadata for one exact Wikidata QID. |
+| `read_wikimedia_commons_file` | File identity, timestamps, and file-specific license and attribution metadata for one Commons file. |
 | `get_youtube_video` | YouTube title and channel for one embeddable video ID or URL, from the provider's oEmbed response. |
 | `read_webvtt_captions` | Up to 10 timestamped cues from an authorized, direct HTTPS WebVTT file. |
 | `search_papers` | Bounded search in Crossref, Europe PMC, DataCite, OpenAlex, or opt-in arXiv. Defaults to Crossref. |
@@ -169,6 +170,8 @@ Use `search_wikipedia` to locate a page in English (`en`) or Japanese (`ja`). Ca
 For a live check of the current Wikipedia-to-Wikidata link, set `include_wikidata_linkage: true` on `read_wikipedia_page`. The response preserves separate revisions for the Wikipedia page and the Wikidata item.
 
 Use `read_wikidata_entity` for an exact QID such as `Q14579` (Linux kernel). It returns structured labels, descriptions and sitelink titles, with the item revision and CC0 provenance. Labels and sitelinks describe the item. They do not independently verify an external claim.
+
+Use `read_wikimedia_commons_file` with an exact `File:` title to inspect the Commons file page, file-specific license, attribution and known restrictions before deciding whether to reuse the media. The tool fetches metadata only. See [Wikimedia Commons scope](docs/providers.md#wikimedia-commons).
 
 ### Web feeds
 

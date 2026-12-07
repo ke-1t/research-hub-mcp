@@ -30,7 +30,7 @@ test('reads one exact Commons file through the fixed metadata-only Action API',a
     assert.deepEqual(Object.fromEntries(url.searchParams),{
       action:'query',titles:'File:Example.svg',prop:'imageinfo|revisions',rvprop:'ids|timestamp',rvlimit:'1',
       iiprop:'timestamp|mime|size|extmetadata',iilimit:'1',
-      iiextmetadatafilter:'ImageDescription|Artist|Credit|Attribution|LicenseShortName|LicenseUrl|UsageTerms|AttributionRequired|Copyrighted|Restrictions',
+      iiextmetadatafilter:'Artist|Credit|Attribution|LicenseShortName|LicenseUrl|UsageTerms|AttributionRequired|Copyrighted|Restrictions',
       iiextmetadatalanguage:'en',format:'json',formatversion:'2',errorformat:'raw',
     });
     assert.ok(options.signal instanceof AbortSignal);
@@ -48,7 +48,7 @@ test('reads one exact Commons file through the fixed metadata-only Action API',a
   assert.equal(result.file_version_uploaded_at,'2026-11-20T12:30:00Z');
   assert.notEqual(result.file_version_uploaded_at,result.page_revision.timestamp);
   assert.deepEqual(result.media,{mime_type:'image/svg+xml',size_bytes:209});
-  assert.deepEqual(result.description,{text:'A synthetic geometric emblem.',source:'commons_extmetadata'});
+  assert.equal(Object.hasOwn(result,'description'),false);
   assert.deepEqual(result.license,{source:'commons_extmetadata',assessment:'observed_only',
     short_name:'Creative Commons Attribution-Share Alike 4.0 International',usage_terms:'CC BY-SA 4.0',
     url:'https://creativecommons.org/licenses/by-sa/4.0/',copyrighted:true});
@@ -107,11 +107,11 @@ test('preserves a file-specific license label without applying a license allowli
 
 test('returns bounded plain-text metadata and marks truncation partial',async()=>{
   const result=await readWikimediaCommonsFile({title:'File:Example.svg'},async()=>response(page({imageinfo:[image({
-    extmetadata:metadata({ImageDescription:{value:`<p>${'D'.repeat(1200)}</p><script>token=fixture</script>`}}),
+    extmetadata:metadata({Artist:{value:`<p>${'D'.repeat(1200)}</p><script>token=fixture</script>`}}),
   })]})));
   assert.equal(result.status,'partial');
-  assert.equal(result.description.text.length,1000);
-  assert.equal(result.description.text.includes('token=fixture'),false);
+  assert.equal(result.attribution.artist.length,1000);
+  assert.equal(result.attribution.artist.includes('token=fixture'),false);
 });
 
 test('records a missing file and sanitized API or HTTP denials',async()=>{
@@ -139,7 +139,7 @@ test('records a missing file and sanitized API or HTTP denials',async()=>{
 test('rejects non-file selectors before a request and distinguishes identity changes',async()=>{
   let calls=0;
   const json=async()=>{calls++;return response();};
-  for(const title of ['Example.svg','File:','File:api_key=fixture-only-value','File:bad\ntitle']){
+  for(const title of ['Example.svg','File:','File:api_key=fixture-only-value','File:bad\ntitle','File:First.svg|File:Other.svg']){
     const result=await readWikimediaCommonsFile({title},json);
     assert.equal(result.error.kind,'invalid_input');
   }

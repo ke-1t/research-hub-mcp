@@ -5,7 +5,7 @@ const endpoint='https://commons.wikimedia.org/w/api.php';
 const userAgent='ResearchHubMCP-Commons/0.1 (https://github.com/ke-1t/research-hub-mcp)';
 const timeoutMs=15_000;
 const maxTextChars=1000;
-const metadataKeys=['ImageDescription','Artist','Credit','Attribution','LicenseShortName','LicenseUrl',
+const metadataKeys=['Artist','Credit','Attribution','LicenseShortName','LicenseUrl',
   'UsageTerms','AttributionRequired','Copyrighted','Restrictions'];
 const schedule=pace(1100);
 const secretLike=/(?:\b(?:api[_ -]?key|access[_ -]?token|authorization|auth|bearer|cookie|password|passwd|secret|session(?:[_ -]?id)?|token)\b\s*[:=]\s*\S+)/i;
@@ -31,7 +31,7 @@ const malformed=()=>new ReaderError('invalid_upstream_response',errorMessages.in
 const plainObject=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
 
 function normalizedFileTitle(value){
-  if(typeof value!=='string'||value.length>255||/[\u0000-\u001f\u007f#]/.test(value)||
+  if(typeof value!=='string'||value.length>255||/[\u0000-\u001f\u007f#|<>{}\[\]]/.test(value)||
       value!==value.trim()||!/^File:/i.test(value)||secretLike.test(value))return null;
   let name=value.slice(5).replaceAll('_',' ');
   if(!name||name!==name.trim()||!/\p{L}|\p{N}/u.test(name))return null;
@@ -177,7 +177,6 @@ function projectFile(data,title){
   const {page,revision,image}=exactPage(data,title);
   const extmetadata=image.extmetadata===undefined?{}:image.extmetadata;
   if(!plainObject(extmetadata))throw malformed();
-  const description=fieldText(extmetadata,'ImageDescription');
   const artist=fieldText(extmetadata,'Artist');
   const credit=fieldText(extmetadata,'Credit');
   const customAttribution=fieldText(extmetadata,'Attribution');
@@ -192,7 +191,7 @@ function projectFile(data,title){
     /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/i.test(image.mime)?image.mime:null;
   const sizeBytes=Number.isSafeInteger(image.size)&&image.size>=0?image.size:null;
   const attributionTruncated=customAttribution.text?customAttribution.truncated:artist.truncated||credit.truncated;
-  const partial=description.truncated||attributionTruncated||
+  const partial=attributionTruncated||
     licenseShortName.truncated||usageTerms.truncated||restrictions.truncated||!uploadedAt||!mimeType||
     sizeBytes===null||!licenseShortName.text||!licenseUrl||
     attributionRequired===null||(attributionRequired&&!(customAttribution.text||artist.text||credit.text));
@@ -201,7 +200,6 @@ function projectFile(data,title){
     retrieved_at:new Date().toISOString(),file:{title:page.title,page_id:page.pageid,source_url:pageUrl(page.title)},
     page_revision:{id:revision.revid,timestamp:revision.timestamp,source_url:revisionUrl(revision.revid)},
     file_version_uploaded_at:uploadedAt,media:{mime_type:mimeType,size_bytes:sizeBytes},
-    description:description.text?{text:description.text,source:'commons_extmetadata'}:null,
     license:{source:'commons_extmetadata',assessment:'observed_only',short_name:licenseShortName.text,
       usage_terms:usageTerms.text,url:licenseUrl,copyrighted},
     attribution:{required:attributionRequired,method:attributionMethod,

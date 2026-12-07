@@ -13,6 +13,7 @@ import { readMastodonAccountFeed, readMastodonStatus, readMastodonTag } from './
 import { readStackExchangeQuestion, searchStackExchangeQuestions } from './stackexchange.mjs';
 import { readWikipediaPage, searchWikipedia } from './wikipedia.mjs';
 import { readWikidataEntity } from './wikidata.mjs';
+import { readWikimediaCommonsFile } from './commons.mjs';
 import { searchResearchOrganizations } from './ror.mjs';
 import { searchEarthquakes } from './earthquakes.mjs';
 import { getGithubIssueMetadata, getGithubTagCommitLineage, searchGithubIssues } from './github.mjs';
@@ -109,6 +110,10 @@ const definitions = {
   search_wikipedia: {
     description:'Find English or Japanese Wikipedia page candidates and available short descriptions from the search API.',
     schema:z.strictObject({query:communityQuery,language:wikipediaLanguage,limit}),run:searchWikipedia,
+  },
+  read_wikimedia_commons_file: {
+    description:'Read metadata and file-specific license and attribution observations for one exact Wikimedia Commons File: title. Does not fetch media or grant permission to reuse it.',
+    schema:z.strictObject({title:z.string().trim().min(1).max(255)}),run:readWikimediaCommonsFile,
   },
   read_wikipedia_page: {
     description:'Read verified Wikipedia page and revision metadata, with optional revision-pinned CC BY-SA lead excerpt and current Wikidata linkage.',
