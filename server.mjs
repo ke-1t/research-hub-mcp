@@ -75,8 +75,9 @@ const definitions = {
     schema:z.strictObject({url,limit:replyLimit}),run:readMastodonStatus,
   },
   read_mastodon_account_feed: {
-    description:'Read one page of public Mastodon posts for an exact account match. Supply profile_url, or both instance_url and acct. Returns up to 10 posts; no continuation cursor.',
-    schema:z.strictObject({profile_url:url.optional(),instance_url:url.optional(),acct:z.string().trim().min(1).max(253).optional(),limit}),
+    description:'Read one bounded page of public Mastodon posts from the matched home account. Pass its next_cursor with the same account and reply filter to continue.',
+    schema:z.strictObject({profile_url:url.optional(),instance_url:url.optional(),acct:z.string().trim().min(1).max(253).optional(),
+      limit,cursor:z.string().regex(/^[1-9]\d{0,39}$/).optional(),exclude_replies:z.boolean().optional()}),
     run:readMastodonAccountFeed,
   },
   read_mastodon_tag: {

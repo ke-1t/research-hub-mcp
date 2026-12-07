@@ -43,13 +43,112 @@ test('Mastodon account feed resolves one exact profile and returns only attribut
   assert.equal(result.posts_returned,2);
   assert.equal(result.limit_reached,true);
   assert.equal(result.omitted_count,3);
-  assert.deepEqual(result.excluded,{non_public:1,reblogs:1,invalid:1,duplicates:0});
+  assert.deepEqual(result.excluded,{non_public:1,reblogs:1,replies:0,invalid:1,duplicates:0});
   assert.equal(result.posts[0].source_id.status_id,'201');
   assert.equal(result.posts[0].author,'alice');
   assert.equal(result.posts[0].source_url,'https://social.example/@alice/201');
   assert.equal(result.posts[0].published_at,'2026-01-02T03:04:05.000Z');
   assert.equal(result.posts[0].content_warning,'CW: fixture warning');
   assert.equal(result.posts[0].visibility,'public');
+  assert.equal(result.exclude_replies,false);
+  assert.equal(result.pagination_status,'unknown');
+});
+
+test('Mastodon account feed uses only a validated local max_id from Link rel next',async()=>{
+  const calls=[];
+  const reply=accountRow(201);reply.in_reply_to_id='100';
+  const result=await readMastodonAccountFeed({profile_url:'https://social.example/@alice/',limit:2},async(request,options)=>{
+    calls.push({request,options});
+    if(request.pathname==='/api/v1/accounts/lookup')return account;
+    assert.equal(options.withLink,true);
+    return {data:[reply,accountRow(202)],link:
+      '<https://social.example/api/v1/accounts/55/statuses?limit=2&max_id=198&exclude_reblogs=true>; rel="next", '+
+      '<https://social.example/api/v1/accounts/55/statuses?limit=2&since_id=201>; rel="prev"'};
+  });
+  assert.equal(calls.length,2);
+  assert.equal(result.pagination_status,'available');
+  assert.equal(result.next_cursor,'198');
+  assert.equal(result.posts[0].parent_id.instance_url,'https://social.example');
+  assert.equal(result.posts[0].parent_id.status_id,'100');
+  assert.equal(JSON.stringify(result).includes('/api/v1/accounts/55/statuses?'),false);
+
+  const next=await readMastodonAccountFeed({profile_url:'https://social.example/@alice/',limit:2,cursor:result.next_cursor},async(request,options)=>{
+    if(request.pathname==='/api/v1/accounts/lookup')return account;
+    assert.equal(options.withLink,true);
+    assert.equal(request.origin,'https://social.example');
+    assert.equal(request.pathname,'/api/v1/accounts/55/statuses');
+    assert.deepEqual(Object.fromEntries(request.searchParams),{
+      limit:'2',exclude_reblogs:'true',max_id:'198',
+    });
+    return {data:[accountRow(197)],link:null};
+  });
+  assert.equal(next.pagination_status,'complete');
+  assert.equal('next_cursor' in next,false);
+  assert.equal(next.posts[0].source_id.status_id,'197');
+});
+
+test('Mastodon account feed never follows an untrusted next URL',async()=>{
+  const path='/api/v1/accounts/55/statuses';
+  const targets=[
+    'https://elsewhere.example'+path+'?max_id=98',
+    'https://social.example/api/v1/accounts/56/statuses?max_id=98',
+    'https://social.example'+path,
+    'https://social.example'+path+'?max_id=0',
+    'https://social.example'+path+'?max_id=98&max_id=97',
+    'https://social.example'+path+'?max_id=98',
+    'https://social.example:8443'+path+'?max_id=97',
+  ];
+  for(const target of targets){
+    const calls=[];
+    const result=await readMastodonAccountFeed({profile_url:'https://social.example/@alice/',cursor:'98'},async request=>{
+      calls.push(request.href);
+      if(request.pathname==='/api/v1/accounts/lookup')return account;
+      return {data:[accountRow(97)],link:`<${target}>; rel="next"`};
+    });
+    assert.equal(result.pagination_status,'invalid',target);
+    assert.equal('next_cursor' in result,false,target);
+    assert.equal(calls.length,2,target);
+    assert.ok(calls.every(value=>value.startsWith('https://social.example/')),target);
+  }
+});
+
+test('Mastodon account feed validates cursors and makes reply exclusion explicit',async()=>{
+  let calls=0;
+  for(const cursor of ['https://social.example/api/v1/accounts/55/statuses?max_id=98','0','01','abc']){
+    await assert.rejects(readMastodonAccountFeed({profile_url:'https://social.example/@alice/',cursor},async()=>{
+      calls++;assert.fail('Unexpected provider call');
+    }),{kind:'invalid_input'});
+  }
+  const reply=accountRow(202);reply.in_reply_to_id='100';
+  reply.in_reply_to_account_id='77';
+  const selfReply=accountRow(204);selfReply.in_reply_to_id='100';selfReply.in_reply_to_account_id='55';
+  const result=await readMastodonAccountFeed({profile_url:'https://social.example/@alice/',exclude_replies:true},async(request,options)=>{
+    calls++;
+    if(request.pathname==='/api/v1/accounts/lookup')return account;
+    assert.equal(options.withLink,true);
+    assert.equal(request.searchParams.get('exclude_replies'),'true');
+    return {data:[reply,selfReply,accountRow(203)],link:null};
+  });
+  assert.equal(calls,2);
+  assert.equal(result.exclude_replies,true);
+  assert.equal(result.status,'partial');
+  assert.equal(result.omitted_count,1);
+  assert.equal(result.excluded.replies,1);
+  assert.deepEqual(result.posts.map(post=>post.source_id.status_id),['204','203']);
+  assert.equal(result.posts[0].parent_id.status_id,'100');
+});
+
+test('Mastodon account feed distinguishes an empty page from unknown or complete pagination',async()=>{
+  const read=async(page)=>readMastodonAccountFeed({profile_url:'https://social.example/@alice/'},async request=>{
+    if(request.pathname==='/api/v1/accounts/lookup')return account;
+    return page;
+  });
+  const unknown=await read([]);
+  assert.equal(unknown.status,'empty');
+  assert.equal(unknown.pagination_status,'unknown');
+  const complete=await read({data:[],link:null});
+  assert.equal(complete.status,'empty');
+  assert.equal(complete.pagination_status,'complete');
 });
 
 test('Mastodon account feed resolves an exact acct on the explicit instance',async()=>{
