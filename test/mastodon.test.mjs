@@ -95,27 +95,25 @@ test('uses exact lookup for a short profile name on a distinct public web domain
   }
 });
 
-test('compares Mastodon handles in normalized IDNA form',async()=>{
+test('normalizes an internationalized handle resolving on its home instance',async()=>{
   for(const acct of ['alice@bücher.example','alice@xn--bcher-kva.example']){
     const result=await readMastodonAccountFeed({instance_url:'https://social.example',acct},async url=>{
       if(url.pathname!=='/api/v1/accounts/lookup')return [];
       assert.equal(url.searchParams.get('acct'),'alice@xn--bcher-kva.example');
-      return {id:'55',acct:'alice@bücher.example',url:'https://xn--bcher-kva.example/@alice'};
+      return {id:'55',acct:'alice',url:'https://social.example/@alice/'};
     });
-    assert.equal(result.account.acct,'alice@bücher.example');
+    assert.equal(result.account.acct,'alice');
+    assert.equal(result.source_url,'https://social.example/@alice/');
   }
 });
 
-test('uses the qualified account for identity when a remote profile has a different web path',async()=>{
-  const result=await readMastodonAccountFeed({instance_url:'https://social.example',acct:'alice@remote.example'},async url=>{
+test('returns unsupported coverage for an account mirrored from another instance',async()=>{
+  await assert.rejects(readMastodonAccountFeed({instance_url:'https://social.example',acct:'alice@remote.example'},async url=>{
     assert.equal(url.origin,'https://social.example');
     if(url.pathname==='/api/v1/accounts/lookup')return {id:'55',acct:'alice@remote.example',
       url:'https://profiles.example/people/alice-photography'};
-    assert.equal(url.pathname,'/api/v1/accounts/55/statuses');
-    return [];
-  });
-  assert.equal(result.source_url,'https://profiles.example/people/alice-photography');
-  assert.equal(result.status,'empty');
+    assert.fail('A remote mirrored timeline should not be requested');
+  }),{kind:'unsupported_record'});
 });
 
 test('Mastodon account feed refuses approximate identities and unsafe inputs',async()=>{

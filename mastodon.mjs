@@ -220,7 +220,7 @@ function accountInput(args){
     const instance=publicUrl(args.profile_url);
     const profile=canonicalAccountUrl(instance.href);
     if(!profile||profile.key.domain!==null)throw invalidAccount();
-    return {instance,key:profile.key,profile};
+    return {instance,key:profile.key};
   }
   if(!hasInstance||!hasAcct||args.instance_url.includes('#'))throw invalidAccount();
   const instance=publicUrl(args.instance_url);
@@ -230,41 +230,19 @@ function accountInput(args){
   return {instance,key};
 }
 
-function publicAccountProfile(value){
+function canonicalAccountUrl(value){
   if(typeof value!=='string'||value.includes('#'))return null;
   try{
     const url=publicUrl(value);
-    if(url.search||url.pathname==='/')return null;
-    url.pathname=url.pathname.replace(/\/$/,'');
-    return url;
-  }catch{return null;}
-}
-
-function canonicalAccountUrl(value){
-  const url=publicAccountProfile(value);
-  const match=url&&/^\/@([^/]+)$/.exec(url.pathname);
-  if(!match)return null;
-  try{
+    const match=/^\/@([^/]+)\/?$/.exec(url.pathname);
+    if(url.search||!match)return null;
     const slug=decodeURIComponent(match[1]);
     const key=slug.startsWith('@')?null:accountKey(slug);
     return key?{href:url.href,origin:url.origin,key}:null;
   }catch{return null;}
 }
 
-function accountMatches(actual,profile,input){
-  const {key,instance}=input;
-  if(actual.name!==key.name)return false;
-  if(input.profile||actual.domain===null){
-    const canonical=canonicalAccountUrl(profile.href);
-    if(!canonical||canonical.origin!==instance.origin||
-       canonical.key.name!==key.name||canonical.key.domain!==null)return false;
-  }
-  // An exact qualified lookup of a local account can return a short acct when WEB_DOMAIN differs.
-  if(actual.domain===null)return profile.origin===instance.origin;
-  return actual.domain===key.domain;
-}
-
-/** Read one bounded page of public posts for an exactly matched Mastodon account. */
+/** Read one bounded page of public posts from a verified account's home instance. */
 export async function readMastodonAccountFeed(args,fetch=getJson){
   const limit=args?.limit??5;
   if(!Number.isInteger(limit)||limit<1||limit>10)throw invalidAccount();
@@ -274,10 +252,14 @@ export async function readMastodonAccountFeed(args,fetch=getJson){
   const lookupUrl=new URL('/api/v1/accounts/lookup',instance);
   lookupUrl.searchParams.set('acct',input.key.domain?input.key.name+'@'+input.key.domain:input.key.name);
   const account=await requestJson(lookupUrl,fetch,signal);
-  const profile=publicAccountProfile(account?.url);
   const actual=accountKey(account?.acct);
-  if(typeof account?.id!=='string'||!accountIdPattern.test(account.id)||!actual||!profile)throw malformed();
-  if(!accountMatches(actual,profile,input))throw new ReaderError('identity_mismatch','Mastodon returned a different account identity.');
+  if(typeof account?.id!=='string'||!accountIdPattern.test(account.id)||!actual)throw malformed();
+  if(actual.domain!==null)throw new ReaderError('unsupported_record','Use the Mastodon account\'s own instance and canonical profile URL.');
+  const profile=canonicalAccountUrl(account.url);
+  if(!profile||profile.origin!==instance.origin||profile.key.domain!==null||
+     profile.key.name!==input.key.name||actual.name!==input.key.name){
+    throw new ReaderError('identity_mismatch','Mastodon returned a different account identity.');
+  }
 
   const timelineUrl=new URL(`/api/v1/accounts/${encodeURIComponent(account.id)}/statuses`,instance);
   timelineUrl.search=new URLSearchParams({limit:String(limit),exclude_reblogs:'true'}).toString();
