@@ -240,7 +240,7 @@ test('resolves an exact lightweight tag and reports its full-SHA ancestry and me
   assert.equal(result.repository_is_fork,false);
 });
 
-test('dereferences annotated tag objects to the exact commit before comparing',async()=>{
+test('dereferences an annotated tag alias by the exact object SHA',async()=>{
   const tag='v1.0.0';
   const tagObjectSha='c'.repeat(40);
   const commitSha='d'.repeat(40);
@@ -249,7 +249,7 @@ test('dereferences annotated tag objects to the exact commit before comparing',a
     urls.push(url.href);
     if(url.href===apiRepository)return repoMetadata;
     if(url.pathname.endsWith('/git/ref/tags/v1.0.0'))return tagReference(tag,{type:'tag',sha:tagObjectSha});
-    if(url.pathname.endsWith(`/git/tags/${tagObjectSha}`))return {sha:tagObjectSha,tag,
+    if(url.pathname.endsWith(`/git/tags/${tagObjectSha}`))return {sha:tagObjectSha,tag:'original-tag',
       url:`${apiRepository}/git/tags/${tagObjectSha}`,
       object:{type:'commit',sha:commitSha,url:`${apiRepository}/git/commits/${commitSha}`}};
     if(url.pathname.includes('/compare/'))return compareFixture(commitSha,commitSha,{status:'identical',ahead_by:0,behind_by:0});
@@ -260,7 +260,7 @@ test('dereferences annotated tag objects to the exact commit before comparing',a
   assert.equal(result.status,'ok');
   assert.equal(result.tag_ref.object_type,'tag');
   assert.equal(result.tag_commit_sha,commitSha);
-  assert.deepEqual(result.tag_objects,[{name:tag,sha:tagObjectSha,object_type:'commit',object_sha:commitSha}]);
+  assert.deepEqual(result.tag_objects,[{name:'original-tag',sha:tagObjectSha,object_type:'commit',object_sha:commitSha}]);
   assert.equal(result.ancestry.status,'same_commit');
 });
 
@@ -307,6 +307,8 @@ test('keeps missing tag and comparison failures distinct from negative ancestry'
   });
   assert.equal(absent.status,'not_found');
   assert.equal(absent.tag_status,'not_found');
+  assert.equal(absent.error.kind,'not_found');
+  assert.equal(absent.error.upstream_status,404);
   assert.equal(absent.ancestry.status,'unavailable');
 
   const tagSha='b'.repeat(40);
