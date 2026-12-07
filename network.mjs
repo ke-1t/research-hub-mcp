@@ -251,30 +251,35 @@ export async function getBytes(url, {signal, accept, readBadRequest=false, decom
   return requestBytes(url,{signal,accept,readBadRequest,decompress,userAgent});
 }
 
+export function decodeJsonResponse(body, contentType, source='The source') {
+  const mediaType = typeof contentType==='string' ? contentType.split(';',1)[0].trim() : '';
+  if (!body || !/^application\/(?:json|[\w.+-]+\+json)$/i.test(mediaType)) {
+    throw new ReaderError('invalid_upstream_response',`${source} did not return JSON.`);
+  }
+  try {
+    return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(body));
+  } catch {
+    throw new ReaderError('invalid_upstream_response',`${source} returned malformed JSON.`);
+  }
+}
+
 export async function queryOsvVersion(input={}, {signal}={}) {
   const body=buildOsvQueryBody(input);
   signal??=AbortSignal.timeout(25_000);
   const response=await requestBytes(new URL(osvQueryUrl),{signal,returnRedirects:false,
     jsonBody:JSON.stringify(body),userAgent:'ResearchHubMCP/0.1 (public content reader)'});
-  if(!response.body||!/^application\/(?:json|[\w.+-]+\+json)\b/i.test(response.type)){
-    throw new ReaderError('invalid_upstream_response','OSV did not return JSON.');
-  }
-  try{return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(response.body));}
-  catch{throw new ReaderError('invalid_upstream_response','OSV returned malformed JSON.');}
+  return decodeJsonResponse(response.body,response.type,'OSV');
 }
 
 export async function getJson(url, {mapBadRequest,mapRedirect,withLink=false,...options} = {}) {
   const response = await getBytes(url,{...options,readBadRequest:Boolean(mapBadRequest)});
   if(response.location&&mapRedirect)throw mapRedirect(response.status,response.location);
-  if (response.location || !response.body || !/^application\/(?:json|[\w.+-]+\+json)\b/i.test(response.type)) {
-    if(response.status===400)checkStatus(response.status);
-    throw new ReaderError('invalid_upstream_response','The source did not return JSON.');
-  }
+  if (response.location) throw new ReaderError('invalid_upstream_response','The source did not return JSON.');
   let data;
-  try { data=JSON.parse(response.body.toString('utf8')); }
-  catch {
+  try { data=decodeJsonResponse(response.body,response.type); }
+  catch(error) {
     if(response.status===400)checkStatus(response.status);
-    throw new ReaderError('invalid_upstream_response','The source returned malformed JSON.');
+    throw error;
   }
   if(response.status===400){
     const error=mapBadRequest(data);

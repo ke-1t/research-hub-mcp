@@ -77,6 +77,18 @@ test('reports alias omissions and duplicates without silently treating them as c
   assert.equal(malformedAliases.alias_omitted_count,1);
 });
 
+test('preserves an explicit OSV infinity limit without accepting it as a fix',async()=>{
+  const read=events=>readSoftwareAdvisory({id},async()=>({...sample,
+    affected:[{package:{ecosystem:'npm',name:'fixture'},ranges:[{type:'SEMVER',events}]}],
+  }));
+  const openEnded=await read([{introduced:'1.0.0'},{limit:'*'}]);
+  assert.equal(openEnded.status,'ok');
+  assert.deepEqual(openEnded.affected[0].ranges[0].events,[{introduced:'1.0.0'},{limit:'*'}]);
+  const invalid=await read([{introduced:'1.0.0'},{fixed:'*'}]);
+  assert.equal(invalid.status,'partial');
+  assert.equal(invalid.invalid_count,1);
+});
+
 test('preserves affected ranges and flags contradictory OSV event timelines',async()=>{
   const affected=[{package:{ecosystem:'npm',name:'fixture'},ranges:[
     {type:'UNKNOWN',events:[]},
