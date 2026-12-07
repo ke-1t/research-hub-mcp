@@ -14,6 +14,7 @@ Use this server for individual, authorized lookups. Public access does not grant
 | Bluesky | Post identifier, author handle/DID, quote target, or account search query sent to the official public AppView. | One post with up to 20 replies and depth 3, one author page of up to 10 feed entries, up to 10 quote posts on one page, or up to 10 account candidates. Image and video URLs are references only. [Official API](https://endpoints.bsky.app/) · [Rate limits](https://bsky.network/docs/rate-limits/) · [Bluesky Terms of Service](https://bsky.social/about/support/tos) |
 | Mastodon | An explicit status permalink or instance origin and hashtag. Research Hub uses the named instance's anonymous REST endpoints. | One public status with at most 20 verified replies, or one local tag page up to 10 posts. |
 | Stack Exchange | A title query or question ID, an API site parameter, and page or sample size sent to API v2.3. | Up to 10 title hits, one question with at most 10 answers, and at most five optional question comments. |
+| Wikimedia | Search or exact title sent to the English or Japanese Wikipedia MediaWiki REST API with an identified User-Agent. | Up to 10 candidates, one page with the latest revision and license, and an optional attributed lead excerpt. |
 
 ## Publisher feed discovery
 
@@ -62,6 +63,14 @@ The tag reader requests one local timeline page from the specified instance, res
 An excerpt is plain text from the returned post, with a 1,200-character cap. Each excerpt carries its post permalink, public author and author link, and the CC BY-SA version reported by the API. Keep that attribution and identify Stack Exchange in client displays. Missing author or license information makes an excerpt unavailable. The question's accepted-answer ID and each answer's acceptance flag are separate from score. A failed answers or comments request leaves the question available as `partial`.
 
 The server sends no key or access token. It honors method-specific `backoff` on successful and throttled responses, reports the available quota, and reuses identical responses for one minute to respect the API's duplicate-request guidance. A cache hit retains the earlier provider retrieval time for that data. [API documentation](https://api.stackexchange.com/docs) · [Rate limits](https://api.stackexchange.com/docs/throttle) · [API terms and attribution](https://stackoverflow.com/legal/api-terms-of-use) · [Post licensing](https://stackoverflow.com/help/licensing)
+
+## Wikimedia
+
+`search_wikipedia` uses MediaWiki REST search on English or Japanese Wikipedia. It returns page candidates and available search descriptions. The response identifies the Wikipedia API as the source of these descriptions. The API can return locally edited descriptions and does not identify their individual origin or license. The reader omits search snippets and thumbnail references.
+
+`read_wikipedia_page` checks the requested page title against the returned canonical key. It follows at most one official title normalization within the same language edition and REST route, using the same timeout. It returns separate latest-revision and retrieval timestamps. With `include_excerpt: true`, it requests the official HTML representation once, checks for a supported CC BY-SA license, and extracts up to 1,000 characters of plain text from the lead. The response includes a revision URL, contributor history and the license for attribution. It omits media, later sections and reference formatting. Some pages exceed the 1 MiB transport cap or supply no usable licensed lead. Metadata-only calls use the smaller `bare` response. A bounded encyclopedia excerpt reflects the cited revision.
+
+The client identifies itself with a project contact URL, spaces requests per process, and reports provider denial or throttling without trying alternate hosts. [REST API reference](https://www.mediawiki.org/wiki/API:REST_API/Reference) · [Wikimedia API usage guidelines](https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_API_Usage_Guidelines) · [Wikimedia terms](https://foundation.wikimedia.org/wiki/TOU) · [Wikipedia short descriptions](https://en.wikipedia.org/wiki/Wikipedia:Short_description)
 
 ## Publisher captions
 
