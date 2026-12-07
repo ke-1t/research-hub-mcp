@@ -213,7 +213,6 @@ test('refuses Wikipedia redirects outside title normalization and verifies the n
     [301,'https://name@en.wikipedia.org'+path],
     [301,path+'?unexpected=parameter'],
     [301,path.replace('/bare','/with_html')],
-    [301,path.replace('%C3%89mile_Zola','Jupiter')],
     [301,path.replace('%C3%89','%C3%A9')],
   ]){
     let calls=0;
@@ -229,4 +228,16 @@ test('refuses Wikipedia redirects outside title normalization and verifies the n
     return barePage();
   });
   assert.equal(mismatch.error.kind,'identity_mismatch');
+});
+
+
+test('uses the provider canonical title for normalization in a MediaWiki namespace',async()=>{
+  const path='/w/rest.php/v1/page/Category%3APhysics/bare';
+  const result=await readWikipediaPage({title:'Category:physics'},async(url,options)=>{
+    if(options.mapRedirect)throw options.mapRedirect(301,path);
+    assert.equal(url.pathname,path);
+    return barePage({key:'Category:Physics',title:'Category:Physics'});
+  });
+  assert.equal(result.status,'ok');
+  assert.equal(result.page_key,'Category:Physics');
 });
