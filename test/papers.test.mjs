@@ -235,6 +235,141 @@ test('status cross-check rejects mismatched provider identities and invalid scop
   assert.equal((await noRequests.getPaper({id:doi,include_europe_pmc_status:true})).error.kind,'invalid_input');
 });
 
+test('OpenAlex incoming citations require exact referenced-work membership and stay one page',async()=>{
+  const work='W123456';
+  const targetUrl='https://openalex.org/'+work;
+  const metadata={id:targetUrl,doi:'https://doi.org/'+doi,title:'Synthetic target',
+    ids:{doi:'https://doi.org/'+doi},cited_by_count:2,is_retracted:false};
+  let calls=0;
+  const c=createPaperClient({json:async url=>{
+    calls++;
+    assert.equal(url.origin,'https://api.openalex.org');
+    if(calls===1){
+      assert.equal(url.pathname,'/works/'+work);
+      assert.equal(url.searchParams.get('select'),'id,doi,title,publication_year,primary_location,type,cited_by_count,authorships,is_retracted,ids');
+      return metadata;
+    }
+    assert.equal(url.pathname,'/works');
+    assert.equal(url.searchParams.get('filter'),'cites:'+work);
+    assert.equal(url.searchParams.get('per_page'),'2');
+    assert.equal(url.searchParams.get('select'),'id,doi,referenced_works,cited_by_count');
+    assert.equal(url.searchParams.has('page'),false);
+    return {meta:{count:2},results:[
+      {id:'https://openalex.org/W765432',doi:'https://doi.org/10.1234/citing.1',
+        referenced_works:[targetUrl],cited_by_count:3},
+      {id:'https://openalex.org/W765433',doi:null,referenced_works:[targetUrl],cited_by_count:0},
+    ]};
+  },intervals:{crossref:0,europe_pmc:0,openalex:0}});
+  const result=await c.getPaper({id:work,source:'openalex',include_citations:true,citation_limit:2});
+  assert.equal(calls,2);
+  assert.equal(result.status,'ok');
+  assert.equal(result.record.ids.openalex,work);
+  const relation=result.relations.citations;
+  assert.equal(relation.status,'ok');
+  assert.equal(relation.provider,'openalex');
+  assert.equal(relation.relation,'citations');
+  assert.equal(relation.source_url,
+    'https://api.openalex.org/works?filter=cites%3AW123456&per_page=2&select=id%2Cdoi%2Creferenced_works%2Ccited_by_count');
+  assert.deepEqual(relation.target,{source:'openalex',id:work,source_url:targetUrl});
+  assert.equal(relation.total,2);
+  assert.equal(relation.returned_count,2);
+  assert.equal(relation.invalid_count,0);
+  assert.equal(relation.unverified_count,0);
+  assert.equal(relation.truncated,false);
+  assert.deepEqual(relation.items,[
+    {source_id:'W765432',source_url:'https://openalex.org/W765432',target_id:work,
+      doi:'10.1234/citing.1',cited_by_count:3},
+    {source_id:'W765433',source_url:'https://openalex.org/W765433',target_id:work,
+      doi:null,cited_by_count:0},
+  ]);
+});
+
+test('OpenAlex citation pages expose continuation and omit rows without exact membership',async()=>{
+  const work='W123456';
+  const targetUrl='https://openalex.org/'+work;
+  let calls=0;
+  const c=createPaperClient({json:async url=>{
+    calls++;
+    if(calls===1)return {id:targetUrl,doi:'https://doi.org/'+doi,ids:{doi:'https://doi.org/'+doi}};
+    assert.equal(url.searchParams.get('filter'),'cites:'+work);
+    assert.equal(url.searchParams.get('page'),'2');
+    assert.equal(url.searchParams.get('per_page'),'3');
+    return {meta:{count:7},results:[
+      {id:'https://openalex.org/W765432',doi:null,referenced_works:[targetUrl],cited_by_count:1},
+      {id:'https://openalex.org/W765433',doi:null,referenced_works:['https://openalex.org/W999'],cited_by_count:0},
+      {id:targetUrl,doi:null,referenced_works:[targetUrl],cited_by_count:0},
+    ]};
+  },intervals:{crossref:0,europe_pmc:0,openalex:0}});
+  const result=await c.getPaper({id:work,source:'openalex',include_citations:true,citation_limit:3,citation_page:2});
+  assert.equal(calls,2);
+  assert.equal(result.status,'partial');
+  const relation=result.relations.citations;
+  assert.equal(relation.status,'partial');
+  assert.equal(relation.page,2);
+  assert.equal(relation.next_page,3);
+  assert.equal(relation.total,7);
+  assert.equal(relation.source_url,
+    'https://api.openalex.org/works?filter=cites%3AW123456&per_page=3&select=id%2Cdoi%2Creferenced_works%2Ccited_by_count&page=2');
+  assert.notEqual(relation.source_url,relation.target.source_url);
+  assert.equal(relation.returned_count,1);
+  assert.equal(relation.invalid_count,1);
+  assert.equal(relation.unverified_count,1);
+  assert.equal(relation.truncated,true);
+  assert.deepEqual(relation.items.map(item=>[item.source_id,item.target_id]),[['W765432',work]]);
+});
+
+test('OpenAlex citation empty and request errors retain exact metadata; other selectors stay ineligible',async()=>{
+  const work='W123456';
+  const targetUrl='https://openalex.org/'+work;
+  const metadata={id:targetUrl,doi:'https://doi.org/'+doi,ids:{doi:'https://doi.org/'+doi}};
+  let emptyCalls=0;
+  const empty=createPaperClient({json:async()=>++emptyCalls===1?metadata:{meta:{count:0},results:[]},
+    intervals:{crossref:0,europe_pmc:0,openalex:0}});
+  const noCitations=await empty.getPaper({id:work,source:'openalex',include_citations:true});
+  assert.equal(noCitations.status,'ok');
+  assert.equal(noCitations.relations.citations.status,'empty');
+  assert.equal(noCitations.relations.citations.total,0);
+  assert.deepEqual(noCitations.relations.citations.items,[]);
+  assert.equal(emptyCalls,2);
+
+  let timedCalls=0;
+  const timed=createPaperClient({json:async()=>++timedCalls===1?metadata:{meta:{count:2,timed_out:true},results:[
+    {id:'https://openalex.org/W765432',doi:null,referenced_works:[targetUrl],cited_by_count:1},
+    {id:'https://openalex.org/W765433',doi:null,referenced_works:[targetUrl],cited_by_count:0},
+  ]},intervals:{crossref:0,europe_pmc:0,openalex:0}});
+  const incomplete=await timed.getPaper({id:work,source:'openalex',include_citations:true,citation_limit:2});
+  assert.equal(incomplete.status,'partial');
+  assert.equal(incomplete.relations.citations.status,'partial');
+  assert.equal(incomplete.relations.citations.provider_timed_out,true);
+  assert.equal(incomplete.relations.citations.truncated,true);
+
+  let failedCalls=0;
+  const failed=createPaperClient({json:async()=>{
+    if(++failedCalls===1)return metadata;
+    throw new ReaderError('rate_limited','Limit reached.',429);
+  },intervals:{crossref:0,europe_pmc:0,openalex:0}});
+  const partial=await failed.getPaper({id:work,source:'openalex',include_citations:true});
+  assert.equal(failedCalls,2);
+  assert.equal(partial.status,'partial');
+  assert.equal(partial.record.ids.openalex,work);
+  assert.equal(partial.relations.citations.status,'error');
+  assert.equal(partial.relations.citations.source_url,
+    'https://api.openalex.org/works?filter=cites%3AW123456&per_page=4&select=id%2Cdoi%2Creferenced_works%2Ccited_by_count');
+  assert.equal(partial.relations.citations.error.kind,'rate_limited');
+  assert.equal(partial.relations.citations.error.upstream_status,429);
+
+  let ineligibleCalls=0;
+  const ineligible=createPaperClient({json:async()=>{ineligibleCalls++;return metadata;},
+    intervals:{crossref:0,europe_pmc:0,openalex:0}});
+  const wrongId=await ineligible.getPaper({id:doi,source:'openalex',include_citations:true});
+  assert.equal(wrongId.error.kind,'invalid_input');
+  assert.match(wrongId.error.message,/OpenAlex W ID.*include_references/);
+  const references=await ineligible.getPaper({id:work,source:'openalex',include_references:true});
+  assert.equal(references.error.kind,'invalid_input');
+  assert.match(references.error.message,/OpenAlex W ID.*include_references/);
+  assert.equal(ineligibleCalls,0);
+});
+
 test('a genuine zero, provider throttle and the PubMed search alias stay distinct',async()=>{
   let crossrefCalls=0;
   let epCalls=0;

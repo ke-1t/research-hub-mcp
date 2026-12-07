@@ -9,6 +9,7 @@ const europePmcUrl = 'https://www.ebi.ac.uk/europepmc/webservices/rest/search';
 const dataciteUrl = 'https://api.datacite.org/dois';
 const openAlexUrl = 'https://api.openalex.org/works';
 const openAlexFields = 'id,doi,title,publication_year,primary_location,type,cited_by_count,authorships,is_retracted';
+const openAlexCitationFields = 'id,doi,referenced_works,cited_by_count';
 const openAlexWorkUrl = /^https:\/\/openalex\.org\/W[1-9]\d{0,19}$/;
 const openAlexLookupId = /^(?:https:\/\/openalex\.org\/)?(W[1-9]\d{0,19})$/i;
 const openAlexPmid = /^https:\/\/pubmed\.ncbi\.nlm\.nih\.gov\/([1-9]\d{0,15})\/?$/i;
@@ -182,6 +183,70 @@ function openAlexRecord(item,{withExternalIds=false}={}) {
     publication_dates:Number.isInteger(year)&&year>=1&&year<=9999?[{kind:'publication_year',parts:[year]}]:[],
     editorial:notices,
   });
+}
+
+async function readOpenAlexCitations({work,limit=4,page,signal},request) {
+  const targetUrl='https://openalex.org/'+work;
+  let endpointUrl;
+  const errorResult=error=>({status:'error',provider:'openalex',relation:'citations',
+    ...(endpointUrl?{source_url:endpointUrl}:{}),
+    target:{source:'openalex',id:work,source_url:targetUrl},retrieved_at:now(),error:failure(error)});
+  try{
+    if(!/^W[1-9]\d{0,19}$/.test(work)||!Number.isSafeInteger(limit)||limit<1||limit>8||
+        (page!==undefined&&(!Number.isSafeInteger(page)||page<1||page>1000))||typeof request!=='function'){
+      throw new ReaderError('invalid_input','Supply an OpenAlex work ID, a citation limit from 1 to 8 and a page from 1 to 1000.');
+    }
+    const params={filter:'cites:'+work,per_page:String(limit),select:openAlexCitationFields};
+    if(page!==undefined)params.page=String(page);
+    const url=new URL(openAlexUrl);
+    url.search=new URLSearchParams(params).toString();
+    endpointUrl=url.href;
+    const data=await request(url,{signal});
+    const rows=data?.results;
+    const total=data?.meta?.count;
+    const provider_timed_out=data?.meta?.timed_out===true;
+    if(!Array.isArray(rows)||rows.length>limit||!Number.isSafeInteger(total)||total<rows.length)throw bad();
+    const selectedPage=page??1;
+    const offset=(selectedPage-1)*limit;
+    const expectedCount=Math.max(0,Math.min(limit,total-offset));
+    if(rows.length>expectedCount)throw bad();
+
+    const items=[];
+    const sourceIds=new Set();
+    let invalid_count=0;
+    let unverified_count=0;
+    for(const row of rows){
+      if(typeof row?.id!=='string'||!openAlexWorkUrl.test(row.id)){
+        invalid_count++;
+        continue;
+      }
+      const sourceId=row.id.slice('https://openalex.org/'.length);
+      if(sourceId===work||!Array.isArray(row.referenced_works)){
+        invalid_count++;
+        continue;
+      }
+      if(!row.referenced_works.includes(targetUrl)){
+        unverified_count++;
+        continue;
+      }
+      const citing=openAlexRecord(row);
+      if(sourceIds.has(sourceId)){
+        invalid_count++;
+        continue;
+      }
+      sourceIds.add(sourceId);
+      items.push({source_id:sourceId,source_url:citing.source_url,target_id:work,
+        doi:citing.ids.doi,cited_by_count:citing.cited_by_count});
+    }
+    const truncated=provider_timed_out||total>offset+rows.length;
+    const status=provider_timed_out?'partial':total===0||(expectedCount===0&&rows.length===0)?'empty':
+      truncated||rows.length<expectedCount||invalid_count||unverified_count?'partial':'ok';
+    return {status,provider:'openalex',relation:'citations',
+      source_url:endpointUrl,target:{source:'openalex',id:work,source_url:targetUrl},total,limit,
+      returned_count:items.length,invalid_count,unverified_count,truncated,provider_timed_out,
+      ...(page!==undefined?{page,next_page:page<1000&&rows.length===limit&&offset+rows.length<total?page+1:null}:{}),
+      items,retrieved_at:now()};
+  }catch(error){return errorResult(error);}
 }
 
 function dataciteArxivIdentifier(value) {
@@ -514,11 +579,15 @@ export function createPaperClient({json=getJson,bytes=getBytes,arxivEnabled=proc
       }
       if(citation_page!==undefined&&!kinds.length)
         throw new ReaderError('invalid_input','Use citation_page with include_references or include_citations.');
-      if(kinds.length&&((source&&source!=='europe_pmc')||(!pmidPattern.test(pmid)&&!pmcid))){
-        throw new ReaderError('invalid_input','Europe PMC relationship lookups require a PMID or PMCID.');
+      const openAlexWork=source==='openalex'?openAlexLookupId.exec(input)?.[1].toUpperCase():null;
+      const openAlexCitation=source==='openalex'&&include_citations&&!include_references&&Boolean(openAlexWork);
+      if(kinds.length&&!openAlexCitation&&((source&&source!=='europe_pmc')||(!pmidPattern.test(pmid)&&!pmcid))){
+        throw new ReaderError('invalid_input',source==='openalex'
+          ?'OpenAlex citations require an exact OpenAlex W ID and do not support include_references.'
+          :'Europe PMC relationship lookups require a PMID or PMCID.');
       }
       if(source==='openalex'){
-        const work=openAlexLookupId.exec(input)?.[1].toUpperCase();
+        const work=openAlexWork;
         const key=work?'openalex':pmcid?'pmcid':pmidPattern.test(pmid)?'pmid':doi?'doi':null;
         if(!key)throw new ReaderError('invalid_input','Use a DOI, PMID, PMCID or OpenAlex work ID.');
         const value=work??pmcid??(key==='pmid'?pmid:doi);
@@ -527,6 +596,12 @@ export function createPaperClient({json=getJson,bytes=getBytes,arxivEnabled=proc
         url.searchParams.set('select',openAlexFields+',ids');
         const result=openAlexRecord(await openAlex(signal,()=>json(url,{signal})),{withExternalIds:true});
         if(result.ids[key]!==value)throw mismatch();
+        if(include_citations){
+          const relation=await readOpenAlexCitations({work,limit:citation_limit,page:citation_page,signal},
+            (citationUrl,options)=>openAlex(signal,()=>json(citationUrl,options)));
+          return {status:relation.status==='error'||relation.status==='partial'?'partial':'ok',
+            record:result,relations:{citations:relation}};
+        }
         return {status:'ok',record:result};
       }
       if(source==='datacite'){
