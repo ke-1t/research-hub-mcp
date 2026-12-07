@@ -22,7 +22,7 @@ test('reads one exact QID with selected structured fields from the fixed Wikidat
       assert.equal(url.pathname,'/w/api.php');
       assert.deepEqual(Object.fromEntries(url.searchParams),{
         action:'wbgetentities',ids:'Q42',props:'info|labels|descriptions|sitelinks',languages:'en|ja',
-        sitefilter:'enwiki|jawiki',format:'json',formatversion:'2',
+        sitefilter:'enwiki|jawiki',format:'json',formatversion:'2',errorformat:'raw',
       });
       assert.ok(signal instanceof AbortSignal);
       assert.equal(agent,userAgent);
@@ -87,6 +87,9 @@ test('rejects invalid or excessive selectors before making a request',async()=>{
 });
 
 test('distinguishes a missing QID, an identity mismatch, and malformed entity data',async()=>{
+  await assert.rejects(readWikidataEntity({qid:'Q42'},async()=>({
+    errors:[{code:'no-such-entity',data:{id:'Q42'}}],
+  })),{kind:'not_found'});
   await assert.rejects(readWikidataEntity({qid:'Q42'},async()=>({success:1,
     entities:{Q42:{id:'Q42',missing:''}}})),{kind:'not_found'});
   await assert.rejects(readWikidataEntity({qid:'Q42'},async()=>response(entity({id:'Q43'}))),
@@ -96,4 +99,13 @@ test('distinguishes a missing QID, an identity mismatch, and malformed entity da
   }}})),{kind:'invalid_upstream_response'});
   await assert.rejects(readWikidataEntity({qid:'Q42'},async()=>({success:0,entities:{}})),
     {kind:'invalid_upstream_response'});
+});
+
+test('distinguishes a selector warning from valid selectors with no value',async()=>{
+  await assert.rejects(readWikidataEntity({qid:'Q42',languages:['jp']},async()=>({
+    ...response(),warnings:[{code:'unrecognizedvalues',params:[{plaintext:'languages'}],data:{values:['jp']}}],
+  })),{kind:'invalid_input'});
+  const result=await readWikidataEntity({qid:'Q42',languages:['en','de'],sites:['enwiki','dewiki']},async()=>response());
+  assert.equal(result.status,'partial');
+  assert.deepEqual(result.missing,{labels:['de'],descriptions:['de'],sitelinks:['dewiki']});
 });
