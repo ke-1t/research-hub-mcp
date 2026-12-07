@@ -39,7 +39,10 @@ function crossrefDate(value,kind) {
   for(const parts of list(value?.['date-parts'])){
     if(!Array.isArray(parts)||parts.length<1||parts.length>3||!parts.every(Number.isInteger))continue;
     const [year,month,day]=parts;
-    if(year<1||year>9999||(month!==undefined&&(month<1||month>12))||(day!==undefined&&(day<1||day>31)))continue;
+    if(year<1||year>9999||(month!==undefined&&(month<1||month>12)))continue;
+    const leap=year%4===0&&(year%100!==0||year%400===0);
+    const days=[31,leap?29:28,31,30,31,30,31,31,30,31,30,31];
+    if(day!==undefined&&(day<1||day>days[month-1]))continue;
     return {kind,parts:parts.slice()};
   }
   return null;
@@ -90,7 +93,10 @@ function crossrefRecord(item,{includeUpdateSource=false}={}) {
       const normalized=refType(type);
       const kind=noticeKinds.get(normalized)??(includeUpdateSource?crossmarkAdditionalKinds.get(normalized):null);
       if(kind)notices.push({kind,type,direction,doi:canonicalDoi(update?.DOI??update?.doi),pmid:null,
-        ...(includeUpdateSource?{source:clip(update?.source,80),notice_date:crossrefDate(update?.updated,'published')}:{})});
+        ...(includeUpdateSource?{
+          source:['publisher','retraction-watch'].includes(update?.source)?update.source:null,
+          notice_date:crossrefDate(update?.updated,'published'),
+        }:{})});
     }
   }
   const publication_dates=[];

@@ -698,7 +698,7 @@ test('recognizes Crossmark update types in the opt-in observation and retains no
     const c=statusReader(async url=>{
       if(url.hostname==='api.openalex.org')throw new ReaderError('not_found','Unknown work.',404);
       return {status:'ok',message:{DOI:doi,
-        'updated-by':[{type,DOI:'10.1234/notice',source:'publisher'}],
+        'updated-by':[{type,DOI:'10.1234/notice',source:'publisher',updated:{'date-parts':[[2025,2,29]]}}],
         'update-to':[{type:'retraction',DOI:'10.1234/other',source:'retraction-watch'}]}};
     });
     const optIn=await c.getPaper({id:doi,cross_check_status:true});
