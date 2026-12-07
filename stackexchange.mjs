@@ -59,6 +59,7 @@ function siteHost(site) {
   if (site.startsWith('meta.')) return 'meta.' + siteHost(site.slice(5));
   if (site.endsWith('.stackoverflow')) return site + '.com';
   if (site.endsWith('.stackexchange')) return site + '.com';
+  if (site.endsWith('.meta')) return site + '.stackexchange.com';
   if (site.includes('.')) return site;
   return site + '.stackexchange.com';
 }
@@ -67,6 +68,20 @@ function cleanText(value, max) {
   if (typeof value !== 'string') return null;
   const text = value.replace(/[\u0000-\u001f\u007f]/g,' ').replace(/\s+/g,' ').trim();
   return text ? text.slice(0,max).toWellFormed() : null;
+}
+
+function decodeMetadata(value){
+  return typeof value==='string'?DomUtils.textContent(parseDocument(value)):null;
+}
+
+function excerptText(value){
+  const markup=value.replace(/<br\b[^>]*>/gi,'\n').replace(/<\/(?:p|pre|li|blockquote|h[1-6])\s*>/gi,'$&\n\n');
+  const document=parseDocument(markup);
+  for(const element of DomUtils.findAll(node=>node.name==='script'||node.name==='style',document.children)){
+    DomUtils.removeElement(element);
+  }
+  return DomUtils.textContent(document).replace(/\r\n?/g,'\n')
+    .replace(/[\u0000-\u0008\u000b-\u000c\u000e-\u001f\u007f]/g,'').replace(/^\n+|\n+$/g,'');
 }
 
 function positiveId(value) {
@@ -104,9 +119,9 @@ function publicSnapshot(data, kind) {
     const copy = {};
     for (const field of fields) if (Object.hasOwn(item,field)) copy[field] = item[field];
     if(kind!=='search'&&typeof item.body==='string'){
-      const text=DomUtils.textContent(parseDocument(item.body.replace(/<p(?:\s[^>]*)?>|<br\s*\/?>/gi,'\n'))).trim();
-      copy.body_excerpt=cleanText(text,maxExcerptChars);
-      copy.body_truncated=text.replace(/\s+/g,' ').length>maxExcerptChars;
+      const text=excerptText(item.body);
+      copy.body_excerpt=/\S/u.test(text)?text.slice(0,maxExcerptChars).toWellFormed():null;
+      copy.body_truncated=text.length>maxExcerptChars;
     }
     if (Object.hasOwn(item,'owner')) {
       const owner = item.owner;
@@ -235,7 +250,7 @@ function publicLink(value,host,pathPattern) {
 
 function author(value,host) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
-  const displayName = cleanText(value.display_name,200);
+  const displayName = cleanText(decodeMetadata(value.display_name),200);
   const profileUrl = publicLink(value.link,host,/^\/users\/[1-9]\d{0,15}(?:\/[^/]+)?\/?$/);
   if (!displayName || /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/i.test(displayName) || !profileUrl) return null;
   return {display_name:displayName,profile_url:profileUrl};
@@ -264,7 +279,8 @@ function mapQuestion(item,host,{includeBody=false}={}) {
   const id = positiveId(item.question_id);
   if (!id) throw bad();
   const missing = [];
-  const title = cleanText(item.title,500);
+  const fullTitle = cleanText(decodeMetadata(item.title),Infinity);
+  const title = fullTitle?.slice(0,500).toWellFormed()??null;
   if (!title) missing.push('title');
   const postUrl = publicLink(item.link,host,new RegExp('^/questions/'+id+'(?:/[^/]*)?/?$'));
   if (!postUrl) throw mismatch();
@@ -288,7 +304,7 @@ function mapQuestion(item,host,{includeBody=false}={}) {
   if (!postLicense.content_license) missing.push('content_license');
   else if (!postLicense.license_url) missing.push('license_url');
   const excerpt=includeBody?licensedExcerpt(item,postAuthor,postLicense,missing):{};
-  return {item:{post_type:'question',post_id:id,source_url:postUrl,title,title_truncated:typeof item.title==='string'&&item.title.length>500,
+  return {item:{post_type:'question',post_id:id,source_url:postUrl,title,title_truncated:(fullTitle?.length??0)>500,
     score,answer_count:answerCount,is_answered:isAnswered,accepted_answer_id:acceptedId,tags,...excerpt,
     created_at:createdAt,last_activity_at:activityAt,attribution:attribution(postUrl,postAuthor,postLicense),missing_fields:missing},missing_fields:missing};
 }
@@ -430,7 +446,7 @@ export async function readStackExchangeQuestion(args={},fetcher=getJson) {
   } catch (error) {
     const failed = partError(error);
     return {status:'error',provider,api:apiIdentity,site:site.site,source_label:'Stack Exchange Network',operation:'questions/{id}',
-      retrieved_at:now(),question:{...failed,item:null,missing_fields:[],cache_hit:false},
+      retrieved_at:now(),error:failed.error,question:{...failed,item:null,missing_fields:[],cache_hit:false},
       answers:{status:'not_requested',completeness:'not_requested',items:[],returned_count:0,has_more:null,next_page:null},
       completeness:{question:'unavailable',answers:'not_requested'}};
   }
