@@ -1,6 +1,6 @@
 # Research Hub MCP
 
-Research Hub MCP is a local, read-only stdio server for public feeds, GitHub issues and pull requests, Hacker News, Bluesky, Mastodon, Stack Exchange, Wikipedia and Wikidata, YouTube embed metadata, publisher captions, and research discovery. The server itself needs no provider API key, provider account, browser, or database; interactive use follows the model configuration of the MCP client.
+Research Hub MCP is a local, read-only stdio server for public feeds, GitHub issues and pull requests, Hacker News, Bluesky, Mastodon, Stack Exchange, Wikipedia and Wikidata, YouTube search and embed metadata, publisher captions, and research discovery. Most tools need no provider API key or account; optional YouTube search requires a separately authorized Public Research Hub key. The server does not require a browser or database; interactive use follows the model configuration of the MCP client.
 
 | Tool | What it reads |
 | --- | --- |
@@ -29,6 +29,7 @@ Research Hub MCP is a local, read-only stdio server for public feeds, GitHub iss
 | `read_wikipedia_page` | Page identity, latest revision and license, with optional attributed lead excerpt and verified current Wikidata linkage. |
 | `read_wikidata_entity` | Labels, descriptions, sitelinks and revision metadata for one exact Wikidata QID. |
 | `read_wikimedia_commons_file` | File identity, timestamps, and file-specific license and attribution metadata for one Commons file. |
+| `search_youtube` | Up to 10 public video results from one official API page; choose relevance or date and continue with its page token. Requires a Public Research Hub authorized key. |
 | `get_youtube_video` | YouTube title and channel for one embeddable video ID or URL, from the provider's oEmbed response. |
 | `transcribe_local_audio_sample` | Optional CPU transcription of an authorized local WAV sample. |
 | `read_webvtt_captions` | Up to 10 timestamped cues from an authorized, direct HTTPS WebVTT file. |
@@ -189,7 +190,7 @@ An empty search covers this OSV query. It supplies no safety verdict. Related ad
 
 ### Other readers
 
-The tool table also includes Bluesky quote pages, Mastodon account feeds and status threads, GitHub tag lineage, Stack Exchange answer/comment pages, ROR organization lookup, YouTube embed metadata, and authorized publisher WebVTT captions. Use the exact ID or URL returned by its source, and follow the provider-specific paging and reuse conditions in [provider coverage](docs/providers.md).
+The tool table also includes Bluesky quote pages, Mastodon account feeds and status threads, GitHub tag lineage, Stack Exchange answer/comment pages, ROR organization lookup, YouTube Data API search and oEmbed metadata, and authorized publisher WebVTT captions. Use the exact ID or URL returned by its source, and follow the provider-specific paging and reuse conditions in [provider coverage](docs/providers.md).
 
 ## Earthquake catalog
 
