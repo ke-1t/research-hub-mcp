@@ -21,9 +21,9 @@ test('Mastodon account feed resolves one exact profile and returns only attribut
     calls.push(request);
     assert.ok(signal instanceof AbortSignal);
     assert.equal(request.origin,'https://social.example');
-    if(request.pathname==='/api/v2/search'){
-      assert.deepEqual(Object.fromEntries(request.searchParams),{q:'alice',type:'accounts',limit:'5'});
-      return {accounts:[account]};
+    if(request.pathname==='/api/v1/accounts/lookup'){
+      assert.deepEqual(Object.fromEntries(request.searchParams),{acct:'alice'});
+      return account;
     }
     assert.equal(request.pathname,'/api/v1/accounts/55/statuses');
     assert.deepEqual(Object.fromEntries(request.searchParams),{limit:'5',exclude_reblogs:'true'});
@@ -56,9 +56,9 @@ test('Mastodon account feed resolves an exact acct on the explicit instance',asy
   const calls=[];
   const result=await readMastodonAccountFeed({instance_url:'https://social.example',acct:'@alice@social.example',limit:1},async request=>{
     calls.push(request);
-    if(request.pathname==='/api/v2/search'){
-      assert.equal(request.searchParams.get('q'),'alice@social.example');
-      return {accounts:[account]};
+    if(request.pathname==='/api/v1/accounts/lookup'){
+      assert.equal(request.searchParams.get('acct'),'alice@social.example');
+      return account;
     }
     return [];
   });
@@ -70,20 +70,48 @@ test('Mastodon account feed resolves an exact acct on the explicit instance',asy
 
 test('an unqualified account name is local to the selected instance',async()=>{
   const result=await readMastodonAccountFeed({instance_url:'https://social.example',acct:'alice'},async url=>{
-    if(url.pathname==='/api/v2/search')return {accounts:[{...account,id:'99',url:'https://remote.example/@alice'},account]};
+    if(url.pathname==='/api/v1/accounts/lookup')return account;
     assert.equal(url.pathname,'/api/v1/accounts/55/statuses');
     return [accountRow(306)];
   });
   assert.equal(result.account.profile_url,'https://social.example/@alice');
   assert.equal(result.posts[0].author,'alice');
+  await assert.rejects(readMastodonAccountFeed({instance_url:'https://social.example',acct:'alice'},async url=>{
+    assert.equal(url.pathname,'/api/v1/accounts/lookup');
+    return {...account,url:'https://remote.example/@alice'};
+  }),{kind:'identity_mismatch'});
+});
+
+test('uses exact lookup for a short profile name on a distinct public web domain',async()=>{
+  for(const args of [{profile_url:'https://social.example/@ab'},
+    {instance_url:'https://social.example',acct:'ab@example.org'}]){
+    const result=await readMastodonAccountFeed(args,async url=>{
+      if(url.pathname!=='/api/v1/accounts/lookup')return [];
+      assert.equal(url.searchParams.get('acct'),args.acct??'ab');
+      return {id:'55',acct:'Ab',url:'https://social.example/@Ab'};
+    });
+    assert.equal(result.status,'empty');
+    assert.equal(result.account.profile_url,'https://social.example/@Ab');
+  }
+});
+
+test('compares Mastodon handles in normalized IDNA form',async()=>{
+  for(const acct of ['alice@bücher.example','alice@xn--bcher-kva.example']){
+    const result=await readMastodonAccountFeed({instance_url:'https://social.example',acct},async url=>{
+      if(url.pathname!=='/api/v1/accounts/lookup')return [];
+      assert.equal(url.searchParams.get('acct'),'alice@xn--bcher-kva.example');
+      return {id:'55',acct:'alice@bücher.example',url:'https://xn--bcher-kva.example/@alice'};
+    });
+    assert.equal(result.account.acct,'alice@bücher.example');
+  }
 });
 
 test('Mastodon account feed refuses approximate identities and unsafe inputs',async()=>{
   let calls=0;
   await assert.rejects(readMastodonAccountFeed({profile_url:'https://social.example/@alice'},async()=>{
     calls++;
-    return {accounts:[{...account,url:'https://social.example/@alice-copy'}]};
-  }),{kind:'not_found'});
+    return {...account,url:'https://social.example/@alice-copy'};
+  }),{kind:'identity_mismatch'});
   for(const [args,kind] of [
     [{profile_url:'https://social.example/@alice?tab=posts'},'invalid_input'],
     [{profile_url:'https://127.0.0.1/@alice'},'unsafe_url'],
