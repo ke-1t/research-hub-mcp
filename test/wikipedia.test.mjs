@@ -172,3 +172,13 @@ test('preserves question marks in verified page names without creating query par
   assert.equal(detail.status,'ok');
   assert.equal(detail.page_id,99);
 });
+
+test('preserves an exact non-ASCII title without applying Unicode title casing',async()=>{
+  const title='თბილისი';
+  const result=await readWikipediaPage({title,language:'en'},async url=>{
+    assert.equal(url.pathname,`/w/rest.php/v1/page/${encodeURIComponent(title)}/bare`);
+    return barePage({id:99,key:title,title});
+  });
+  assert.equal(result.status,'ok');
+  assert.equal(result.page_key,title);
+});

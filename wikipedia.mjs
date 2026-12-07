@@ -51,15 +51,13 @@ function pageUrl(host,key) {
   return `https://${host}/wiki/${encodeURIComponent(key.replace(/\s+/gu,'_'))}`;
 }
 
-function canonicalPageKey(value,language) {
+function canonicalPageKey(value) {
   const text=safeText(value,500);
   if(!text)return null;
   const key=text.replace(/[\s_]+/gu,'_').replace(/^_+|_+$/g,'');
   if(!key)return null;
-  const characters=Array.from(key);
-  const uppercase=Array.from(characters[0].toLocaleUpperCase(language==='ja'?'ja':'en'));
-  if(uppercase.length===1)characters[0]=uppercase[0];
-  return characters.join('');
+  // MediaWiki title casing is not the same as JavaScript's Unicode casing.
+  return key.replace(/^[a-z]/,character=>character.toUpperCase());
 }
 
 function validTimestamp(value) {
@@ -187,13 +185,13 @@ export async function readWikipediaPage(input={},json=getJson) {
     const pageTitle=cleanSearchInput(title,255);
     if(!host||!pageTitle||pageTitle.includes('#')||typeof include_excerpt!=='boolean'||typeof json!=='function')throw invalidInput();
     const route=include_excerpt?'with_html':'bare';
-    const requestedKey=canonicalPageKey(pageTitle,language);
+    const requestedKey=canonicalPageKey(pageTitle);
     if(!requestedKey)throw invalidInput();
     const url=new URL(`https://${host}${apiPath}/page/${encodeURIComponent(requestedKey)}/${route}`);
     const data=await requestJson(url,json);
     const page=pageMetadata(data,host);
     if(!page)throw malformed();
-    if(canonicalPageKey(page.page_key,language)!==requestedKey){
+    if(canonicalPageKey(page.page_key)!==requestedKey){
       throw new ReaderError('identity_mismatch',errorMessages.identity_mismatch);
     }
     if(!include_excerpt)return {provider:'wikipedia',status:'ok',retrieved_at:now(),language,...page};
