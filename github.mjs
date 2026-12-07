@@ -275,7 +275,7 @@ function readTagReference(data,identity,tag) {
   return {ref:name,url:expectedUrl,object:{type:object.type,sha}};
 }
 
-async function resolveTagTarget(reference,identity,tag,signal,fetchJson) {
+async function resolveTagTarget(reference,identity,signal,fetchJson) {
   let target=reference.object;
   const seen=new Set();
   const tagObjects=[];
@@ -289,8 +289,6 @@ async function resolveTagTarget(reference,identity,tag,signal,fetchJson) {
       data.sha.toLowerCase()!==target.sha||typeof data.tag!=='string'||!data.tag.trim()||
       typeof data.url!=='string'||data.url.toLowerCase()!==url.href.toLowerCase())
       throw new ReaderError('identity_mismatch','GitHub returned a different annotated tag object.');
-    if(tagObjects.length===0&&data.tag!==tag)
-      throw new ReaderError('identity_mismatch','The annotated tag object name differs from the exact tag reference.');
     const object=data.object;
     if(!object||typeof object!=='object'||!gitObjectTypes.has(object.type)||
       typeof object.sha!=='string'||!gitShaPattern.test(object.sha)||typeof object.url!=='string')
@@ -367,15 +365,14 @@ export async function getGithubTagCommitLineage({repository,tag,commit_sha},fetc
     reference=readTagReference(await requestJson(refUrl,signal,fetchJson),identity,exactTag);
   } catch(error) {
     if(!(error instanceof ReaderError))throw error;
-    if(error.kind==='not_found')return finish({status:'not_found',tag_status:'not_found',
-      tag_ref_stability:'not_checked',tag_ref_url:refUrl.href,
-      ancestry:{status:'unavailable',error:lineageError(error)}});
-    return finish({status:'error',tag_status:'error',tag_ref_stability:'not_checked',tag_ref_url:refUrl.href,
-      ancestry:{status:'unavailable',error:lineageError(error)}});
+    const status=error.kind==='not_found'?'not_found':'error';
+    const details=lineageError(error);
+    return finish({status,tag_status:status,tag_ref_stability:'not_checked',tag_ref_url:refUrl.href,
+      error:{...details,message:error.message},ancestry:{status:'unavailable',error:details}});
   }
   let resolved;
   try {
-    resolved=await resolveTagTarget(reference,identity,exactTag,signal,fetchJson);
+    resolved=await resolveTagTarget(reference,identity,signal,fetchJson);
   } catch(error) {
     if(!(error instanceof ReaderError))throw error;
     return finish({status:'partial',tag_status:'unavailable',tag_ref:reference,
