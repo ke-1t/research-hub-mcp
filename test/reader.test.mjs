@@ -121,6 +121,18 @@ test('conflicting RSS publication dates remain unknown and HTTP failures preserv
     {kind:'upstream_denied',upstreamStatus:403});
 });
 
+test('uses the GitHub primary reset only for an exhausted quota and detects secondary throttling',()=>{
+  const origin='https://api.github.com';
+  const headers={'x-ratelimit-remaining':'5','x-ratelimit-reset':String(Math.ceil(Date.now()/1000)+8)};
+  const body=Buffer.from(JSON.stringify({message:'You have exceeded a secondary rate limit.'}));
+  for(const status of [403,429]){
+    assert.throws(()=>checkStatus(status,headers,origin,body),error=>error.kind==='rate_limited'&&
+      error.upstreamStatus===status&&error.retryAfter===undefined);
+  }
+  assert.throws(()=>checkStatus(403,headers,origin,Buffer.from('{"message":"Access denied"}')),
+    {kind:'upstream_denied',upstreamStatus:403});
+});
+
 test('reads an RSS 1.0 item and its Dublin Core publication date', () => {
   const xml = '<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns="http://purl.org/rss/1.0/" xmlns:dc="http://purl.org/dc/elements/1.1/">' +
     '<item><title>Example</title><link>https://example.org/item</link><dc:date>2026-01-02</dc:date><description>Example text</description></item></rdf:RDF>';

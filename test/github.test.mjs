@@ -87,7 +87,12 @@ test('reports empty, provider-incomplete and identity-mismatched search pages ex
   assert.equal(bounded.paging_limited,true);
   assert.deepEqual(bounded.partial_reasons,['page_limit_reached']);
 
-  const window=await searchGithubIssues({repository,limit:10,page:100},searchFetcher({total_count:1000,incomplete_results:false,items:[fixture(55)]}));
+  const lastPage=Array.from({length:10},(_,i)=>fixture(55+i));
+  const final=await searchGithubIssues({repository,limit:10,page:100},searchFetcher({total_count:1000,incomplete_results:false,items:lastPage}));
+  assert.equal(final.next_page,null);
+  assert.equal(final.status,'ok');
+  assert.equal(final.search_window_capped,false);
+  const window=await searchGithubIssues({repository,limit:10,page:100},searchFetcher({total_count:1001,incomplete_results:false,items:lastPage}));
   assert.equal(window.status,'partial');
   assert.equal(window.search_window_capped,true);
   assert.equal(window.next_page,null);
