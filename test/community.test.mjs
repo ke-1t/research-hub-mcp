@@ -300,7 +300,7 @@ test('Hacker News verifies comment IDs, official text, and thread ancestry in in
  assert.equal(result.coverage,'comment_index_page');
  assert.equal(result.next_page,2);
  assert.equal(result.omitted_count,1);
- assert.equal(result.firebase_lookups,3);
+ assert.equal(result.firebase_requests,3);
  assert.equal(result.content_provider,'Hacker News Firebase API');
  assert.deepEqual(result.results.map(row=>[row.source_id,row.index_rank,row.parent_id]),[['44',1,'43'],['43',2,'42']]);
  assert.equal(result.results[0].source_url,'https://news.ycombinator.com/item?id=44');
