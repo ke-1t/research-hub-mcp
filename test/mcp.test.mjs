@@ -43,7 +43,7 @@ test('stdio registers all public tools with bounded schemas', async () => {
       get_youtube_video:{required:'video',properties:['video']},
       search_research_organizations:{required:'query',properties:['limit','query'],limit:[1,10]},
       search_stack_exchange_questions:{required:'query',properties:['limit','page','query','site'],limit:[1,10],page:[1,25]},
-      read_stack_exchange_question:{required:'question_id',properties:['answer_comment_limit','answer_limit','answer_page','comment_limit','question_id','site'],
+      read_stack_exchange_question:{required:'question_id',properties:['answer_comment_cursor','answer_comment_limit','answer_limit','answer_page','comment_limit','question_id','site'],
         answer_comment_limit:[1,10]},
       search_wikipedia:{required:'query',properties:['language','limit','query'],limit:[1,10]},
       read_wikidata_entity:{required:'qid',properties:['languages','qid','sites']},
