@@ -143,9 +143,9 @@ const definitions = {
     run:getGithubIssueMetadata,
   },
   get_github_tag_commit_lineage: {
-    description:'Read one exact tag on a public GitHub repository and check whether a full commit SHA is its target or an ancestor. It reports any tag instability and does not assess fixes or installed packages.',
+    description:'Read an exact public GitHub tag and compare a full commit SHA with the tag target. Optionally check whether a published GitHub release is attached to that tag.',
     schema:z.strictObject({repository:githubRepository,tag:z.string().min(1).max(255),
-      commit_sha:z.string().regex(/^[a-f0-9]{40}$/i)}),run:getGithubTagCommitLineage,
+      commit_sha:z.string().regex(/^[a-f0-9]{40}$/i),include_release_metadata:z.boolean().optional()}),run:getGithubTagCommitLineage,
   },
   discover_web_feeds: {
     description:'Find up to five publisher-declared RSS or Atom feed URLs in the head of one authorized HTTPS page. Pass a returned URL to read_rss_feed to read entries.',

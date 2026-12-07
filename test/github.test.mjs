@@ -204,6 +204,38 @@ function compareFixture(base,head,{status='ahead',ahead_by=1,behind_by=0,mergeBa
     commits:[{sha:'patch-data-is-not-read'}],files:[{patch:'patch-data-is-not-read'}]};
 }
 
+test('keeps published release metadata independent of exact tag ancestry',async()=>{
+  const tag='v1.2.3';
+  const sha='a'.repeat(40);
+  const published='2025-07-08T09:10:11Z';
+  const html=`https://github.com/nodejs/node/releases/tag/${tag}`;
+  const endpoint=`${apiRepository}/releases/tags/${tag}`;
+  const entry={id:42,tag_name:tag,url:`${apiRepository}/releases/42`,html_url:html,
+    draft:false,prerelease:false,published_at:published,body:'unprojected release text'};
+  const fetcher=release=>async url=>{
+    if(url.href===apiRepository)return repoMetadata;
+    if(url.pathname.includes('/git/ref/tags/'))return tagReference(tag,{sha,type:'commit'});
+    if(url.pathname.includes('/compare/'))return compareFixture(sha,sha,{status:'identical',ahead_by:0,behind_by:0});
+    assert.equal(url.href,endpoint);
+    if(release instanceof Error)throw release;
+    return release;
+  };
+  const args={repository,tag,commit_sha:sha,include_release_metadata:true};
+  const positive=await getGithubTagCommitLineage(args,fetcher(entry));
+  assert.equal(positive.ancestry.status,'same_commit');
+  assert.deepEqual(positive.release,{status:'published',release_id:42,tag,published_at:published,
+    prerelease:false,source_url:html,api_url:endpoint});
+  assert.doesNotMatch(JSON.stringify(positive),/unprojected release text/);
+  const missing=await getGithubTagCommitLineage(args,fetcher(new ReaderError('not_found','fixture',404)));
+  assert.equal(missing.status,'ok');
+  assert.equal(missing.ancestry.status,'same_commit');
+  assert.equal(missing.release.status,'not_found');
+  const wrong=await getGithubTagCommitLineage(args,fetcher({...entry,tag_name:'v1.3.0'}));
+  assert.equal(wrong.status,'partial');
+  assert.equal(wrong.ancestry.status,'same_commit');
+  assert.equal(wrong.release.error.kind,'identity_mismatch');
+});
+
 test('resolves an exact lightweight tag and reports its full-SHA ancestry and merge base',async()=>{
   const tag='v7.0.5';
   const commitSha='a'.repeat(40);
