@@ -519,3 +519,35 @@ test('OpenAlex distinguishes empty and incomplete pages, bad identity and thrott
   const throttled=await run(new ReaderError('rate_limited','Limit reached.',429));
   assert.deepEqual(throttled.error,{kind:'rate_limited',message:'Limit reached.',upstream_status:429});
 });
+
+test('recognizes Crossmark update types in the opt-in observation and retains notice direction',async()=>{
+  for(const [type,kind,state] of [
+    ['corrigendum','correction','corrected'],['withdrawal','withdrawal','withdrawn'],
+    ['partial_retraction','partial_retraction','partially_retracted'],['removal','removal','removed'],
+    ['new_version','new_version','unknown'],
+  ]){
+    const c=statusReader(async url=>{
+      if(url.hostname==='api.openalex.org')throw new ReaderError('not_found','Unknown work.',404);
+      return {status:'ok',message:{DOI:doi,
+        'updated-by':[{type,DOI:'10.1234/notice',source:'publisher'}],
+        'update-to':[{type:'retraction',DOI:'10.1234/other',source:'retraction-watch'}]}};
+    });
+    const optIn=await c.getPaper({id:doi,cross_check_status:true});
+    assert.equal(optIn.status,'partial');
+    assert.equal(optIn.error,undefined);
+    assert.equal(optIn.sources[0].editorial.status,state);
+    assert.deepEqual(optIn.sources[0].editorial.notices.map(n=>[n.kind,n.type,n.direction,n.doi,n.source]),[
+      [kind,type,'about_record','10.1234/notice','publisher'],
+      ['retraction','retraction','issued_by_record','10.1234/other','retraction-watch'],
+    ]);
+    assert.equal((await c.getPaper({id:doi})).record.editorial.status,'unknown');
+  }
+});
+
+test('all missing editorial observations report root not_found',async()=>{
+  const c=statusReader(async()=>{throw new ReaderError('not_found','Unknown work.',404);});
+  const result=await c.getPaper({id:doi,cross_check_status:true});
+  assert.equal(result.status,'not_found');
+  assert.equal(result.error.kind,'not_found');
+  assert.deepEqual(result.sources.map(s=>s.error.kind),['not_found','not_found']);
+});

@@ -56,7 +56,13 @@ const noticeKinds = new Map([
   ['erratum','correction'],['erratumin','correction'],['erratumfor','correction'],
   ['expressionofconcern','expression_of_concern'],['expressionofconcernin','expression_of_concern'],['expressionofconcernfor','expression_of_concern'],
 ]);
-const noticePriority = [['retraction','retracted'],['expression_of_concern','expression_of_concern'],['correction','corrected']];
+const crossmarkAdditionalKinds = new Map([
+  ['corrigendum','correction'],['partialretraction','partial_retraction'],['withdrawal','withdrawal'],
+  ['removal','removal'],['addendum','addendum'],['clarification','clarification'],
+  ['newedition','new_edition'],['newversion','new_version'],
+]);
+const noticePriority = [['retraction','retracted'],['withdrawal','withdrawn'],['removal','removed'],
+  ['partial_retraction','partially_retracted'],['expression_of_concern','expression_of_concern'],['correction','corrected']];
 function editorial(notices, publicationTypes=[]) {
   const applied=notices.filter(entry=>entry.direction==='about_record');
   const status=publicationTypes.some(type=>refType(type)==='retractedpublication')?'retracted':
@@ -71,7 +77,8 @@ function crossrefRecord(item,{includeUpdateSource=false}={}) {
   for(const [key,direction] of [['updated-by','about_record'],['update-to','issued_by_record']]){
     for(const update of list(item[key])){
       const type=clip(update?.['update-type']??update?.type,80);
-      const kind=noticeKinds.get(refType(type));
+      const normalized=refType(type);
+      const kind=noticeKinds.get(normalized)??(includeUpdateSource?crossmarkAdditionalKinds.get(normalized):null);
       if(kind)notices.push({kind,type,direction,doi:canonicalDoi(update?.DOI??update?.doi),pmid:null,
         ...(includeUpdateSource&&['publisher','retraction-watch'].includes(update?.source)?{source:update.source}:{})});
     }
@@ -427,11 +434,12 @@ export function createPaperClient({json=getJson,bytes=getBytes,arxivEnabled=proc
       })]:[]),
     ]);
     const successful=outcomes.filter(outcome=>outcome.status==='ok').length;
-    const status=successful===outcomes.length?'ok':successful?'partial':
-      outcomes.some(outcome=>outcome.status==='error')?'error':'not_found';
-    const error=successful?null:status==='not_found'?
-      {kind:'not_found',message:'None of the requested indexes returned this DOI.'}:
-      {kind:'provider_unavailable',message:'No exact result could be verified. See each source for its outcome.'};
+    const allNotFound=outcomes.every(outcome=>outcome.status==='not_found');
+    const status=successful===outcomes.length?'ok':successful?'partial':allNotFound?'not_found':'error';
+    const error=successful===0?{
+      kind:allNotFound?'not_found':'provider_unavailable',
+      message:allNotFound?'No source found this DOI.':'No source returned an exact DOI status record.',
+    }:null;
     return {status,requested_doi:doi,retrieved_at:now(),coverage:'one_exact_lookup_per_source',
       requested_sources:outcomes.map(outcome=>outcome.source),sources:outcomes,...(error?{error}:{})};
   }
