@@ -144,6 +144,23 @@ export function checkStatus(status, headers={}, origin, body) {
 }
 
 const MAX_BYTES = 1_048_576;
+
+export const osvQueryUrl='https://api.osv.dev/v1/querybatch';
+const osvEcosystems={npm:'npm',pypi:'PyPI','crates.io':'crates.io'};
+const osvVersionPattern=/^[0-9][0-9a-z.!+_-]{0,127}$/i;
+const osvPageTokenPattern=/^[A-Za-z0-9+/_=-]{1,4020}$/;
+const osvQueryInputError=()=>new ReaderError('invalid_input','Supply one supported package version and a page token from the same OSV query.');
+
+function buildOsvQueryBody(input={}) {
+  if(!input||typeof input!=='object'||Array.isArray(input))throw osvQueryInputError();
+  const {ecosystem,name,version,page_token}=input;
+  if(!Object.hasOwn(osvEcosystems,ecosystem)||typeof name!=='string'||!name.length||name.length>214||
+    /[\u0000-\u001f\u007f]/.test(name)||typeof version!=='string'||!osvVersionPattern.test(version)||
+    (page_token!==undefined&&(typeof page_token!=='string'||!osvPageTokenPattern.test(page_token))))throw osvQueryInputError();
+  return {queries:[{package:{ecosystem:osvEcosystems[ecosystem],name},version,
+    ...(page_token===undefined?{}:{page_token})}]};
+}
+
 export function decodeResponseBody(body,contentEncoding) {
   const encoding=String(contentEncoding??'').trim().toLowerCase();
   const gzipMagic=body[0]===0x1f&&body[1]===0x8b;
@@ -162,24 +179,32 @@ export function decodeResponseBody(body,contentEncoding) {
 }
 
 
-export async function getBytes(url, {signal, accept, readBadRequest=false, decompress=false,
-  userAgent='ResearchHubMCP/0.1 (public content reader)'} = {}) {
+async function requestBytes(url,{signal,accept,readBadRequest=false,decompress=false,
+  userAgent='ResearchHubMCP/0.1 (public content reader)',jsonBody,returnRedirects=true}={}) {
   signal ??= AbortSignal.timeout(15_000);
   try {
     const ip = await publicDns(url,signal);
     return await new Promise((resolve,reject)=>{
+      const headers={Accept:accept ?? 'application/json','Accept-Encoding':decompress?'gzip, deflate':'identity',
+        'User-Agent':userAgent,...(url.origin===githubApiOrigin?{'X-GitHub-Api-Version':'2026-03-10'}:{})};
+      if(jsonBody!==undefined){
+        headers['Content-Type']='application/json';
+        headers['Content-Length']=Buffer.byteLength(jsonBody);
+      }
       const req = request(url,{
         signal, agent:false, rejectUnauthorized:true, maxHeaderSize:16384,
-        method:'GET', family:ip.family, autoSelectFamily:false,
+        method:jsonBody===undefined?'GET':'POST', family:ip.family, autoSelectFamily:false,
         lookup:(_name, _options, callback)=>callback(null,ip.address,ip.family),
-        headers:{Accept:accept ?? 'application/json','Accept-Encoding':decompress?'gzip, deflate':'identity',
-          'User-Agent':userAgent,...(url.origin===githubApiOrigin?{'X-GitHub-Api-Version':'2026-03-10'}:{})},
+        headers,
       }, async res=>{
         try {
           const status = res.statusCode;
-          if ([301,302,303,307,308].includes(status)) {
+          if (returnRedirects&&[301,302,303,307,308].includes(status)) {
             res.destroy();
             return resolve({status,location:res.headers.location});
+          }
+          if(!returnRedirects&&status>=300&&status<400){
+            throw new ReaderError('upstream_error','OSV returned an unsuccessful HTTP status.',status);
           }
           const githubDenial=status===403&&url.origin===githubApiOrigin&&!githubRateHeader(res.headers);
           if(!(readBadRequest&&status===400)&&!githubDenial)checkStatus(status,res.headers,url.origin);
@@ -202,13 +227,31 @@ export async function getBytes(url, {signal, accept, readBadRequest=false, decom
         }
       });
       req.on('error',reject);
-      req.end();
+      if(jsonBody===undefined)req.end();
+      else req.end(jsonBody);
     });
   } catch (e) {
     if (signal.aborted) throw timeoutError();
     if (e instanceof ReaderError) throw e;
     throw new ReaderError('network_error','The connection to the source failed.');
   }
+}
+
+export async function getBytes(url, {signal, accept, readBadRequest=false, decompress=false,
+  userAgent='ResearchHubMCP/0.1 (public content reader)'} = {}) {
+  return requestBytes(url,{signal,accept,readBadRequest,decompress,userAgent});
+}
+
+export async function queryOsvVersion(input={}, {signal}={}) {
+  const body=buildOsvQueryBody(input);
+  signal??=AbortSignal.timeout(25_000);
+  const response=await requestBytes(new URL(osvQueryUrl),{signal,returnRedirects:false,
+    jsonBody:JSON.stringify(body),userAgent:'ResearchHubMCP/0.1 (public content reader)'});
+  if(!response.body||!/^application\/(?:json|[\w.+-]+\+json)\b/i.test(response.type)){
+    throw new ReaderError('invalid_upstream_response','OSV did not return JSON.');
+  }
+  try{return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(response.body));}
+  catch{throw new ReaderError('invalid_upstream_response','OSV returned malformed JSON.');}
 }
 
 export async function getJson(url, {mapBadRequest,mapRedirect,withLink=false,...options} = {}) {

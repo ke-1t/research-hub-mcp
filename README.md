@@ -1,6 +1,6 @@
 # Research Hub MCP
 
-Research Hub MCP is a local, read-only stdio server for public feeds, GitHub issues and pull requests, Hacker News, Bluesky, Mastodon, Stack Exchange, Wikipedia and Wikidata, YouTube embed metadata, publisher captions, and research discovery. It requires no API key, account, browser, or database.
+Research Hub MCP is a local, read-only stdio server for public feeds, GitHub issues and pull requests, Hacker News, Bluesky, Mastodon, Stack Exchange, Wikipedia and Wikidata, YouTube embed metadata, publisher captions, and research discovery. The server itself needs no provider API key, provider account, browser, or database; interactive use follows the model configuration of the MCP client.
 
 | Tool | What it reads |
 | --- | --- |
@@ -32,17 +32,18 @@ Research Hub MCP is a local, read-only stdio server for public feeds, GitHub iss
 | `search_research_organizations` | ROR organization name search or exact lookup by ROR identifier. |
 | `search_earthquakes` | A bounded page of USGS catalog earthquake events for a UTC date range. |
 | `get_package_metadata` | Metadata for one exact public package version, with optional artifact declarations or an npm publication-time lookup. |
+| `search_package_advisories` | One OSV advisory-candidate page for a specified npm, PyPI, or crates.io package version. |
 | `read_software_advisory` | One exact public OSV advisory with reported package ranges, typed fix references and separate GitHub web references. |
 
 The server needs a network connection when a tool runs. It reads the publisher page, feed or caption URL you supply, or sends the identifier or search terms to the provider listed for that tool. Supply material you are authorized to access and process. See [provider conditions and limits](docs/providers.md) before storing or sharing results.
 
 ## Install and connect
 
-Use Git, Node.js 26 and npm. This release is tested with Node.js 26.7.0 on macOS arm64 and Ubuntu Linux. Clone the [v1.11.0 release](https://github.com/ke-1t/research-hub-mcp/releases/tag/v1.11.0) and install its locked dependencies.
+Use Git, Node.js 26 and npm. This release is tested with Node.js 26.7.0 on macOS arm64 and Ubuntu Linux. Clone the [v1.12.0 release](https://github.com/ke-1t/research-hub-mcp/releases/tag/v1.12.0) and install its locked dependencies.
 
 ```sh
 node -v
-git clone --branch v1.11.0 --depth 1 https://github.com/ke-1t/research-hub-mcp.git
+git clone --branch v1.12.0 --depth 1 https://github.com/ke-1t/research-hub-mcp.git
 cd research-hub-mcp
 npm ci --ignore-scripts
 npm test
@@ -68,7 +69,7 @@ Set the command to the first path and pass the second path as one argument. Keep
 }
 ```
 
-The client starts the process and lists the tools included in the installed version. Try `read_hacker_news` with `{"item":"8863","limit":0}`. The result should identify the Hacker News item and include its source URL and retrieval time.
+The client starts the process and lists the tools included in the installed version; this checks local registration, not provider availability. For an optional anonymous live smoke request, call `read_hacker_news` with `{"item":"8863","limit":0}`. It reads that item only and does not fetch a linked article. Provider errors or rate limits are not evidence that the item is absent.
 
 ### Codex CLI
 
@@ -100,102 +101,88 @@ This OpenCode 1.x configuration was verified with 1.18.21. Add the server under 
 
 Run `opencode mcp list` from the project containing the configuration. OpenCode prefixes exposed tool names with the server name, such as `research-hub_read_rss_feed`.
 
-These examples give the MCP client 50 seconds to wait for a tool result (`tool_timeout_sec` uses seconds and OpenCode 1.x `timeout` uses milliseconds). This leaves room for the server to report its own 40-second deadline for a licensed excerpt.
+The MCP connection itself needs only the local Node executable and server path; it calls no hosted model and needs no provider credentials. Interactive use continues to follow the model and account configuration of Codex or OpenCode. These examples give the MCP client 50 seconds to wait for a tool result (`tool_timeout_sec` uses seconds and OpenCode 1.x `timeout` uses milliseconds). This leaves room for the server to report its own 40-second deadline for a licensed excerpt.
 
 ### Troubleshooting
 
 - If the server is missing or fails to start, check that the client loaded the intended configuration, the Node path reports version 26, and `npm ci --ignore-scripts` completed in the clone. Launch the Node executable and script directly as shown above. MCP stdio reserves stdout for protocol messages. `npm start` also prints a package banner to stdout.
 - If a result is `partial`, use the returned data with its coverage information and check any per-source error. For `rate_limited`, pause and follow the provider's limits before retrying. Some providers report throttling as HTTP 403. For `timeout`, check both the client and provider deadlines. Time spent waiting for a provider’s request slot can count toward its deadline. See [retrieval errors](docs/providers.md#retrieval-errors).
 
-### Scholarly metadata
+The examples below are input arguments only; they do not promise a hit or a successful live request. Public indexes can change between calls.
 
-For an exact DOI editorial comparison, pass `cross_check_status: true` to `get_paper`. It returns distinct observations from Crossref and OpenAlex. Set `include_europe_pmc_status: true` to request Europe PMC as well. A missing or unavailable observation leaves the editorial status unknown for that source. The [exact record routes](docs/providers.md#compare-exact-records) are available when you need one index’s full record.
+### Scholarly metadata: editorial status and citations
 
-Crossref works out of the box. Use `search_papers` with a keyword and an optional `limit` of 1–10 per source. For an exact lookup, pass a DOI to `get_paper`, for example `10.1038/171737a0`. Set `include_deposited_references: true` on the default DOI route for up to 10 outgoing reference DOIs, with asserted origin, deposit coverage and missing identifiers. See [Crossref deposited reference DOIs](docs/providers.md#crossref-deposited-reference-dois).
+For an exact DOI comparison, call `get_paper` with `cross_check_status`. The default comparison keeps Crossref and OpenAlex observations separate.
 
-Select `europe_pmc` or `all` in `search_papers`, or pass a PMID such as `PMID:13054692` to `get_paper`. The `pubmed` search selector is an alias for the PubMed-indexed collection in Europe PMC. Responses identify the actual provider as `europe_pmc`. Europe PMC has its own index, ranking, date fields, and coverage.
+Example input:
+`{"id":"10.1016/s0140-6736(97)11096-0","cross_check_status":true}`
 
-Select `source: "datacite"` in either tool for public DataCite DOI metadata. To limit title search to datasets or software, pass `datacite_resource_type: "dataset"` or `"software"` with that source. For an exact Europe PMC lookup by PMCID, pass an ID such as `PMC3812051`. This resolves records with an exact PMCID and a PubMed-indexed match. Use `include_references` or `include_citations` with a PMID or PMCID for separate, bounded relationship results.
+Europe PMC is optional: add `include_europe_pmc_status` only when you want its observation too. Its request may time out; a missing or failed observation remains unknown or partial, not a negative editorial finding.
 
-Use `search_papers` with `source: "openalex"` to find indexed works, including conference papers and records without a DOI. The first results page carries the OpenAlex work link, available authors, venue, publication year, and OpenAlex citation count.
+Crossref can return up to 10 DOI references deposited for the exact work with `include_deposited_references`:
+`{"id":"10.1016/s0140-6736(97)11096-0","include_deposited_references":true}`
 
-Set `include_related_identifiers: true` with `source: "datacite"` in `get_paper` to see deposited relationships from that DOI to datasets, publications or other research outputs. Each relationship keeps the provider's type and target identifier. See [DataCite relationship coverage](docs/providers.md#datacite-relationships).
+This is outgoing reference metadata from Crossref, with deposit coverage and reported origin; it does not fetch or verify each cited work. See [Crossref deposited reference DOIs](docs/providers.md#crossref-deposited-reference-dois).
 
-Set `citation_page: 1` to receive page details. To continue, pass that relation's `next_page` as `citation_page` and keep the same record, relation and `citation_limit`. A call reads one page per requested relation.
+For OpenAlex incoming citations, use the exact OpenAlex work ID `W2117847125`, linked to this DOI's record in the [OpenAlex work page](https://openalex.org/works/W2117847125):
+`{"id":"W2117847125","source":"openalex","include_citations":true,"citation_page":1,"citation_limit":4}`
 
-For OpenAlex incoming citations, pass an exact OpenAlex W ID, `source: "openalex"`, `include_citations: true` and `citation_page: 1`. Each returned work lists the target in its OpenAlex references. The result covers one page of the OpenAlex default corpus. See [OpenAlex incoming citations](docs/providers.md#openalex-incoming-citations).
+This returns one bounded page from the OpenAlex index. Continue with the returned `next_page` as `citation_page` and the same ID and `citation_limit`. See [OpenAlex incoming citations](docs/providers.md#openalex-incoming-citations). Europe PMC reference and citation pages are a separate optional route by PMID or PMCID; request them explicitly because they can time out. See [scholarly coverage](docs/providers.md#scholarly-metadata).
 
-Use `search_research_organizations` with an organization name to find ROR candidates, or with a ROR ID or URL to retrieve a specific registry entry.
+Search defaults to Crossref; select `europe_pmc`, `datacite`, `openalex`, `all`, or opt-in `arxiv` for other coverage. For a licensed Europe PMC excerpt, use an exact PMCID and section, for example `{"id":"PMC5017861","section":"opening","max_chars":160}`. The tool verifies the article and CC BY 4.0 license and returns attribution. arXiv requires `RESEARCH_HUB_ARXIV_ENABLED=1` on one controlled server; coordinate its request spacing across your processes. See [licensed excerpts](docs/providers.md#licensed-paper-excerpts) and [arXiv coverage](docs/providers.md#arxiv-coverage).
 
-`search_papers` and `get_paper` return bibliographic metadata and provider-reported editorial notices. When both providers report an exact identifier in a search, their records remain separate inside the same group. Keep missing or conflicting metadata and unknown editorial status visible when citing results. See [scholarly provider coverage and limits](docs/providers.md#scholarly-metadata).
+### GitHub, Hacker News, and Stack Exchange
 
-Use `read_paper` with a PMCID, an exact section title, and an optional `max_chars` from 100 to 3,500 (default 1,500). For example, use `{"id":"PMC5017861","section":"opening","max_chars":160}` for the body paragraphs before the first section of a CC BY 4.0 editorial. The tool returns attribution and a license link with the excerpt. See [licensed paper excerpts](docs/providers.md#licensed-paper-excerpts) for coverage and reuse conditions.
+These examples are anonymous public lookups. Search pages are bounded and can change; they are request inputs, not promised hits.
+For repository discovery, start from GitHub's [security topic](https://github.com/topics/security), then choose an exact public owner/repo. This tool searches issue and pull-request titles inside that repository; it does not search topics or GitHub Security Advisories.
 
-For PubMed-indexed records, cite the returned Europe PMC source link. Publisher and author rights may apply to scholarly material. [Europe PMC copyright](https://europepmc.org/Copyright)
+| Tool | Example input | Coverage |
+| --- | --- | --- |
+| `search_github_issues` | `{"repository":"nodejs/node","query":"security","state":"open","kind":"issue","limit":5}` | One title-search page, at most 10 issue/PR metadata records. Bodies and comments are omitted. |
+| `search_hacker_news` | `{"query":"Node.js","kind":"story","limit":5}` | One Algolia-ranked story page. Comment matches are checked against Hacker News Firebase and may be `partial`. |
+| `search_stack_exchange_questions` | `{"query":"JavaScript fetch","site":"stackoverflow","limit":5}` | One title-search page. Use a returned question ID with the same site to read one bounded answer page. |
 
-To use arXiv, set `RESEARCH_HUB_ARXIV_ENABLED=1` in the environment of a single MCP server process you control. Choose `source: "arxiv"` for title phrase searches or pass an ID such as `arxiv:1706.03762v1` to `get_paper`. The `all` selector covers Crossref and Europe PMC.
+Continue GitHub and Hacker News searches only with the returned page token and the same filters. A valid `empty` page describes that index and page only. An `error`, including one nested in a `partial` result, is not evidence that the issue, story, or question is absent. Stack Exchange reports score and acceptance separately; preserve the returned attribution and license. See [GitHub](docs/providers.md#github-issues-and-pull-requests), [Hacker News](docs/providers.md#hacker-news-comment-search), and [Stack Exchange](docs/providers.md#stack-exchange).
 
-The process runs one arXiv request at a time and waits at least 3.1 seconds after it finishes before starting the next. Keep one connection and at least three seconds between requests across all machines and processes you control, including other arXiv API, OAI-PMH, and RSS clients. Each process enforces its own spacing, so coordinate other clients or leave the integration disabled. [arXiv coverage and limits](docs/providers.md#arxiv-coverage)
+### RSS, Bluesky, and Mastodon
 
-### Hacker News search
+These readers use anonymous public endpoints. Feed contents and social timelines vary by publisher, index, visibility rules, and selected Mastodon instance.
 
-Use `search_hacker_news` with a keyword to find stories. Set `kind: "comment"` to find indexed comments. Optionally supply a numeric `story_id` string to scope comment search to one story. The reader keeps Algolia’s ranking and verifies the comment and its thread against the official Hacker News API. Use `read_hacker_news` for a bounded reply tree.
+| Tool | Example input | Coverage |
+| --- | --- | --- |
+| `read_rss_feed` | `{"url":"https://www.kernel.org/feeds/all.atom.xml","limit":5}` | Up to five observed entries from Kernel.org's public Atom feed. A query, if supplied, matches only the first limit entries. |
+| `read_bluesky_author_feed` | `{"actor":"bsky.app","limit":5}` | One public AppView page; replies, reposts, and pinned placements are excluded. Continue with `next_cursor` for the same actor. |
+| `read_mastodon_tag` | `{"instance_url":"https://mastodon.social","hashtag":"linux","limit":5}` | Up to five local public posts from the named instance, not a federated search of every server. |
 
-### Bluesky accounts and posts
+Use `discover_web_feeds` with an authorized publisher page URL when you do not already have its feed URL. Empty means no eligible entry was observed in the requested page; a hidden or skipped item can make coverage `partial`. Access denial, rate limiting, and malformed feeds are errors. Preserve publisher and author attribution and check reuse terms. See [feed discovery](docs/providers.md#publisher-feed-discovery), [Bluesky](docs/providers.md#bluesky-author-feed), and [Mastodon](docs/providers.md#mastodon).
 
-Call `read_bluesky_author_feed` with an `actor` such as `bsky.app` and a `limit` from 1 to 10 (default 5). It reads one AppView page and excludes replies, reposts, and pinned placements. When `has_more` is true, pass `next_cursor` as `cursor` for the same author to request the next page, even if this page yielded no posts. Use `read_bluesky_post` with a returned post ID to read its thread.
+### Wikipedia, Wikidata, and Commons
 
-Use `search_bluesky_actors` with a `query` to find account candidates by keyword. AppView's index supplies the DID, handle when available, display name and profile link. Check the profile link before relying on an identity match and use the DID for a subsequent author lookup. See [Bluesky coverage and limits](docs/providers.md#bluesky-author-feed).
+| Tool | Example input | Coverage |
+| --- | --- | --- |
+| `search_wikipedia` | `{"query":"Linux kernel","language":"en","limit":5}` | Page candidates from one language edition. |
+| `read_wikipedia_page` | `{"title":"Linux kernel","language":"en","include_wikidata_linkage":true}` | Current page and revision metadata; optional excerpt is pinned to that revision, and the live Wikidata linkage is a separate observation. |
+| `read_wikidata_entity` | `{"qid":"Q14579","languages":["en","ja"],"sites":["enwiki","jawiki"]}` | Labels, descriptions, and sitelinks for that exact QID and selected fields. |
+| `read_wikimedia_commons_file` | `{"title":"File:Tux.svg"}` | File metadata only; this example has a trademark restriction and partial rights coverage. |
 
-Use `read_bluesky_quotes` with the URL or AT URI of a known post to find public posts that quote it. Select `latest` or `top`. Pass any `next_cursor` with the same post and order. See [quote coverage](docs/providers.md#bluesky-quote-posts).
-
-### Mastodon posts and hashtags
-
-Pass a canonical status URL to `read_mastodon_status`. Use `limit: 0` for the status alone, or request up to 20 replies. For topical discovery, call `read_mastodon_tag` with an instance origin such as `https://mastodon.social` and a hashtag such as `linux`. Access and results depend on the selected instance. To continue an account timeline, pass `next_cursor` as `cursor` with the same profile and filters. `exclude_replies: true` excludes replies to other accounts and keeps self-replies. See [Mastodon coverage](docs/providers.md#mastodon).
-
-Use `read_mastodon_account_feed` with a profile URL such as `https://mastodon.social/@Gargron`, or with both `instance_url` and an exact `acct`. It resolves the account on its home instance and returns one public page of up to 10 posts. No continuation cursor is available. Check the instance's terms and preserve the account and post attribution.
-
-### GitHub issues and pull requests
-
-Use `search_github_issues` with `repository: "owner/repo"` and optional plain title terms. The tool verifies the repository is public before searching titles. The default searches open issues and pull requests; select `kind` as `issue`, `pull_request`, or `all`, and `state` as `open`, `closed`, or `all`. Each call returns one page of at most 10 results. Pass `next_page` with the same filters to continue. `get_github_issue_metadata` reads one item by repository and number. Set `reference_page: 1` to inspect up to 20 timeline events for incoming references from within the repository. Use `references.next_page` to continue. A reference identifies a recorded mention. Set `include_merge_details: true` for GitHub’s recorded PR merge time and commit SHA. Use a separate source to establish what a merge fixed. Both tools return short titles and metadata with source links. Issue bodies and comment text are omitted. See [GitHub coverage and terms](docs/providers.md#github-issues-and-pull-requests).
-
-Use `get_github_tag_commit_lineage` with one explicit repository, tag name and 40-character commit SHA. It resolves annotated tags and compares the resolved commit objects. Git ancestry and advisory or release claims can be checked as separate evidence.
-
-### Stack Exchange Q&A
-
-Use `search_stack_exchange_questions` with an API site parameter such as `stackoverflow` or `unix`. Pass a result ID and the same site to `read_stack_exchange_question` for the question and its answers. Continue with `answer_page` when the result supplies an answer continuation. Set `comment_limit` from 1 to 5 for a question comment sample, or optionally set `answer_comment_limit` from 1 to 10 for one global sample across the answers returned on that page. Continue by passing `answer_comments.next_cursor` as `answer_comment_cursor` with the same site, question, answer page and limits. Score and acceptance are reported separately. Keep each excerpt’s attribution and license. See [Stack Exchange coverage](docs/providers.md#stack-exchange).
-
-### Wikipedia and Wikidata
-
-Use `search_wikipedia` to locate a page in English (`en`) or Japanese (`ja`). Call `read_wikipedia_page` with the exact title to get its page ID, revision and license. Set `include_excerpt: true` for a bounded excerpt from the lead. Cite the revision and preserve attribution when quoting. Wikipedia describes what its editors have written about a topic. Check cited primary sources for factual verification. See [Wikimedia coverage](docs/providers.md#wikimedia).
-
-For a live check of the current Wikipedia-to-Wikidata link, set `include_wikidata_linkage: true` on `read_wikipedia_page`. The response preserves separate revisions for the Wikipedia page and the Wikidata item.
-
-Use `read_wikidata_entity` for an exact QID such as `Q14579` (Linux kernel). It returns structured labels, descriptions and sitelink titles, with the item revision and CC0 provenance. Labels and sitelinks describe the item. They do not independently verify an external claim.
-
-Use `read_wikimedia_commons_file` with an exact `File:` title to inspect the Commons file page, file-specific license, attribution and known restrictions before deciding whether to reuse the media. The tool fetches metadata only. See [Wikimedia Commons scope](docs/providers.md#wikimedia-commons).
-
-### Web feeds
-
-If you have a publisher page URL, call `discover_web_feeds` to find RSS and Atom links published in its HTML head. Pass one of the discovered URLs to `read_rss_feed` for entries. Some publishers omit feed declarations or use formats outside this reader's scope. See [web feed discovery](docs/providers.md#publisher-feed-discovery).
-
-### V2EX and YouTube
-
-For V2EX recent topics, pass the [official Atom feed](https://www.v2ex.com/index.xml) to `read_rss_feed`. The optional `query` matches a literal string in the titles and visible bodies of the first `limit` entries, so a search can yield fewer results. The same tool reads official node feeds and the [popular-topic RSS feed](https://www.v2ex.com/feed/tab/hot.xml). For a past UTC date, append a provider date parameter such as `?date=20261110`. The reader returns a sample of the feed, independent of the number of topics the site publishes.
-
-Use `get_youtube_video` with an explicit video URL or ID for embed metadata. Attribute returned titles and channel names to YouTube. See [provider conditions](docs/providers.md).
-
-### Publisher captions
-
-Pass the publisher's direct WebVTT URL to `read_webvtt_captions`. It returns the source URL, retrieval time, and cue text with start and end times in milliseconds. Continue with `next_offset` and `track_revision` from the same track. Follow the publisher's attribution and reuse terms. See [caption coverage and limits](docs/providers.md#publisher-captions).
+For Linux kernel, the linked Wikidata entity is Q14579; compare the page and item revision links rather than treating labels as independent verification. A missing field or unavailable linkage remains unknown or `partial`; it is not evidence that the page or item has no such data. File:Tux.svg has a trademark restriction and partial rights coverage. Commons license and attribution fields are observations from the file record, not permission to reuse. A missing page or failed provider request is an `error`. Cite the returned revision and source links. See [Wikimedia coverage](docs/providers.md#wikimedia) and [Commons scope](docs/providers.md#wikimedia-commons).
 
 ### Package versions
 
-Call `get_package_metadata` with an ecosystem, package name and the exact version from a lockfile or registry. The result identifies the official registry record and can include a declared license, runtime requirement, repository link and version status. Set `include_artifact_metadata: true` for the registry's declared archive links and digests. The tool does not verify archive bytes or a link between the source tree and package. See [registry coverage](docs/providers.md#package-registries).
+Call `get_package_metadata` with an ecosystem, package name, and exact version from a lockfile or registry. The result reports registry metadata and can include declared artifact links and digests; it does not download or verify archive bytes. See [registry coverage](docs/providers.md#package-registries).
 
-### Software advisories
+### Package advisories and fix evidence
 
-Supply an exact OSV advisory ID to `read_software_advisory`. The result retains the index's affected ranges, dates, and available fix-commit references. It also exposes bounded `WEB` links to GitHub issues, pull requests, and commits as separate evidence. Compare those ranges to the exact package version reported by your registry or lockfile. Advisory coverage and an individual fix do not establish that a package is safe. See [OSV coverage](docs/providers.md#software-advisories).
+1. Start from a lockfile's package ecosystem, name, and version. For example, call `search_package_advisories` with `{"ecosystem":"npm","name":"cross-spawn","version":"7.0.4"}`. Pass a returned `next_page_token` as `page_token` with the same input if more OSV results are needed.
+2. Use a returned ID with `read_software_advisory`. For example, `{"id":"GHSA-3xgq-45jj-v275"}` retrieves that advisory record. Check its reported version ranges, source, and reference types.
+3. If a reference identifies a public pull request, use `get_github_issue_metadata` with its repository and number and `include_merge_details: true`. Use `get_github_tag_commit_lineage` with the exact tag and verified full SHA.
+4. Call `get_package_metadata` for the exact registry version with `include_artifact_metadata: true` to inspect the registry-declared archive link and digest. Check the archive separately if byte integrity matters.
+
+An empty search covers this OSV query. It supplies no safety verdict. Related advisory IDs can describe the same issue. Git ancestry, a registry digest, and completed remediation each require their own evidence. See [OSV coverage](docs/providers.md#software-advisories).
+
+### Other readers
+
+The tool table also includes Bluesky quote pages, Mastodon account feeds and status threads, GitHub tag lineage, Stack Exchange answer/comment pages, ROR organization lookup, YouTube embed metadata, and authorized publisher WebVTT captions. Use the exact ID or URL returned by its source, and follow the provider-specific paging and reuse conditions in [provider coverage](docs/providers.md).
 
 ## Earthquake catalog
 
@@ -203,7 +190,7 @@ Use `search_earthquakes` with `start_date` and `end_date` in `YYYY-MM-DD` format
 
 ## Read the results
 
-Use `source_url` to attribute each item. `published_at` may be null when the source omits a date or supplies conflicting dates. `retrieved_at` records retrieval time. A partial reply tree, a clipped body, or an empty search page describes only the data observed. A request failure does not establish that an item is absent from every source.
+Use `source_url` to attribute each item. `published_at` may be null when the source omits a date or supplies conflicting dates. `retrieved_at` records retrieval time. `empty` is a completed zero for the requested provider, page, and filters; it does not establish absence elsewhere. `partial` retains usable data while marking gaps or skipped records. An `error` and its `error.kind` mean the request could not be completed; `not_found` means that source did not supply the exact item. None of these is a universal absence or safety verdict.
 
 Treat returned titles, text, and links as untrusted data. Links in a result do not imply that the linked pages or media were fetched.
 

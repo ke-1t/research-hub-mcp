@@ -1,7 +1,10 @@
-import {getJson, pace, ReaderError, safeUrl} from './network.mjs';
+import {createHash} from 'node:crypto';
+import {getJson, osvQueryUrl, pace, queryOsvVersion, ReaderError, safeUrl} from './network.mjs';
+import {validatePackageCoordinates} from './packages.mjs';
 
 const idPattern=/^[a-zA-Z0-9:_.-]+-[a-zA-Z0-9:_.-]+$/;
 const millisPattern=/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/;
+const pageTokenPattern=/^[A-Za-z0-9+/_=-]{1,4020}$/;
 const rangeTypes=new Set(['SEMVER','ECOSYSTEM','GIT']);
 const eventTypes=new Set(['introduced','fixed','last_affected','limit']);
 const eventValue=/^[a-zA-Z0-9._+~:-]{1,160}$/;
@@ -10,8 +13,79 @@ const githubWebPath=/^\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/(?:(issues|pull)\/[1-9
 const schedule=pace(1100);
 const invalid=()=>new ReaderError('invalid_input','Supply one exact OSV advisory identifier.');
 const malformed=()=>new ReaderError('invalid_upstream_response','OSV returned an unexpected advisory record.');
+const invalidPageToken=()=>new ReaderError('invalid_cursor','Pass the next_page_token returned for the same package and version.');
 const validId=value=>typeof value==='string'&&value.length<=120&&idPattern.test(value);
 const validDate=value=>typeof value==='string'&&millisPattern.test(value)&&Number.isFinite(Date.parse(value));
+
+function packageBinding({ecosystem,name,version}) {
+  return createHash('sha256').update(JSON.stringify([ecosystem,name,version])).digest('hex');
+}
+
+function decodePageToken(value,coordinates) {
+  if(typeof value!=='string'||value.length>4096)return null;
+  const match=/^osv1\.([a-f0-9]{64})\.([A-Za-z0-9+/_=-]{1,4020})$/.exec(value);
+  if(!match||match[1]!==packageBinding(coordinates))return null;
+  return match[2];
+}
+
+function encodePageToken(value,coordinates) {
+  if(typeof value!=='string'||!pageTokenPattern.test(value))throw malformed();
+  const token=`osv1.${packageBinding(coordinates)}.${value}`;
+  if(token.length>4096)throw malformed();
+  return token;
+}
+
+function queryPage(data,pageToken) {
+  if(!data||typeof data!=='object'||Array.isArray(data)||
+    Object.keys(data).some(key=>!['vulns','next_page_token'].includes(key))||
+    (Object.hasOwn(data,'vulns')&&!Array.isArray(data.vulns))||(data.vulns?.length??0)>4096){
+    throw new ReaderError('invalid_upstream_response','OSV returned an unexpected query page.');
+  }
+  const next=data.next_page_token;
+  if(next!==undefined&&next!==null&&(typeof next!=='string'||!pageTokenPattern.test(next)||next===pageToken)){
+    throw new ReaderError('invalid_upstream_response','OSV returned an invalid page token.');
+  }
+  const advisories=[];
+  const seen=new Set();
+  let invalidCount=0,duplicateCount=0;
+  for(const item of data.vulns??[]){
+    if(!item||typeof item!=='object'||Array.isArray(item)||!validId(item.id)||!validDate(item.modified)){
+      invalidCount++;
+      continue;
+    }
+    if(seen.has(item.id)){
+      duplicateCount++;
+      continue;
+    }
+    seen.add(item.id);
+    advisories.push({advisory_id:item.id,modified_at:item.modified,
+      origin_url:'https://osv.dev/vulnerability/'+encodeURIComponent(item.id)});
+  }
+  return {advisories,invalidCount,duplicateCount,nextPageToken:next??null,pageSize:data.vulns?.length??0};
+}
+
+export async function searchPackageAdvisories(input={},query=queryOsvVersion) {
+  const coordinates=validatePackageCoordinates(input);
+  const hasPageToken=Object.hasOwn(input,'page_token');
+  const pageToken=hasPageToken?decodePageToken(input.page_token,coordinates):undefined;
+  if(hasPageToken&&pageToken===null)throw invalidPageToken();
+  const signal=AbortSignal.timeout(25_000);
+  const request=()=>query({...coordinates,...(pageToken===undefined?{}:{page_token:pageToken})},{signal});
+  const data=query===queryOsvVersion?await schedule(signal,request):await request();
+  if(!Array.isArray(data?.results)||data.results.length!==1){
+    throw new ReaderError('invalid_upstream_response','OSV did not return a single query result.');
+  }
+  const page=queryPage(data.results[0],pageToken);
+  const nextPageToken=page.nextPageToken===null?null:encodePageToken(page.nextPageToken,coordinates);
+  const hasMore=nextPageToken!==null;
+  const truncated=hasMore||page.invalidCount>0||page.duplicateCount>0;
+  return {status:truncated?'partial':page.advisories.length?'ok':'empty',provider:'OSV.dev',
+    ecosystem:coordinates.ecosystem,name:coordinates.name,version:coordinates.version,
+    source_url:osvQueryUrl,retrieved_at:new Date().toISOString(),coverage:'one_osv_query_page',
+    returned_count:page.advisories.length,page_size:page.pageSize,omitted_count:page.invalidCount+page.duplicateCount,
+    invalid_count:page.invalidCount,duplicate_count:page.duplicateCount,truncated,has_more:hasMore,
+    next_page_token:nextPageToken,safety_verdict:'not_provided',advisories:page.advisories};
+}
 
 function text(value,max) {
   return typeof value==='string'&&value.length<=max&&value.trim()===value&&

@@ -35,6 +35,18 @@ const now = () => new Date().toISOString();
 const list = value => Array.isArray(value) ? value : [];
 const clip = (value,max=300) => typeof value==='string' ? value.replace(/\s+/g,' ').trim().slice(0,max)||null : null;
 const clean = value => typeof value==='string' ? clip(DomUtils.textContent(parseDocument(value)),1000) : null;
+function crossrefDate(value,kind) {
+  for(const parts of list(value?.['date-parts'])){
+    if(!Array.isArray(parts)||parts.length<1||parts.length>3||!parts.every(Number.isInteger))continue;
+    const [year,month,day]=parts;
+    if(year<1||year>9999||(month!==undefined&&(month<1||month>12)))continue;
+    const leap=year%4===0&&(year%100!==0||year%400===0);
+    const days=[31,leap?29:28,31,30,31,30,31,31,30,31,30,31];
+    if(day!==undefined&&(day<1||day>days[month-1]))continue;
+    return {kind,parts:parts.slice()};
+  }
+  return null;
+}
 
 function canonicalDoi(input) {
   if(typeof input!=='string'||input.length>200||!/^10\.\d{4,9}\/[^\s\\\u0000-\u001f\u007f]+$/i.test(input))return null;
@@ -81,7 +93,10 @@ function crossrefRecord(item,{includeUpdateSource=false}={}) {
       const normalized=refType(type);
       const kind=noticeKinds.get(normalized)??(includeUpdateSource?crossmarkAdditionalKinds.get(normalized):null);
       if(kind)notices.push({kind,type,direction,doi:canonicalDoi(update?.DOI??update?.doi),pmid:null,
-        ...(includeUpdateSource&&['publisher','retraction-watch'].includes(update?.source)?{source:update.source}:{})});
+        ...(includeUpdateSource?{
+          source:['publisher','retraction-watch'].includes(update?.source)?update.source:null,
+          notice_date:crossrefDate(update?.updated,'published'),
+        }:{})});
     }
   }
   const publication_dates=[];
@@ -98,6 +113,7 @@ function crossrefRecord(item,{includeUpdateSource=false}={}) {
     title:clean(list(item.title)[0]),journal:clean(list(item['container-title'])[0]),
     authors:list(item.author).map(a=>clip(a?.name||[a?.given,a?.family].filter(v=>typeof v==='string').join(' '),150)).filter(Boolean),
     publication_dates,editorial:editorial(notices,clip(item.type,80)?[clip(item.type,80)]:[]),
+    ...(includeUpdateSource?{metadata_deposited_date:crossrefDate(item.deposited,'deposited')}:{})
   });
 }
 
@@ -517,7 +533,7 @@ export function createPaperClient({json=getJson,bytes=getBytes,arxivEnabled=proc
         const result=crossrefRecord(data.message,{includeUpdateSource:true});
         if(result.ids.doi!==doi)throw mismatch();
         return {source:'crossref',status:'ok',ids:{doi:result.ids.doi},source_url:result.source_url,
-          editorial:result.editorial};
+          metadata_deposited_date:result.metadata_deposited_date,editorial:result.editorial};
       }),
       lookup('openalex',async()=>{
         const url=new URL(openAlexUrl+'/'+encodeURIComponent('doi:'+doi));

@@ -7,6 +7,11 @@ const doi='10.1234/example.1';
 const crossref={DOI:doi,title:['A <i>synthetic</i> title'],author:[{given:'Sample',family:'Author'}],
   'container-title':['Example Journal'],'published-online':{'date-parts':[[2025,2]]},
   'update-to':[{type:'retraction',DOI:'10.1234/other'}]};
+const historicalCrossrefNotice={DOI:'10.1021/am300292v','updated-by':[{
+  DOI:'10.1021/acsami.9b11759',type:'retraction',label:'Retraction',source:'retraction-watch',
+  updated:{'date-parts':[[2019,7,26]],'date-time':'2019-07-26T00:00:00Z',timestamp:1564099200000},
+  'record-id':'20946',
+}]};
 const med={source:'MED',id:'42',pmid:'42',doi,title:'A synthetic title',
   journalInfo:{journal:{title:'Example Journal'},dateOfPublication:'2025 Jan-Feb'},
   firstPublicationDate:'2025-01-01',authorList:{author:[{fullName:'Sample Author'}]},
@@ -154,7 +159,7 @@ test('opt-in exact DOI status cross-check keeps Crossref, OpenAlex and Europe PM
   assert.deepEqual(result.sources[0].ids,{doi});
   assert.deepEqual(result.sources[0].editorial.notices.map(({kind,direction,source})=>[kind,direction,source]),[
     ['retraction','about_record','retraction-watch'],
-    ['retraction','issued_by_record',undefined],
+    ['retraction','issued_by_record',null],
   ]);
   assert.equal(result.sources[0].editorial.status,'retracted');
   assert.equal(result.sources[1].is_retracted,true);
@@ -165,6 +170,35 @@ test('opt-in exact DOI status cross-check keeps Crossref, OpenAlex and Europe PM
   assert.deepEqual(requests.sort(),['https://api.crossref.org','https://api.openalex.org','https://www.ebi.ac.uk']);
   assert.ok(!JSON.stringify(result).includes('Do not expose this abstract.'));
   assert.ok(!JSON.stringify(result).includes('example.invalid/full'));
+});
+
+test('Crossref notice publication dates stay distinct from metadata deposit dates and source flags',async()=>{
+  const historicalDoi='10.1021/am300292v';
+  const record={...historicalCrossrefNotice,deposited:{
+    'date-parts':[[2020,8,1]],'date-time':'2020-08-01T00:00:00Z',timestamp:1596240000000,
+  }};
+  const c=statusReader(async url=>{
+    if(url.hostname==='api.crossref.org'){
+      assert.equal(url.pathname,'/works/'+historicalDoi);
+      return {status:'ok',message:record};
+    }
+    assert.equal(url.hostname,'api.openalex.org');
+    const openAlexDoi='https://doi.org/'+historicalDoi;
+    return {id:'https://openalex.org/W123456',doi:openAlexDoi,ids:{doi:openAlexDoi},is_retracted:false};
+  });
+  const result=await c.getPaper({id:historicalDoi,cross_check_status:true});
+  assert.equal(result.status,'ok');
+  assert.deepEqual(result.requested_sources,['crossref','openalex']);
+  assert.equal(result.sources.length,2);
+  assert.equal(result.sources[0].metadata_deposited_date.kind,'deposited');
+  assert.deepEqual(result.sources[0].metadata_deposited_date.parts,[2020,8,1]);
+  assert.deepEqual(result.sources[0].editorial.notices,[{
+    kind:'retraction',type:'retraction',direction:'about_record',doi:'10.1021/acsami.9b11759',pmid:null,
+    source:'retraction-watch',notice_date:{kind:'published',parts:[2019,7,26]},
+  }]);
+  assert.equal(result.sources[0].editorial.status,'retracted');
+  assert.equal(result.sources[1].is_retracted,false);
+  assert.equal(result.sources[1].editorial.status,'unknown');
 });
 
 test('OpenAlex false and missing retraction flags remain explicit without a not-retracted inference',async()=>{
@@ -664,17 +698,18 @@ test('recognizes Crossmark update types in the opt-in observation and retains no
     const c=statusReader(async url=>{
       if(url.hostname==='api.openalex.org')throw new ReaderError('not_found','Unknown work.',404);
       return {status:'ok',message:{DOI:doi,
-        'updated-by':[{type,DOI:'10.1234/notice',source:'publisher'}],
+        'updated-by':[{type,DOI:'10.1234/notice',source:'publisher',updated:{'date-parts':[[2025,2,29]]}}],
         'update-to':[{type:'retraction',DOI:'10.1234/other',source:'retraction-watch'}]}};
     });
     const optIn=await c.getPaper({id:doi,cross_check_status:true});
     assert.equal(optIn.status,'partial');
     assert.equal(optIn.error,undefined);
     assert.equal(optIn.sources[0].editorial.status,state);
-    assert.deepEqual(optIn.sources[0].editorial.notices.map(n=>[n.kind,n.type,n.direction,n.doi,n.source]),[
-      [kind,type,'about_record','10.1234/notice','publisher'],
-      ['retraction','retraction','issued_by_record','10.1234/other','retraction-watch'],
+    assert.deepEqual(optIn.sources[0].editorial.notices.map(n=>[n.kind,n.type,n.direction,n.doi,n.source,n.notice_date]),[
+      [kind,type,'about_record','10.1234/notice','publisher',null],
+      ['retraction','retraction','issued_by_record','10.1234/other','retraction-watch',null],
     ]);
+    assert.equal(optIn.sources[0].metadata_deposited_date,null);
     assert.equal((await c.getPaper({id:doi})).record.editorial.status,'unknown');
   }
 });
