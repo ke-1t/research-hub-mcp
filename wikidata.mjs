@@ -65,7 +65,12 @@ function sitelinkValues(raw,sites){
 }
 
 function entityRecord(data,qid,languages,sites){
-  if(data?.error?.code==='no-such-item')throw new ReaderError('not_found','Wikidata did not find this item.');
+  const errors=Array.isArray(data?.errors)?data.errors:[];
+  if(errors.some(error=>error?.code==='no-such-entity'&&error.data?.id===qid))
+    throw new ReaderError('not_found','Wikidata did not find this item.');
+  const warnings=Array.isArray(data?.warnings)?data.warnings:[];
+  if(warnings.some(warning=>warning?.code==='unrecognizedvalues'&&
+      ['languages','sitefilter'].includes(warning.params?.[0]?.plaintext)))throw invalidInput();
   if(data?.success!==1||!plainObject(data.entities))throw malformed();
   const entity=data.entities[qid];
   if(!plainObject(entity))throw new ReaderError('not_found','Wikidata did not find this item.');
@@ -79,11 +84,16 @@ function entityRecord(data,qid,languages,sites){
   const descriptions=localizedValues(entity.descriptions,languages,maxDescriptionChars);
   const sitelinks=sitelinkValues(entity.sitelinks,sites);
   const truncated=[...labels,...descriptions,...sitelinks].some(value=>value.truncated);
-  return {source:'wikidata',status:truncated?'partial':'ok',qid,
+  const missing={
+    labels:languages.filter(language=>!labels.some(value=>value.language===language)),
+    descriptions:languages.filter(language=>!descriptions.some(value=>value.language===language)),
+    sitelinks:sites.filter(site=>!sitelinks.some(value=>value.site===site)),
+  };
+  return {source:'wikidata',status:truncated||Object.values(missing).some(items=>items.length)?'partial':'ok',qid,
     source_url:`https://www.wikidata.org/wiki/${qid}`,retrieved_at:new Date().toISOString(),
     revision_id:entity.lastrevid,revision_url:`https://www.wikidata.org/w/index.php?oldid=${entity.lastrevid}`,
     modified_at:entity.modified,
-    license:cc0,labels,descriptions,sitelinks};
+    license:cc0,labels,descriptions,sitelinks,missing};
 }
 
 export async function readWikidataEntity(input={},json=getJson){
@@ -96,7 +106,7 @@ export async function readWikidataEntity(input={},json=getJson){
   const url=new URL(endpoint);
   url.search=new URLSearchParams({action:'wbgetentities',ids:qid,
     props:'info|labels|descriptions|sitelinks',languages:normalizedLanguages.join('|'),
-    sitefilter:normalizedSites.join('|'),format:'json',formatversion:'2'});
+    sitefilter:normalizedSites.join('|'),format:'json',formatversion:'2',errorformat:'raw'});
   const signal=AbortSignal.timeout(timeoutMs);
   const request=()=>json(url,{signal,userAgent});
   const data=await (json===getJson?schedule(signal,request):request());
