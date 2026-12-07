@@ -16,6 +16,7 @@ Use this server for individual, authorized lookups. Public access does not grant
 | Stack Exchange | A title query or question ID, an API site parameter, and page or sample size sent to API v2.3. | Up to 10 title hits, one question with at most 10 answers, at most five optional question comments, and one optional answer-comment page of at most 10 comments across the returned answer IDs. |
 | GitHub | A repository-qualified search query or issue/PR number sent anonymously to the official REST API. | One page of up to 10 issue/PR metadata records or one exact metadata lookup; no body or comment text in tool output. |
 | Wikimedia | Search or exact title sent to the English or Japanese Wikipedia MediaWiki REST API with an identified User-Agent. | Up to 10 candidates, one page with the latest revision and license, and an optional attributed lead excerpt. |
+| Wikidata | Exact QID and bounded language and site selectors sent to the official Wikidata Action API. | Structured labels, descriptions and sitelink titles with version provenance and CC0 metadata. |
 
 ## Publisher feed discovery
 
