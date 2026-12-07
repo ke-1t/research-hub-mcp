@@ -1,6 +1,6 @@
 # Research Hub MCP
 
-Research Hub MCP is a local, read-only stdio server for public feeds, GitHub issues and pull requests, Hacker News, Bluesky, Mastodon, Stack Exchange, Wikipedia, YouTube embed metadata, publisher captions, and research discovery. It requires no API key, account, browser, or database.
+Research Hub MCP is a local, read-only stdio server for public feeds, GitHub issues and pull requests, Hacker News, Bluesky, Mastodon, Stack Exchange, Wikipedia and Wikidata, YouTube embed metadata, publisher captions, and research discovery. It requires no API key, account, browser, or database.
 
 | Tool | What it reads |
 | --- | --- |
@@ -21,6 +21,7 @@ Research Hub MCP is a local, read-only stdio server for public feeds, GitHub iss
 | `read_stack_exchange_question` | A question and one page of answers, with optional question comments and an opt-in answer-comment sample. |
 | `search_wikipedia` | Page candidates and available search descriptions from English or Japanese Wikipedia. |
 | `read_wikipedia_page` | Page identity, latest revision and license, with an optional attributed lead excerpt. |
+| `read_wikidata_entity` | Labels, descriptions, sitelinks and revision metadata for one exact Wikidata QID. |
 | `get_youtube_video` | YouTube title and channel for one embeddable video ID or URL, from the provider's oEmbed response. |
 | `read_webvtt_captions` | Up to 10 timestamped cues from an authorized, direct HTTPS WebVTT file. |
 | `search_papers` | Bounded search in Crossref, Europe PMC, DataCite, OpenAlex, or opt-in arXiv. Defaults to Crossref. |
@@ -152,15 +153,17 @@ Use `read_mastodon_account_feed` with a profile URL such as `https://mastodon.so
 
 ### GitHub issues and pull requests
 
-Use `search_github_issues` with `repository: "owner/repo"` and optional plain title terms. The tool verifies the repository is public before searching titles. The default searches open issues and pull requests; select `kind` as `issue`, `pull_request`, or `all`, and `state` as `open`, `closed`, or `all`. Each call returns one page of at most 10 results. Pass `next_page` with the same filters to continue. `get_github_issue_metadata` reads one item by repository and number. Both tools return short titles and metadata with source links; issue bodies and comment text are omitted. See [GitHub coverage and terms](docs/providers.md#github-issues-and-pull-requests).
+Use `search_github_issues` with `repository: "owner/repo"` and optional plain title terms. The tool verifies the repository is public before searching titles. The default searches open issues and pull requests; select `kind` as `issue`, `pull_request`, or `all`, and `state` as `open`, `closed`, or `all`. Each call returns one page of at most 10 results. Pass `next_page` with the same filters to continue. `get_github_issue_metadata` reads one item by repository and number. Set `reference_page: 1` to inspect up to 20 timeline events for incoming references from within the repository. Use `references.next_page` to continue. A reference identifies a recorded mention; a fix or a closure needs separate evidence. Both tools return short titles and metadata with source links. Issue bodies and comment text are omitted. See [GitHub coverage and terms](docs/providers.md#github-issues-and-pull-requests).
 
 ### Stack Exchange Q&A
 
 Use `search_stack_exchange_questions` with an API site parameter such as `stackoverflow` or `unix`. Pass a result ID and the same site to `read_stack_exchange_question` for the question and its answers. Continue with `answer_page` when the result supplies an answer continuation. Set `comment_limit` from 1 to 5 for a question comment sample, or optionally set `answer_comment_limit` from 1 to 10 for one global sample across the answers returned on that page. Score and acceptance are reported separately. Keep each excerpt’s attribution and license. See [Stack Exchange coverage](docs/providers.md#stack-exchange).
 
-### Wikipedia
+### Wikipedia and Wikidata
 
 Use `search_wikipedia` to locate a page in English (`en`) or Japanese (`ja`). Call `read_wikipedia_page` with the exact title to get its page ID, revision and license. Set `include_excerpt: true` for a bounded excerpt from the lead. Cite the revision and preserve attribution when quoting. Wikipedia describes what its editors have written about a topic. Check cited primary sources for factual verification. See [Wikimedia coverage](docs/providers.md#wikimedia).
+
+Use `read_wikidata_entity` for an exact QID such as `Q14579` (Linux kernel). It returns structured labels, descriptions and sitelink titles, with the item revision and CC0 provenance. Labels and sitelinks describe the item. They do not independently verify an external claim.
 
 ### Web feeds
 

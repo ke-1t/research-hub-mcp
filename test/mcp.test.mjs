@@ -17,7 +17,7 @@ test('stdio registers all public tools with bounded schemas', async () => {
     assert.equal(client.getServerVersion().version,manifest.version);
     const {tools}=await client.listTools();
     assert.deepEqual(tools.map(tool=>tool.name).sort(),
-      ['discover_web_feeds','get_github_issue_metadata','get_package_metadata','get_paper','get_youtube_video','read_bluesky_author_feed','read_bluesky_post','read_bluesky_quotes','read_hacker_news','read_mastodon_account_feed','read_mastodon_status','read_mastodon_tag','read_paper','read_rss_feed','read_software_advisory','read_stack_exchange_question','read_webvtt_captions','read_wikipedia_page','search_bluesky_actors','search_earthquakes','search_github_issues','search_hacker_news','search_papers','search_research_organizations','search_stack_exchange_questions','search_wikipedia']);
+      ['discover_web_feeds','get_github_issue_metadata','get_package_metadata','get_paper','get_youtube_video','read_bluesky_author_feed','read_bluesky_post','read_bluesky_quotes','read_hacker_news','read_mastodon_account_feed','read_mastodon_status','read_mastodon_tag','read_paper','read_rss_feed','read_software_advisory','read_stack_exchange_question','read_webvtt_captions','read_wikidata_entity','read_wikipedia_page','search_bluesky_actors','search_earthquakes','search_github_issues','search_hacker_news','search_papers','search_research_organizations','search_stack_exchange_questions','search_wikipedia']);
     const expected={
       get_package_metadata:{required:['ecosystem','name','version'],properties:['ecosystem','name','version']},
       read_software_advisory:{required:'id',properties:['id']},
@@ -36,7 +36,7 @@ test('stdio registers all public tools with bounded schemas', async () => {
       search_hacker_news:{required:'query',properties:['kind','limit','page','query','story_id'],limit:[1,10],page:[0,19]},
       search_earthquakes:{required:['start_date','end_date'],properties:['end_date','limit','min_magnitude','start_date'],limit:[1,10],min_magnitude:[0,10]},
       search_github_issues:{required:'repository',properties:['kind','limit','page','query','repository','state'],limit:[1,10],page:[1,100]},
-      get_github_issue_metadata:{required:['repository','issue_number'],properties:['issue_number','repository'],issue_number:[1,2147483647]},
+      get_github_issue_metadata:{required:['repository','issue_number'],properties:['issue_number','reference_page','repository'],issue_number:[1,2147483647]},
       get_paper:{required:'id',properties:['citation_limit','citation_page','id','include_citations','include_references','include_related_identifiers','source'],
         citation_limit:[1,8],citation_page:[1,1000]},
       get_youtube_video:{required:'video',properties:['video']},
@@ -45,6 +45,7 @@ test('stdio registers all public tools with bounded schemas', async () => {
       read_stack_exchange_question:{required:'question_id',properties:['answer_comment_limit','answer_limit','answer_page','comment_limit','question_id','site'],
         answer_comment_limit:[1,10]},
       search_wikipedia:{required:'query',properties:['language','limit','query'],limit:[1,10]},
+      read_wikidata_entity:{required:'qid',properties:['languages','qid','sites']},
       read_wikipedia_page:{required:'title',properties:['include_excerpt','language','title']},
       search_papers:{required:'query',properties:['arxiv_start','datacite_resource_type','limit','query','source'],limit:[1,10],arxiv_start:[0,1000]},
     };
@@ -104,6 +105,7 @@ test('stdio registers all public tools with bounded schemas', async () => {
       ['read_paper',{id:'PMC1',section:'opening',max_chars:3501}],
       ['search_stack_exchange_questions',{query:'a'}],
       ['search_wikipedia',{query:'earth',language:'unknown'}],
+      ['read_wikidata_entity',{qid:'https://example.org/Q42'}],
       ['read_wikipedia_page',{title:'invalid#fragment',include_excerpt:true}],
       ['read_stack_exchange_question',{question_id:'../12'}],
       ['read_stack_exchange_question',{question_id:'12',comment_limit:6}],

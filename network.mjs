@@ -194,7 +194,7 @@ export async function getBytes(url, {signal, accept, readBadRequest=false, decom
           const body=Buffer.concat(chunks,length);
           const content=decompress?decodeResponseBody(body,res.headers['content-encoding']):body;
           if(githubDenial)checkStatus(status,res.headers,url.origin,content);
-          resolve({status,body:content,type:res.headers['content-type'] ?? ''});
+          resolve({status,body:content,type:res.headers['content-type'] ?? '',link:res.headers.link??null});
         } catch (e) {
           if (e instanceof ReaderError && e.kind === 'rate_limited') e.retryAfter ??= res.headers['retry-after'];
           res.destroy();
@@ -211,7 +211,7 @@ export async function getBytes(url, {signal, accept, readBadRequest=false, decom
   }
 }
 
-export async function getJson(url, {mapBadRequest,mapRedirect,...options} = {}) {
+export async function getJson(url, {mapBadRequest,mapRedirect,withLink=false,...options} = {}) {
   const response = await getBytes(url,{...options,readBadRequest:Boolean(mapBadRequest)});
   if(response.location&&mapRedirect)throw mapRedirect(response.status,response.location);
   if (response.location || !response.body || !/^application\/(?:json|[\w.+-]+\+json)\b/i.test(response.type)) {
@@ -229,7 +229,7 @@ export async function getJson(url, {mapBadRequest,mapRedirect,...options} = {}) 
     if(error)throw error;
     checkStatus(response.status);
   }
-  return data;
+  return withLink?{data,link:response.link}:data;
 }
 
 export async function fetchFeed(value, signal = AbortSignal.timeout(15_000)) {
