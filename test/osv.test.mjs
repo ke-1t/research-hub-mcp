@@ -47,6 +47,29 @@ test('preserves withdrawal and reports bounded and unsupported affected data',as
   assert.equal(invalid.invalid_count,1);
 });
 
+test('accepts case-sensitive OSV IDs and keeps Git ranges without a package',async()=>{
+  const vendorId='exampleSU-SU-2000:0001-1';
+  const repo='https://github.com/example/fixture';
+  const events=[{introduced:'0'},{fixed:'a'.repeat(40)}];
+  const advisory={...sample,id:vendorId,affected:[{ranges:[{type:'GIT',repo,events}]}]};
+  const result=await readSoftwareAdvisory({id:vendorId},async url=>{
+    assert.equal(url.pathname,'/v1/vulns/'+encodeURIComponent(vendorId));
+    return advisory;
+  });
+  assert.equal(result.status,'ok');
+  assert.deepEqual(result.affected,[{ecosystem:null,name:null,
+    ranges:[{type:'GIT',repository_url:repo,events}]}]);
+  const invalid=await readSoftwareAdvisory({id:vendorId},async()=>({
+    ...advisory,affected:[{ranges:[
+      {type:'GIT',repo:repo+'?token=synthetic',events},
+      {type:'SEMVER',events:[{introduced:'0'}]},
+    ]}],
+  }));
+  assert.equal(invalid.status,'partial');
+  assert.equal(invalid.invalid_count,2);
+  assert.deepEqual(invalid.affected,[]);
+});
+
 test('distinguishes identity, malformed, not found and rate limit failures',async()=>{
   await assert.rejects(readSoftwareAdvisory({id:'https://osv.dev/'+id},async()=>assert.fail('unexpected request')),
     {kind:'invalid_input'});
