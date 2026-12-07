@@ -4,6 +4,7 @@ import {ReaderError} from '../network.mjs';
 import {readWikipediaPage,searchWikipedia} from '../wikipedia.mjs';
 
 const userAgent='ResearchHubMCP-Wikipedia/0.1 (https://github.com/ke-1t/research-hub-mcp)';
+const wikidataUserAgent='ResearchHubMCP-Wikidata/0.1 (https://github.com/ke-1t/research-hub-mcp)';
 const searchRow=(overrides={})=>({id:5024887,key:'Solar_eclipse',title:'Solar eclipse',
   excerpt:'<span class="searchmatch">Solar eclipse</span> fixture excerpt',
   description:'A synthetic short description.',
@@ -14,6 +15,14 @@ const barePage=(overrides={})=>({id:5024887,key:'Solar_eclipse',title:'Solar ecl
     title:'Creative Commons Attribution-Share Alike 4.0'},
   html_url:'https://en.wikipedia.org/w/rest.php/v1/page/Solar_eclipse/html',
   source:'Unbounded article body must not be returned.',...overrides});
+const pageLinkData=({qid='Q123',revisionId=1385612665,title='Solar eclipse',pageId=5024887,namespace=0}={})=>({
+  query:{pages:[{pageid:pageId,ns:namespace,title,...(qid?{pageprops:{wikibase_item:qid}}:{}),
+    revisions:[{revid:revisionId,timestamp:'2026-11-14T06:01:30Z'}]}]},
+});
+const entityData=({qid='Q123',title='Solar eclipse',site='enwiki',revisionId=2400}={})=>({success:1,
+  entities:{[qid]:{id:qid,type:'item',lastrevid:revisionId,
+    sitelinks:{[site]:{site,title}}}},
+});
 
 test('searches the documented endpoint with a bounded page and contact-bearing User-Agent',async()=>{
   const result=await searchWikipedia({query:'solar eclipse',language:'en',limit:3},async(url,options)=>{
@@ -74,6 +83,7 @@ test('reads only page metadata and preserves the latest revision and page licens
   assert.equal(result.page_key,'日本語のページ');
   assert.equal('html_url' in result,false);
   assert.equal('source' in result,false);
+  assert.equal('wikidata_linkage' in result,false);
 
   const canonicalized=await readWikipediaPage({title:'solar eclipse'},async url=>{
     assert.equal(url.pathname,'/w/rest.php/v1/page/Solar_eclipse/bare');
@@ -81,6 +91,92 @@ test('reads only page metadata and preserves the latest revision and page licens
   });
   assert.equal(canonicalized.status,'ok');
   assert.equal(canonicalized.page_key,'Solar_eclipse');
+});
+
+test('opts into a bidirectionally checked QID for a stable current page revision',async()=>{
+  const calls=[];
+  const result=await readWikipediaPage({title:'Solar eclipse',include_wikidata_linkage:true},async(url,options)=>{
+    calls.push(url);
+    assert.ok(options.signal instanceof AbortSignal);
+    if(url.hostname==='en.wikipedia.org'&&url.pathname.endsWith('/bare')){
+      assert.equal(options.userAgent,userAgent);
+      return barePage();
+    }
+    if(url.hostname==='en.wikipedia.org'&&url.pathname==='/w/api.php'){
+      assert.equal(options.userAgent,userAgent);
+      assert.deepEqual(Object.fromEntries(url.searchParams),{
+        action:'query',titles:'Solar eclipse',prop:'pageprops|revisions',ppprop:'wikibase_item',
+        rvprop:'ids|timestamp',rvlimit:'1',format:'json',formatversion:'2',
+      });
+      return pageLinkData();
+    }
+    assert.equal(url.hostname,'www.wikidata.org');
+    assert.equal(url.pathname,'/w/api.php');
+    assert.equal(options.userAgent,wikidataUserAgent);
+    assert.deepEqual(Object.fromEntries(url.searchParams),{
+      action:'wbgetentities',ids:'Q123',props:'info|sitelinks',sitefilter:'enwiki',format:'json',formatversion:'2',
+    });
+    return entityData({title:'Solar_eclipse'});
+  });
+  assert.equal(result.status,'ok');
+  assert.equal(calls.length,4);
+  assert.equal(result.wikidata_linkage.status,'verified');
+  assert.equal(result.wikidata_linkage.scope,'stable_current_page_observation');
+  assert.equal(result.wikidata_linkage.qid,'Q123');
+  assert.deepEqual(result.wikidata_linkage.wikipedia_revision,{id:1385612665,
+    source_url:'https://en.wikipedia.org/w/index.php?oldid=1385612665'});
+  assert.deepEqual(result.wikidata_linkage.wikidata_revision,{id:2400,
+    source_url:'https://www.wikidata.org/w/index.php?oldid=2400'});
+  assert.deepEqual(result.wikidata_linkage.sitelink,{site:'enwiki',title:'Solar_eclipse'});
+  assert.deepEqual(result.wikidata_linkage.evidence,{pageprops_and_latest_revision_observed_together:true,
+    sitelink_matches_page:true,page_state_unchanged_on_recheck:true});
+});
+
+test('reports current-page movement, missing items and one-way sitelinks as partial',async()=>{
+  let pageReads=0;
+  const moved=await readWikipediaPage({title:'Solar eclipse',include_wikidata_linkage:true},async url=>{
+    if(url.pathname.endsWith('/bare'))return barePage();
+    if(url.hostname==='www.wikidata.org')return entityData();
+    pageReads++;
+    return pageLinkData({revisionId:pageReads===1?1385612665:1385612666});
+  });
+  assert.equal(moved.status,'partial');
+  assert.equal(moved.wikidata_linkage.status,'unavailable');
+  assert.equal(moved.wikidata_linkage.reason,'page_changed');
+
+  const noItem=await readWikipediaPage({title:'Solar eclipse',include_wikidata_linkage:true},async url=>
+    url.pathname.endsWith('/bare')?barePage():pageLinkData({qid:null}));
+  assert.equal(noItem.status,'partial');
+  assert.equal(noItem.wikidata_linkage.reason,'no_item');
+
+  const wrongSitelink=await readWikipediaPage({title:'Solar eclipse',include_wikidata_linkage:true},async url=>{
+    if(url.pathname.endsWith('/bare'))return barePage();
+    if(url.hostname==='www.wikidata.org')return entityData({title:'Lunar eclipse'});
+    return pageLinkData();
+  });
+  assert.equal(wrongSitelink.status,'partial');
+  assert.equal(wrongSitelink.wikidata_linkage.reason,'sitelink_mismatch');
+  assert.equal(wrongSitelink.wikidata_linkage.qid,undefined);
+
+  const category=await readWikipediaPage({title:'Category:Solar eclipse',include_wikidata_linkage:true},async url=>{
+    if(url.pathname.endsWith('/bare'))return barePage({key:'Category:Solar_eclipse',title:'Category:Solar eclipse'});
+    return pageLinkData({title:'Category:Solar eclipse',namespace:14});
+  });
+  assert.equal(category.status,'partial');
+  assert.equal(category.wikidata_linkage.reason,'unsupported_namespace');
+});
+
+test('does not expose upstream error text when optional Wikidata verification fails',async()=>{
+  const result=await readWikipediaPage({title:'Solar eclipse',include_wikidata_linkage:true},async url=>{
+    if(url.pathname.endsWith('/bare'))return barePage();
+    if(url.hostname==='www.wikidata.org')throw new ReaderError('rate_limited','private fixture response',429);
+    return pageLinkData();
+  });
+  assert.equal(result.status,'partial');
+  assert.equal(result.wikidata_linkage.reason,'upstream_error');
+  assert.deepEqual(result.wikidata_linkage.error,{kind:'rate_limited',
+    message:'A source rate limited the request.',upstream_status:429});
+  assert.equal(JSON.stringify(result).includes('private fixture response'),false);
 });
 
 test('rejects unsupported hosts, credential-like inputs and out-of-range limits without a request',async()=>{
@@ -97,6 +193,8 @@ test('rejects unsupported hosts, credential-like inputs and out-of-range limits 
   }
   const page=await readWikipediaPage({title:'token: fixture-only-value'},json);
   assert.equal(page.error.kind,'invalid_input');
+  const invalidLinkage=await readWikipediaPage({title:'Solar eclipse',include_wikidata_linkage:'yes'},json);
+  assert.equal(invalidLinkage.error.kind,'invalid_input');
   assert.equal(calls,0);
 });
 
