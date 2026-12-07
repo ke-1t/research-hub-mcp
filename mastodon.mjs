@@ -197,25 +197,26 @@ export async function readMastodonStatus({url,limit=10},fetch=getJson){
 const accountIdPattern=/^[A-Za-z0-9_-]{1,100}$/;
 const accountSlugPattern=/^[A-Za-z0-9_][A-Za-z0-9._-]{0,254}(?:@[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?)?$/;
 const accountPageLimit=5;
+const invalidAccount=()=>new ReaderError('invalid_input','Use a canonical profile URL or a Mastodon instance and account, with a limit from 1 to 10.');
 
 function accountInput(args){
   const hasProfile=typeof args?.profile_url==='string';
   const hasInstance=typeof args?.instance_url==='string';
   const hasAcct=typeof args?.acct==='string';
-  if(hasProfile&&(hasInstance||hasAcct))throw invalid();
+  if(hasProfile&&(hasInstance||hasAcct))throw invalidAccount();
   if(hasProfile){
-    if(args.profile_url.includes('#'))throw invalid();
+    if(args.profile_url.includes('#'))throw invalidAccount();
     const profile=publicUrl(args.profile_url);
     const match=/^\/@([A-Za-z0-9_][A-Za-z0-9._-]{0,254}(?:@[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?)?)\/?$/.exec(profile.pathname);
-    if(profile.search||!match)throw invalid();
+    if(profile.search||!match)throw invalidAccount();
     profile.pathname=`/@${match[1]}`;
     return {instance:profile,query:match[1],profileUrl:profile.href};
   }
-  if(!hasInstance||!hasAcct||args.instance_url.includes('#'))throw invalid();
+  if(!hasInstance||!hasAcct||args.instance_url.includes('#'))throw invalidAccount();
   const instance=publicUrl(args.instance_url);
-  if(instance.pathname!=='/'||instance.search)throw invalid();
+  if(instance.pathname!=='/'||instance.search)throw invalidAccount();
   const acct=args.acct.startsWith('@')?args.acct.slice(1):args.acct;
-  if(!accountSlugPattern.test(acct))throw invalid();
+  if(!accountSlugPattern.test(acct))throw invalidAccount();
   return {instance,query:acct,acct};
 }
 
@@ -239,8 +240,8 @@ function accountMatches(raw,input,instance){
 
   const requested=input.acct.toLowerCase();
   const actual=raw.acct.replace(/^@/,'').toLowerCase();
-  if(requested===actual)return true;
   const split=requested.lastIndexOf('@');
+  if(requested===actual)return split>0||profile.origin===instance.origin;
   return split>0&&requested.slice(split+1)===instance.hostname&&actual===requested.slice(0,split)&&
     profile.origin===instance.origin;
 }
@@ -248,7 +249,7 @@ function accountMatches(raw,input,instance){
 /** Read one bounded page of public posts for an exactly matched Mastodon account. */
 export async function readMastodonAccountFeed(args,fetch=getJson){
   const limit=args?.limit??5;
-  if(!Number.isInteger(limit)||limit<1||limit>10)throw invalid();
+  if(!Number.isInteger(limit)||limit<1||limit>10)throw invalidAccount();
   const input=accountInput(args);
   const instance=input.instance;
   const signal=AbortSignal.timeout(15_000);

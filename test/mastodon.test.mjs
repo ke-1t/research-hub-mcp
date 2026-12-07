@@ -68,6 +68,16 @@ test('Mastodon account feed resolves an exact acct on the explicit instance',asy
   assert.deepEqual(result.posts,[]);
 });
 
+test('an unqualified account name is local to the selected instance',async()=>{
+  const result=await readMastodonAccountFeed({instance_url:'https://social.example',acct:'alice'},async url=>{
+    if(url.pathname==='/api/v2/search')return {accounts:[{...account,id:'99',url:'https://remote.example/@alice'},account]};
+    assert.equal(url.pathname,'/api/v1/accounts/55/statuses');
+    return [accountRow(306)];
+  });
+  assert.equal(result.account.profile_url,'https://social.example/@alice');
+  assert.equal(result.posts[0].author,'alice');
+});
+
 test('Mastodon account feed refuses approximate identities and unsafe inputs',async()=>{
   let calls=0;
   await assert.rejects(readMastodonAccountFeed({profile_url:'https://social.example/@alice'},async()=>{
