@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ReaderError } from '../network.mjs';
-import { getGithubIssueMetadata, searchGithubIssues } from '../github.mjs';
+import { getGithubIssueMetadata, getGithubTagCommitLineage, searchGithubIssues } from '../github.mjs';
 
 const repository='nodejs/node';
 const apiRepository='https://api.github.com/repos/nodejs/node';
-const repoMetadata={id:27193779,full_name:repository,private:false,visibility:'public',url:apiRepository,html_url:'https://github.com/nodejs/node'};
+const repoMetadata={id:27193779,full_name:repository,private:false,visibility:'public',fork:false,
+  url:apiRepository,html_url:'https://github.com/nodejs/node'};
 
 function searchFetcher(page,inspect=()=>{}){
   let calls=0;
@@ -190,4 +191,217 @@ test('reads an official merge SHA only for the exact merged pull request',async(
   assert.equal(missing.merge.status,'merged');
   assert.equal(missing.merge.commit_status,'unavailable');
   assert.equal(missing.merge.merge_commit_sha,undefined);
+});
+
+function tagReference(tag,object,{repositoryApi=apiRepository}={}){
+  return {ref:`refs/tags/${tag}`,url:`${repositoryApi}/git/refs/tags/${tag}`,
+    object:{...object,url:`${repositoryApi}/git/${object.type==='tag'?'tags':`${object.type}s`}/${object.sha}`}};
+}
+
+function compareFixture(base,head,{status='ahead',ahead_by=1,behind_by=0,mergeBase=base,permalinkUrl}={}){
+  return {status,ahead_by,behind_by,base_commit:{sha:base},merge_base_commit:{sha:mergeBase},
+    ...(permalinkUrl?{permalink_url:permalinkUrl}:{}),
+    commits:[{sha:'patch-data-is-not-read'}],files:[{patch:'patch-data-is-not-read'}]};
+}
+
+test('resolves an exact lightweight tag and reports its full-SHA ancestry and merge base',async()=>{
+  const tag='v7.0.5';
+  const commitSha='a'.repeat(40);
+  const tagSha='b'.repeat(40);
+  const comparisonPermalink=`https://github.com/nodejs/node/compare/nodejs:${commitSha.slice(0,7)}...nodejs:${tagSha.slice(0,7)}`;
+  const calls=[];
+  const result=await getGithubTagCommitLineage({repository,tag,commit_sha:commitSha},async(url,options)=>{
+    calls.push(url.href);
+    assert.ok(options.signal instanceof AbortSignal);
+    if(url.href===apiRepository)return repoMetadata;
+    if(url.pathname.endsWith('/git/ref/tags/v7.0.5'))return tagReference(tag,{type:'commit',sha:tagSha});
+    if(url.pathname.includes('/compare/')){
+      assert.equal(url.searchParams.get('per_page'),'1');
+      assert.equal(url.searchParams.get('page'),'2');
+      return compareFixture(commitSha,tagSha,{ahead_by:12,permalinkUrl:comparisonPermalink});
+    }
+    assert.equal(url.pathname,'/git/ref/tags/v7.0.5');
+    return tagReference(tag,{type:'commit',sha:tagSha});
+  });
+  assert.deepEqual(calls,[apiRepository,
+    `${apiRepository}/git/ref/tags/${tag}`,
+    `${apiRepository}/compare/${commitSha}...${tagSha}?per_page=1&page=2`,
+    `${apiRepository}/git/ref/tags/${tag}`]);
+  assert.equal(result.status,'ok');
+  assert.equal(result.tag_status,'resolved');
+  assert.equal(result.tag_ref.object_type,'commit');
+  assert.equal(result.tag_commit_sha,tagSha);
+  assert.equal(result.tag_ref_stability,'stable');
+  assert.deepEqual(result.ancestry,{status:'ancestor',comparison_status:'ahead',
+    base_commit_sha:commitSha,tag_commit_sha:tagSha,merge_base_sha:commitSha,ahead_by:12,behind_by:0,
+    source_url:`${apiRepository}/compare/${commitSha}...${tagSha}?per_page=1&page=2`,
+    permalink_url:comparisonPermalink});
+  assert.deepEqual(result.tag_objects,[]);
+  assert.equal(result.repository_is_fork,false);
+});
+
+test('dereferences an annotated tag alias by the exact object SHA',async()=>{
+  const tag='v1.0.0';
+  const tagObjectSha='c'.repeat(40);
+  const commitSha='d'.repeat(40);
+  const urls=[];
+  const result=await getGithubTagCommitLineage({repository,tag,commit_sha:commitSha},async url=>{
+    urls.push(url.href);
+    if(url.href===apiRepository)return repoMetadata;
+    if(url.pathname.endsWith('/git/ref/tags/v1.0.0'))return tagReference(tag,{type:'tag',sha:tagObjectSha});
+    if(url.pathname.endsWith(`/git/tags/${tagObjectSha}`))return {sha:tagObjectSha,tag:'original-tag',
+      url:`${apiRepository}/git/tags/${tagObjectSha}`,
+      object:{type:'commit',sha:commitSha,url:`${apiRepository}/git/commits/${commitSha}`}};
+    if(url.pathname.includes('/compare/'))return compareFixture(commitSha,commitSha,{status:'identical',ahead_by:0,behind_by:0});
+    return tagReference(tag,{type:'tag',sha:tagObjectSha});
+  });
+  assert.deepEqual(urls.slice(0,4),[apiRepository,`${apiRepository}/git/ref/tags/${tag}`,
+    `${apiRepository}/git/tags/${tagObjectSha}`,`${apiRepository}/compare/${commitSha}...${commitSha}?per_page=1&page=2`]);
+  assert.equal(result.status,'ok');
+  assert.equal(result.tag_ref.object_type,'tag');
+  assert.equal(result.tag_commit_sha,commitSha);
+  assert.deepEqual(result.tag_objects,[{name:'original-tag',sha:tagObjectSha,object_type:'commit',object_sha:commitSha}]);
+  assert.equal(result.ancestry.status,'same_commit');
+});
+
+test('reports distinct divergent commits as not-ancestor without reading patches',async()=>{
+  const commitSha='a'.repeat(40);
+  const tagSha='b'.repeat(40);
+  const mergeBase='c'.repeat(40);
+  const result=await getGithubTagCommitLineage({repository,tag:'v7.0.5',commit_sha:commitSha},async url=>{
+    if(url.href===apiRepository)return repoMetadata;
+    if(url.pathname.endsWith('/git/ref/tags/v7.0.5'))return tagReference('v7.0.5',{type:'commit',sha:tagSha});
+    if(url.pathname.includes('/compare/'))return compareFixture(commitSha,tagSha,
+      {status:'diverged',ahead_by:2,behind_by:3,mergeBase});
+    return tagReference('v7.0.5',{type:'commit',sha:tagSha});
+  });
+  assert.equal(result.status,'ok');
+  assert.equal(result.ancestry.status,'not_ancestor');
+  assert.equal(result.ancestry.reason,'diverged');
+  assert.equal(result.ancestry.base_commit_sha,commitSha);
+  assert.equal(result.ancestry.tag_commit_sha,tagSha);
+  assert.equal(result.ancestry.merge_base_sha,mergeBase);
+  assert.doesNotMatch(JSON.stringify(result),/patch-data-is-not-read/);
+});
+
+test('reports a newer commit outside an older tag only for a provider-confirmed behind comparison',async()=>{
+  const newerCommit='a'.repeat(40);
+  const olderTag='b'.repeat(40);
+  const result=await getGithubTagCommitLineage({repository,tag:'v7.0.5',commit_sha:newerCommit},async url=>{
+    if(url.href===apiRepository)return repoMetadata;
+    if(url.pathname.endsWith('/git/ref/tags/v7.0.5'))return tagReference('v7.0.5',{type:'commit',sha:olderTag});
+    if(url.pathname.includes('/compare/'))return compareFixture(newerCommit,olderTag,
+      {status:'behind',ahead_by:0,behind_by:5,mergeBase:olderTag});
+    return tagReference('v7.0.5',{type:'commit',sha:olderTag});
+  });
+  assert.equal(result.status,'ok');
+  assert.deepEqual({status:result.ancestry.status,reason:result.ancestry.reason,
+    comparison_status:result.ancestry.comparison_status,merge_base_sha:result.ancestry.merge_base_sha},
+    {status:'not_ancestor',reason:'tag_is_ancestor',comparison_status:'behind',merge_base_sha:olderTag});
+});
+
+test('keeps missing tag and comparison failures distinct from negative ancestry',async()=>{
+  const absent=await getGithubTagCommitLineage({repository,tag:'missing',commit_sha:'a'.repeat(40)},async url=>{
+    if(url.href===apiRepository)return repoMetadata;
+    throw new ReaderError('not_found','fixture',404);
+  });
+  assert.equal(absent.status,'not_found');
+  assert.equal(absent.tag_status,'not_found');
+  assert.equal(absent.error.kind,'not_found');
+  assert.equal(absent.error.upstream_status,404);
+  assert.equal(absent.ancestry.status,'unavailable');
+
+  const tagSha='b'.repeat(40);
+  let refReads=0;
+  const failedCompare=await getGithubTagCommitLineage({repository,tag:'v7.0.5',commit_sha:'a'.repeat(40)},async url=>{
+    if(url.href===apiRepository)return repoMetadata;
+    if(url.pathname.endsWith('/git/ref/tags/v7.0.5')){
+      refReads++;
+      return tagReference('v7.0.5',{type:'commit',sha:tagSha});
+    }
+    throw new ReaderError('not_found','fixture',404);
+  });
+  assert.equal(refReads,2);
+  assert.equal(failedCompare.status,'partial');
+  assert.deepEqual(failedCompare.partial_reasons,['comparison_unavailable']);
+  assert.equal(failedCompare.ancestry.status,'unavailable');
+  assert.equal(failedCompare.ancestry.error.kind,'not_found');
+  assert.equal(failedCompare.ancestry.error.upstream_status,404);
+});
+
+test('marks a tag as moved when its exact ref changes during the comparison',async()=>{
+  const commitSha='a'.repeat(40);
+  const firstTagSha='b'.repeat(40);
+  const movedTagSha='c'.repeat(40);
+  let refReads=0;
+  const result=await getGithubTagCommitLineage({repository,tag:'v7.0.5',commit_sha:commitSha},async url=>{
+    if(url.href===apiRepository)return repoMetadata;
+    if(url.pathname.endsWith('/git/ref/tags/v7.0.5')){
+      refReads++;
+      return tagReference('v7.0.5',{type:'commit',sha:refReads===1?firstTagSha:movedTagSha});
+    }
+    if(url.pathname.includes('/compare/'))return compareFixture(commitSha,firstTagSha);
+    assert.fail(`unexpected request ${url.href}`);
+  });
+  assert.equal(result.status,'partial');
+  assert.equal(result.tag_ref_stability,'moved');
+  assert.deepEqual(result.partial_reasons,['tag_moved']);
+  assert.equal(result.tag_commit_sha,firstTagSha);
+  assert.equal(result.ancestry.tag_commit_sha,firstTagSha);
+});
+
+test('rejects mismatched exact refs and mismatched comparison identities',async()=>{
+  const commitSha='a'.repeat(40);
+  const tagSha='b'.repeat(40);
+  const wrongRef=await getGithubTagCommitLineage({repository,tag:'v7.0.5',commit_sha:commitSha},async url=>{
+    if(url.href===apiRepository)return repoMetadata;
+    return tagReference('v7.0.50',{type:'commit',sha:tagSha});
+  });
+  assert.equal(wrongRef.status,'error');
+  assert.equal(wrongRef.ancestry.error.kind,'identity_mismatch');
+
+  let refReads=0;
+  const wrongCompare=await getGithubTagCommitLineage({repository,tag:'v7.0.5',commit_sha:commitSha},async url=>{
+    if(url.href===apiRepository)return repoMetadata;
+    if(url.pathname.endsWith('/git/ref/tags/v7.0.5')){
+      refReads++;
+      return tagReference('v7.0.5',{type:'commit',sha:tagSha});
+    }
+    if(url.pathname.includes('/compare/'))return compareFixture('d'.repeat(40),tagSha);
+    assert.fail(`unexpected request ${url.href}`);
+  });
+  assert.equal(wrongCompare.status,'partial');
+  assert.equal(wrongCompare.ancestry.status,'unavailable');
+  assert.equal(wrongCompare.ancestry.error.kind,'identity_mismatch');
+});
+
+test('keeps the requested fork as tag authority and returns its parent repository context',async()=>{
+  const forkRepository='fork-owner/node-fork';
+  const forkApi=`https://api.github.com/repos/${forkRepository}`;
+  const parentMetadata={id:41001,full_name:forkRepository,private:false,visibility:'public',fork:true,
+    url:forkApi,html_url:`https://github.com/${forkRepository}`,
+    parent:{full_name:repository,url:apiRepository,html_url:'https://github.com/nodejs/node'}};
+  const commitSha='a'.repeat(40);
+  const tagSha='b'.repeat(40);
+  const requests=[];
+  const result=await getGithubTagCommitLineage({repository:forkRepository,tag:'release/1.0',commit_sha:commitSha},async url=>{
+    requests.push(url.href);
+    if(url.href===forkApi)return parentMetadata;
+    if(url.pathname.endsWith('/git/ref/tags/release/1.0'))
+      return tagReference('release/1.0',{type:'commit',sha:tagSha},{repositoryApi:forkApi});
+    if(url.pathname.includes('/compare/'))return compareFixture(commitSha,tagSha);
+    return tagReference('release/1.0',{type:'commit',sha:tagSha},{repositoryApi:forkApi});
+  });
+  assert.ok(requests.every(url=>url.includes(forkApi)));
+  assert.equal(result.repository_is_fork,true);
+  assert.equal(result.repository_parent,repository);
+  assert.equal(result.repository,forkRepository);
+});
+
+test('requires an exact tag name and full commit SHA before requesting GitHub',async()=>{
+  const fail=async()=>assert.fail('request must not run');
+  await assert.rejects(getGithubTagCommitLineage({repository,tag:'refs/tags/v1.0.0',commit_sha:'a'.repeat(40)},fail),
+    {kind:'invalid_input'});
+  await assert.rejects(getGithubTagCommitLineage({repository,tag:'v1.0.0',commit_sha:'a'.repeat(39)},fail),
+    {kind:'invalid_input'});
 });

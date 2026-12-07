@@ -10,6 +10,7 @@ Research Hub MCP is a local, read-only stdio server for public feeds, GitHub iss
 | `search_hacker_news` | One relevance-ranked page of stories or comments from Algolia HN Search. |
 | `search_github_issues` | One bounded page of issue or pull request metadata from one explicitly named public GitHub repository. |
 | `get_github_issue_metadata` | Metadata for one public issue or pull request by repository and number. |
+| `get_github_tag_commit_lineage` | Exact public tag target and Git ancestry for one full commit SHA. |
 | `read_bluesky_post` | One public post and a bounded reply tree from Bluesky's public AppView. Media and quotes are references. |
 | `read_bluesky_quotes` | One page of public posts that quote a known Bluesky post, with a continuation cursor when available. |
 | `read_bluesky_author_feed` | One page of original public posts by a Bluesky handle or DID, with an optional continuation cursor. |
@@ -154,6 +155,8 @@ Use `read_mastodon_account_feed` with a profile URL such as `https://mastodon.so
 ### GitHub issues and pull requests
 
 Use `search_github_issues` with `repository: "owner/repo"` and optional plain title terms. The tool verifies the repository is public before searching titles. The default searches open issues and pull requests; select `kind` as `issue`, `pull_request`, or `all`, and `state` as `open`, `closed`, or `all`. Each call returns one page of at most 10 results. Pass `next_page` with the same filters to continue. `get_github_issue_metadata` reads one item by repository and number. Set `reference_page: 1` to inspect up to 20 timeline events for incoming references from within the repository. Use `references.next_page` to continue. A reference identifies a recorded mention. Set `include_merge_details: true` for GitHub’s recorded PR merge time and commit SHA. Use a separate source to establish what a merge fixed. Both tools return short titles and metadata with source links. Issue bodies and comment text are omitted. See [GitHub coverage and terms](docs/providers.md#github-issues-and-pull-requests).
+
+Use `get_github_tag_commit_lineage` with one explicit repository, tag name and 40-character commit SHA. It resolves annotated tags and compares the resolved commit objects. Git ancestry and advisory or release claims can be checked as separate evidence.
 
 ### Stack Exchange Q&A
 
