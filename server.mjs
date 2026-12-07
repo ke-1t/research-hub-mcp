@@ -146,8 +146,8 @@ const definitions = {
     run:searchPapers,
   },
   get_paper: {
-    description:'Get bibliographic metadata by DOI (Crossref by default; select datacite for DataCite), PMID, PMCID or opt-in arXiv ID. For DataCite, set include_related_identifiers to read deposited resource relationships. For a PMID or PMCID, request one Europe PMC page of references or citations using citation_page.',
-    schema:z.strictObject({id:z.string().trim().min(1).max(200),source:z.literal('datacite').optional(),
+    description:'Get bibliographic metadata by DOI (Crossref by default), PMID, PMCID or opt-in arXiv ID. Select datacite, europe_pmc or openalex to check the same identifier in a named index. OpenAlex also accepts its own work IDs. For DataCite, include_related_identifiers reads deposited relationships. For a Europe PMC PMID or PMCID, request one references or citations page using citation_page.',
+    schema:z.strictObject({id:z.string().trim().min(1).max(200),source:z.enum(['datacite','europe_pmc','openalex']).optional(),
       include_references:z.boolean().optional(),include_citations:z.boolean().optional(),include_related_identifiers:z.boolean().optional(),
       citation_limit:z.number().int().min(1).max(8).optional(),
       citation_page:z.number().int().min(1).max(maxCitationPage).optional()}),

@@ -78,6 +78,48 @@ test('lookup validates DOI and PMID identity and treats comments separately from
   assert.equal((await book.getPaper({id:'42'})).error.kind,'unsupported_record');
 });
 
+test('an explicit Europe PMC DOI lookup verifies the exact indexed work and retains both article IDs',async()=>{
+  const c=reader(async url=>{
+    assert.equal(url.hostname,'www.ebi.ac.uk');
+    assert.equal(url.searchParams.get('query'),'DOI:"10.1234/example.1" AND SRC:MED');
+    return ep([{...med,pmcid:'PMC741'}]);
+  });
+  const result=await c.getPaper({id:'doi:10.1234/EXAMPLE.1',source:'europe_pmc'});
+  assert.equal(result.status,'ok');
+  assert.deepEqual(result.record.ids,{doi,pmid:'42',pmcid:'PMC741'});
+  assert.equal(result.record.editorial.status,'retracted');
+  assert.equal((await reader(async()=>ep([])).getPaper({id:doi,source:'europe_pmc'})).error.kind,'not_found');
+  for(const data of [ep([med],2),ep([{...med,doi:'10.1234/other'}])]){
+    assert.equal((await reader(async()=>data).getPaper({id:doi,source:'europe_pmc'})).error.kind,'identity_mismatch');
+  }
+  const noRequests=reader(async()=>{assert.fail('invalid DOI should not be sent');});
+  assert.equal((await noRequests.getPaper({id:'10.1234/bad"value',source:'europe_pmc'})).error.kind,'invalid_input');
+});
+
+test('OpenAlex singleton lookup verifies a requested DOI, PMID, PMCID or OpenAlex work ID independently',async()=>{
+  const openalex='https://openalex.org/W123456';
+  const item={id:openalex,doi:'https://doi.org/'+doi,title:'Synthetic fixture title',
+    ids:{doi:'https://doi.org/'+doi,pmid:'https://pubmed.ncbi.nlm.nih.gov/42/',
+      pmcid:'https://www.ncbi.nlm.nih.gov/pmc/articles/741'},is_retracted:false};
+  const requestPaths=['doi:'+doi,'pmid:42','pmcid:PMC741','W123456'].map(encodeURIComponent);
+  const c=createPaperClient({json:async url=>{
+    assert.equal(url.origin,'https://api.openalex.org');
+    assert.equal(url.pathname,'/works/'+requestPaths.shift());
+    assert.match(url.searchParams.get('select'),/\bids\b/);
+    return item;
+  },intervals:{crossref:0,europe_pmc:0,openalex:0}});
+  for(const id of [doi,'PMID:42','PMC741',openalex]){
+    const result=await c.getPaper({id,source:'openalex'});
+    assert.equal(result.status,'ok',id);
+    assert.deepEqual(result.record.ids,{doi,pmid:'42',pmcid:'PMC741',openalex:'W123456'});
+    assert.equal(result.record.editorial.status,'unknown');
+  }
+  const conflict=reader(async()=>({...item,doi:'https://doi.org/10.1234/another'}));
+  assert.equal((await conflict.getPaper({id:doi,source:'openalex'})).error.kind,'identity_mismatch');
+  const wrongSource=reader(async()=>({...item,ids:{pmid:'https://example.org/42'}}));
+  assert.equal((await wrongSource.getPaper({id:'42',source:'openalex'})).error.kind,'identity_mismatch');
+});
+
 test('a genuine zero, provider throttle and the PubMed search alias stay distinct',async()=>{
   let crossrefCalls=0;
   let epCalls=0;

@@ -10,6 +10,9 @@ const dataciteUrl = 'https://api.datacite.org/dois';
 const openAlexUrl = 'https://api.openalex.org/works';
 const openAlexFields = 'id,doi,title,publication_year,primary_location,type,cited_by_count,authorships,is_retracted';
 const openAlexWorkUrl = /^https:\/\/openalex\.org\/W[1-9]\d{0,19}$/;
+const openAlexLookupId = /^(?:https:\/\/openalex\.org\/)?(W[1-9]\d{0,19})$/i;
+const openAlexPmid = /^https:\/\/pubmed\.ncbi\.nlm\.nih\.gov\/([1-9]\d{0,15})\/?$/i;
+const openAlexPmcid = /^https:\/\/(?:www\.ncbi\.nlm\.nih\.gov\/pmc|pmc\.ncbi\.nlm\.nih\.gov)\/articles\/(?:PMC)?([1-9]\d{0,15})\/?$/i;
 const dataciteFields = 'doi,titles,creators,publicationYear,types,publisher,state';
 const dataciteResourceTypes = new Map([['dataset','Dataset'],['software','Software']]);
 const dataciteRelationTypes = new Set(['IsSupplementTo','IsSupplementedBy','IsPartOf','HasPart','IsVersionOf','IsNewVersionOf']);
@@ -110,16 +113,27 @@ function dataciteRecord(item) {
   });
 }
 
-function openAlexRecord(item) {
+function openAlexRecord(item,{withExternalIds=false}={}) {
   const source_url=item?.id;
   if(typeof source_url!=='string'||!openAlexWorkUrl.test(source_url))throw bad();
   const rawDoi=typeof item.doi==='string'&&item.doi.startsWith('https://doi.org/')?item.doi.slice('https://doi.org/'.length):null;
+  const ids={doi:canonicalDoi(rawDoi),pmid:null};
+  if(withExternalIds){
+    const pmcid=openAlexPmcid.exec(typeof item.ids?.pmcid==='string'?item.ids.pmcid:'')?.[1];
+    ids.pmid=openAlexPmid.exec(typeof item.ids?.pmid==='string'?item.ids.pmid:'')?.[1]??null;
+    ids.pmcid=pmcid?'PMC'+pmcid:null;
+    ids.openalex=source_url.slice('https://openalex.org/'.length);
+    if(item.ids?.doi!==undefined&&item.ids.doi!==null){
+      const indexedDoi=typeof item.ids.doi==='string'?canonicalDoi(item.ids.doi.replace(/^https:\/\/doi\.org\//,'')):null;
+      if(!indexedDoi||indexedDoi!==ids.doi)throw mismatch();
+    }
+  }
   const year=item.publication_year;
   const venue=item.primary_location?.source;
   const notices=editorial([]);
   if(item.is_retracted===true)notices.status='retracted';
   return record({
-    source:'openalex',source_url,ids:{doi:canonicalDoi(rawDoi),pmid:null},
+    source:'openalex',source_url,ids,
     title:clean(item.title),journal:venue?.type==='journal'?clean(venue.display_name):null,
     venue:clean(venue?.display_name),work_type:clip(item.type,80),
     cited_by_count:Number.isSafeInteger(item.cited_by_count)&&item.cited_by_count>=0?item.cited_by_count:null,
@@ -192,7 +206,7 @@ function europePmcId(item) {
 
 const isBook=item=>list(item.pubTypeList?.pubType).some(type=>['book','bookchapter'].includes(refType(type)));
 
-function europePmcRecord(item,pmid) {
+function europePmcRecord(item,pmid,{withPmcid=false}={}) {
   const notices=[];
   for(const update of list(item.commentCorrectionList?.commentCorrection)){
     const type=clip(update?.type,80);
@@ -210,8 +224,10 @@ function europePmcRecord(item,pmid) {
   ].flatMap(([kind,date])=>{const value=clip(date,100);return value?[{kind,value}]:[];});
   const authors=list(item.authorList?.author).map(a=>clip(a?.collectiveName||a?.fullName||
     [a?.firstName,a?.lastName].filter(v=>typeof v==='string').join(' '),150)).filter(Boolean);
+  const ids={pmid,doi:canonicalDoi(item.doi)};
+  if(withPmcid)ids.pmcid=typeof item.pmcid==='string'&&pmcidPattern.test(item.pmcid)?item.pmcid.toUpperCase():null;
   return record({
-    source:'europe_pmc',source_url:europePmcRecordUrl(pmid),ids:{pmid,doi:canonicalDoi(item.doi)},
+    source:'europe_pmc',source_url:europePmcRecordUrl(pmid),ids,
     title:clean(item.title),journal:clean(item.journalInfo?.journal?.title??item.journalTitle),
     authors,publication_dates,
     editorial:editorial(notices,list(item.pubTypeList?.pubType).map(type=>clip(type,100)).filter(Boolean)),
@@ -224,6 +240,7 @@ function record(fields) {
   if(!authors.length)missing_fields.push('authors');
   if(!publication_dates.length)missing_fields.push('publication_dates');
   for(const key of ['doi','pmid'])if(!fields.ids[key])missing_fields.push(key);
+  if(Object.hasOwn(fields.ids,'pmcid')&&!fields.ids.pmcid)missing_fields.push('pmcid');
   return {...fields,authors:authors.slice(0,50),authors_truncated:authors.length>50,missing_fields,retrieved_at:now()};
 }
 
@@ -373,6 +390,7 @@ export function createPaperClient({json=getJson,bytes=getBytes,arxivEnabled=proc
     const input=id.trim();
     const pmid=input.replace(/^pmid:/i,'');
     const pmcid=pmcidPattern.test(input)?input.toUpperCase():null;
+    const doi=canonicalDoi(input.replace(/^doi:/i,''));
     const kinds=[...(include_references?['references']:[]),...(include_citations?['citations']:[])];
     try {
       if(typeof include_related_identifiers!=='boolean'){
@@ -383,11 +401,22 @@ export function createPaperClient({json=getJson,bytes=getBytes,arxivEnabled=proc
       }
       if(citation_page!==undefined&&!kinds.length)
         throw new ReaderError('invalid_input','Use citation_page with include_references or include_citations.');
-      if(kinds.length&&(source||(!pmidPattern.test(pmid)&&!pmcid))){
+      if(kinds.length&&((source&&source!=='europe_pmc')||(!pmidPattern.test(pmid)&&!pmcid))){
         throw new ReaderError('invalid_input','Europe PMC relationship lookups require a PMID or PMCID.');
       }
+      if(source==='openalex'){
+        const work=openAlexLookupId.exec(input)?.[1].toUpperCase();
+        const key=work?'openalex':pmcid?'pmcid':pmidPattern.test(pmid)?'pmid':doi?'doi':null;
+        if(!key)throw new ReaderError('invalid_input','Use a DOI, PMID, PMCID or OpenAlex work ID.');
+        const value=work??pmcid??(key==='pmid'?pmid:doi);
+        const lookup=key==='openalex'?value:key+':'+value;
+        const url=new URL(openAlexUrl+'/'+encodeURIComponent(lookup));
+        url.searchParams.set('select',openAlexFields+',ids');
+        const result=openAlexRecord(await openAlex(signal,()=>json(url,{signal})),{withExternalIds:true});
+        if(result.ids[key]!==value)throw mismatch();
+        return {status:'ok',record:result};
+      }
       if(source==='datacite'){
-        const doi=canonicalDoi(input.replace(/^doi:/i,''));
         if(!doi)throw new ReaderError('invalid_input','Use a DOI for DataCite lookup.');
         const url=new URL(dataciteUrl+'/'+encodedDoi(doi));
         url.searchParams.set('fields[dois]',include_related_identifiers?dataciteFields+',relatedIdentifiers':dataciteFields);
@@ -401,13 +430,17 @@ export function createPaperClient({json=getJson,bytes=getBytes,arxivEnabled=proc
         }
         return {status:'ok',record:result};
       }
-      if(pmidPattern.test(pmid)||pmcid){
-        const {items,ids,total}=await searchEuropePmc(pmcid?'PMCID:'+pmcid:'EXT_ID:'+pmid,2,signal);
+      const medDoi=source==='europe_pmc'&&doi&&!doi.includes('"')?doi:null;
+      if(source==='europe_pmc'&&!pmcid&&!pmidPattern.test(pmid)&&!medDoi){
+        throw new ReaderError('invalid_input','Use a DOI without quotes, a PMID or a PMCID for Europe PMC.');
+      }
+      if(pmidPattern.test(pmid)||pmcid||medDoi){
+        const term=medDoi?'DOI:"'+medDoi+'"':pmcid?'PMCID:'+pmcid:'EXT_ID:'+pmid;
+        const {items,ids,total}=await searchEuropePmc(term,2,signal);
         if(total===0)throw missing();
-        if(total!==1||ids.length!==1||(pmcid?items[0].pmcid!==pmcid:ids[0]!==pmid))throw mismatch();
+        if(total!==1||ids.length!==1||(medDoi?canonicalDoi(items[0].doi)!==medDoi:pmcid?items[0].pmcid!==pmcid:ids[0]!==pmid))throw mismatch();
         if(isBook(items[0]))throw new ReaderError('unsupported_record','This identifier refers to a book record outside the reader scope.');
-        const result=europePmcRecord(items[0],ids[0]);
-        if(pmcid)result.ids.pmcid=pmcid;
+        const result=europePmcRecord(items[0],ids[0],{withPmcid:Boolean(pmcid||source==='europe_pmc')});
         if(!kinds.length)return {status:'ok',record:result};
         const relations={};
         for(const kind of kinds){
@@ -428,7 +461,6 @@ export function createPaperClient({json=getJson,bytes=getBytes,arxivEnabled=proc
         if(item.base!==arxivKey.base||(arxivKey.version&&item.version!==arxivKey.version))throw mismatch();
         return {status:'ok',record:arxivRecord(item)};
       }
-      const doi=canonicalDoi(input.replace(/^doi:/i,''));
       if(!doi)throw new ReaderError('invalid_input','Use a DOI, PMID, PMCID or arXiv ID.');
       const url=new URL(crossrefUrl+'/'+encodedDoi(doi));
       const data=await crossref(signal,()=>json(url,{signal}));
