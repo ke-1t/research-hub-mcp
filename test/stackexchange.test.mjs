@@ -240,3 +240,39 @@ test('withholds excerpts when attribution or a supported license is absent',asyn
   assert.equal(result.answers.items[0].body_excerpt,null);
   assert.doesNotMatch(JSON.stringify(result),/omit this/);
 });
+
+
+test('maps Meta API site parameters to their official public post hosts',async()=>{
+  for(const [site,host] of [['unix.meta','unix.meta.stackexchange.com'],['meta.stackoverflow','meta.stackoverflow.com']]){
+    const fetcher=async url=>{
+      assert.equal(url.searchParams.get('site'),site);
+      if(url.pathname.endsWith('/answers'))return wrapper([]);
+      return wrapper([question({link:'https://'+host+'/questions/53242211/fixture',
+        owner:{display_name:'Fixture User',link:'https://'+host+'/users/123/user'}})]);
+    };
+    const search=await searchStackExchangeQuestions({site,query:'fixture'},fetcher);
+    const detail=await readStackExchangeQuestion({site,question_id:'53242211'},fetcher);
+    assert.equal(search.questions[0].source_url,'https://'+host+'/questions/53242211/fixture');
+    assert.equal(detail.question.item.source_url,search.questions[0].source_url);
+  }
+});
+
+test('keeps code indentation and decodes display metadata once',async()=>{
+  const detail=await readStackExchangeQuestion({question_id:'53242211'},async url=>{
+    if(url.pathname.endsWith('/answers'))return wrapper([]);
+    return wrapper([question({title:'C operator &#39;--&gt;&#39;',owner:{...question().owner,display_name:'Fixture &amp; Author'},
+      body:'<p>Example:</p><pre><code>if ready:\n    run()\nfinish()</code></pre>'})]);
+  });
+  assert.equal(detail.question.item.title,"C operator '-->'");
+  assert.equal(detail.question.item.attribution.author_name,'Fixture & Author');
+  assert.match(detail.question.item.body_excerpt,/if ready:\n    run\(\)\nfinish\(\)/);
+});
+
+test('returns a top-level error when a Stack Exchange question is absent',async()=>{
+  let calls=0;
+  const result=await readStackExchangeQuestion({question_id:'53242211'},async()=>{calls++;return wrapper([]);});
+  assert.equal(calls,1);
+  assert.equal(result.status,'error');
+  assert.equal(result.error.kind,'not_found');
+  assert.equal(result.answers.status,'not_requested');
+});
