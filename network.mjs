@@ -1,6 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { lookup } from 'node:dns/promises';
 import { request } from 'node:https';
+import { gunzipSync, inflateSync } from 'node:zlib';
 import ipaddr from 'ipaddr.js';
 
 export class ReaderError extends Error {
@@ -118,7 +119,26 @@ export function checkStatus(status) {
 }
 
 const MAX_BYTES = 1_048_576;
-export async function getBytes(url, {signal, accept, readBadRequest=false} = {}) {
+export function decodeResponseBody(body,contentEncoding) {
+  const encoding=String(contentEncoding??'').trim().toLowerCase();
+  const gzipMagic=body[0]===0x1f&&body[1]===0x8b;
+  let decode;
+  if(encoding==='gzip'||((!encoding||encoding==='identity')&&gzipMagic))decode=gunzipSync;
+  else if(encoding==='deflate')decode=inflateSync;
+  else if(!encoding||encoding==='identity')return body;
+  else throw new ReaderError('invalid_upstream_response','The source used an unsupported content encoding.');
+  try{return decode(body,{maxOutputLength:MAX_BYTES});}
+  catch(error){
+    if(error?.code==='ERR_BUFFER_TOO_LARGE'){
+      throw new ReaderError('response_too_large','The expanded response exceeded the response size limit.');
+    }
+    throw new ReaderError('invalid_upstream_response','The source returned invalid compressed data.');
+  }
+}
+
+
+export async function getBytes(url, {signal, accept, readBadRequest=false, decompress=false,
+  userAgent='ResearchHubMCP/0.1 (public content reader)'} = {}) {
   signal ??= AbortSignal.timeout(15_000);
   try {
     const ip = await publicDns(url,signal);
@@ -127,8 +147,8 @@ export async function getBytes(url, {signal, accept, readBadRequest=false} = {})
         signal, agent:false, rejectUnauthorized:true, maxHeaderSize:16384,
         method:'GET', family:ip.family, autoSelectFamily:false,
         lookup:(_name, _options, callback)=>callback(null,ip.address,ip.family),
-        headers:{Accept:accept ?? 'application/json','Accept-Encoding':'identity',
-          'User-Agent':'ResearchHubMCP/0.1 (public content reader)'},
+        headers:{Accept:accept ?? 'application/json','Accept-Encoding':decompress?'gzip, deflate':'identity',
+          'User-Agent':userAgent},
       }, async res=>{
         try {
           const status = res.statusCode;
@@ -145,7 +165,9 @@ export async function getBytes(url, {signal, accept, readBadRequest=false} = {})
             if (length > MAX_BYTES) throw new ReaderError('response_too_large','The source exceeded the response size limit.');
             chunks.push(chunk);
           }
-          resolve({status,body:Buffer.concat(chunks,length),type:res.headers['content-type'] ?? ''});
+          const body=Buffer.concat(chunks,length);
+          const content=decompress?decodeResponseBody(body,res.headers['content-encoding']):body;
+          resolve({status,body:content,type:res.headers['content-type'] ?? ''});
         } catch (e) {
           if (e instanceof ReaderError && e.kind === 'rate_limited') e.retryAfter = res.headers['retry-after'];
           res.destroy();

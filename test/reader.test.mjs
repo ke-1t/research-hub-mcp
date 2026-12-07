@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { deflateSync, gzipSync } from 'node:zlib';
 import { setImmediate } from 'node:timers/promises';
-import { publicUrl, safeUrl, publicAddress, publicDns, checkStatus, pace, ReaderError } from '../network.mjs';
+import { publicUrl, safeUrl, decodeResponseBody, publicAddress, publicDns, checkStatus, pace, ReaderError } from '../network.mjs';
 import { readFeed } from '../providers.mjs';
 
 test('recovers from an unusable Retry-After value and honors a valid longer cooldown',async t=>{
@@ -137,4 +138,16 @@ test('feed keyword matches only titles and visible bodies within the sampled ent
   const matches=readFeed(xml,url,2,'SOURCE &');
   assert.deepEqual(matches.items.map(item=>item.title),['First']);
   assert.equal(readFeed(xml,url,2).entries_scanned,undefined);
+});
+
+
+test('decodes provider gzip and deflate with a strict expanded byte cap',()=>{
+  const json=Buffer.from('{"items":[]}');
+  assert.deepEqual(decodeResponseBody(json),json);
+  assert.deepEqual(decodeResponseBody(gzipSync(json),'gzip'),json);
+  assert.deepEqual(decodeResponseBody(gzipSync(json)),json);
+  assert.deepEqual(decodeResponseBody(deflateSync(json),'deflate'),json);
+  assert.throws(()=>decodeResponseBody(json,'br'),{kind:'invalid_upstream_response'});
+  assert.throws(()=>decodeResponseBody(json,'gzip'),{kind:'invalid_upstream_response'});
+  assert.throws(()=>decodeResponseBody(gzipSync(Buffer.alloc(1_048_577)),'gzip'),{kind:'response_too_large'});
 });
