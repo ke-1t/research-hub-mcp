@@ -15,10 +15,9 @@ const invalidInput=()=>new ReaderError('invalid_input',
   'Supply an exact Wikidata item ID, up to five language codes, and up to ten sitelink site IDs.');
 const malformed=()=>new ReaderError('invalid_upstream_response','Wikidata returned an unexpected entity response.');
 
-function stringList(value,{fallback,max,pattern}){
-  const list=value===undefined?fallback:value;
+function stringList(list,max,pattern){
   if(!Array.isArray(list)||list.length<1||list.length>max||
-      list.some(item=>typeof item!=='string'||!pattern.test(item)))return null;
+      list.some(item=>typeof item!=='string'||item.length>48||!pattern.test(item)))return null;
   const normalized=list.map(item=>item.toLowerCase());
   return new Set(normalized).size===normalized.length?normalized:null;
 }
@@ -74,27 +73,29 @@ function entityRecord(data,qid,languages,sites){
   if(entity.id!==qid||entity.type!=='item'){
     throw new ReaderError('identity_mismatch','Wikidata returned a different item ID.');
   }
+  if(!Number.isSafeInteger(entity.lastrevid)||entity.lastrevid<1||
+      typeof entity.modified!=='string'||!Number.isFinite(Date.parse(entity.modified)))throw malformed();
   const labels=localizedValues(entity.labels,languages,maxLabelChars);
   const descriptions=localizedValues(entity.descriptions,languages,maxDescriptionChars);
   const sitelinks=sitelinkValues(entity.sitelinks,sites);
   const truncated=[...labels,...descriptions,...sitelinks].some(value=>value.truncated);
   return {source:'wikidata',status:truncated?'partial':'ok',qid,
     source_url:`https://www.wikidata.org/wiki/${qid}`,retrieved_at:new Date().toISOString(),
+    revision_id:entity.lastrevid,revision_url:`https://www.wikidata.org/w/index.php?oldid=${entity.lastrevid}`,
+    modified_at:entity.modified,
     license:cc0,labels,descriptions,sitelinks};
 }
 
 export async function readWikidataEntity(input={},json=getJson){
   const {qid,languages=['en','ja'],sites=['enwiki','jawiki']}=input??{};
-  const normalizedLanguages=stringList(languages,{fallback:['en','ja'],max:maxLanguages,
-    pattern:/^[a-z0-9]{2,24}(?:-[a-z0-9]{1,12})*$/i});
-  const normalizedSites=stringList(sites,{fallback:['enwiki','jawiki'],max:maxSites,
-    pattern:/^[a-z0-9]+(?:_[a-z0-9]+)*$/i});
+  const normalizedLanguages=stringList(languages,maxLanguages,/^[a-z0-9]{2,24}(?:-[a-z0-9]{1,12})*$/i);
+  const normalizedSites=stringList(sites,maxSites,/^[a-z0-9]+(?:_[a-z0-9]+)*$/i);
   if(typeof qid!=='string'||!/^Q[1-9][0-9]{0,19}$/.test(qid)||
       !normalizedLanguages||!normalizedSites||typeof json!=='function')throw invalidInput();
 
   const url=new URL(endpoint);
   url.search=new URLSearchParams({action:'wbgetentities',ids:qid,
-    props:'labels|descriptions|sitelinks',languages:normalizedLanguages.join('|'),
+    props:'info|labels|descriptions|sitelinks',languages:normalizedLanguages.join('|'),
     sitefilter:normalizedSites.join('|'),format:'json',formatversion:'2'});
   const signal=AbortSignal.timeout(timeoutMs);
   const request=()=>json(url,{signal,userAgent});

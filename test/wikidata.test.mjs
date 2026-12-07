@@ -3,14 +3,14 @@ import {test} from 'node:test';
 import {readWikidataEntity} from '../wikidata.mjs';
 
 const userAgent='ResearchHubMCP-Wikidata/0.1 (https://github.com/ke-1t/research-hub-mcp)';
-const entity=(overrides={})=>({id:'Q42',type:'item',
-  labels:{en:{language:'en',value:'Douglas Adams'},ja:{language:'ja',value:'ダグラス・アダムズ'},
-    fr:{language:'fr',value:'Douglas Adams'}},
-  descriptions:{en:{language:'en',value:'British science fiction writer and humorist (1952–2001)'},
-    ja:{language:'ja',value:'イギリスの作家'},fr:{language:'fr',value:'Écrivain britannique'}},
-  sitelinks:{enwiki:{site:'enwiki',title:'Douglas Adams',url:'https://en.wikipedia.org/wiki/Douglas_Adams',badges:[]},
-    jawiki:{site:'jawiki',title:'ダグラス・アダムズ',url:'https://ja.wikipedia.org/wiki/ダグラス・アダムズ',badges:[]},
-    frwiki:{site:'frwiki',title:'Douglas Adams',url:'https://fr.wikipedia.org/wiki/Douglas_Adams',badges:[]}},
+const entity=(overrides={})=>({id:'Q42',type:'item',lastrevid:1234,modified:'2025-01-03T00:00:00Z',
+  labels:{en:{language:'en',value:'Example town'},ja:{language:'ja',value:'例の町'},
+    fr:{language:'fr',value:'Example town'}},
+  descriptions:{en:{language:'en',value:'A synthetic municipality'},
+    ja:{language:'ja',value:'架空の自治体'},fr:{language:'fr',value:'Ville fictive'}},
+  sitelinks:{enwiki:{site:'enwiki',title:'Example town',url:'https://en.wikipedia.org/wiki/Example_town',badges:[]},
+    jawiki:{site:'jawiki',title:'例の町',url:'https://ja.wikipedia.org/wiki/例の町',badges:[]},
+    frwiki:{site:'frwiki',title:'Example town',url:'https://fr.wikipedia.org/wiki/Example_town',badges:[]}},
   claims:{P31:[{mainsnak:{datavalue:{value:'must not escape the adapter'}}}]},...overrides});
 const response=(record=entity())=>({success:1,entities:{Q42:record}});
 
@@ -21,7 +21,7 @@ test('reads one exact QID with selected structured fields from the fixed Wikidat
       assert.equal(url.hostname,'www.wikidata.org');
       assert.equal(url.pathname,'/w/api.php');
       assert.deepEqual(Object.fromEntries(url.searchParams),{
-        action:'wbgetentities',ids:'Q42',props:'labels|descriptions|sitelinks',languages:'en|ja',
+        action:'wbgetentities',ids:'Q42',props:'info|labels|descriptions|sitelinks',languages:'en|ja',
         sitefilter:'enwiki|jawiki',format:'json',formatversion:'2',
       });
       assert.ok(signal instanceof AbortSignal);
@@ -33,15 +33,17 @@ test('reads one exact QID with selected structured fields from the fixed Wikidat
   assert.equal(result.status,'ok');
   assert.equal(result.qid,'Q42');
   assert.equal(result.source_url,'https://www.wikidata.org/wiki/Q42');
-  assert.deepEqual(result.labels,[{language:'en',text:'Douglas Adams',truncated:false},
-    {language:'ja',text:'ダグラス・アダムズ',truncated:false}]);
+  assert.equal(result.revision_url,'https://www.wikidata.org/w/index.php?oldid=1234');
+  assert.equal(result.modified_at,'2025-01-03T00:00:00Z');
+  assert.deepEqual(result.labels,[{language:'en',text:'Example town',truncated:false},
+    {language:'ja',text:'例の町',truncated:false}]);
   assert.deepEqual(result.descriptions,[
-    {language:'en',text:'British science fiction writer and humorist (1952–2001)',truncated:false},
-    {language:'ja',text:'イギリスの作家',truncated:false},
+    {language:'en',text:'A synthetic municipality',truncated:false},
+    {language:'ja',text:'架空の自治体',truncated:false},
   ]);
   assert.deepEqual(result.sitelinks,[
-    {site:'enwiki',title:'Douglas Adams',truncated:false},
-    {site:'jawiki',title:'ダグラス・アダムズ',truncated:false},
+    {site:'enwiki',title:'Example town',truncated:false},
+    {site:'jawiki',title:'例の町',truncated:false},
   ]);
   assert.deepEqual(result.license,{name:'CC0 1.0 Universal',
     url:'https://creativecommons.org/publicdomain/zero/1.0/'});
@@ -90,7 +92,7 @@ test('distinguishes a missing QID, an identity mismatch, and malformed entity da
   await assert.rejects(readWikidataEntity({qid:'Q42'},async()=>response(entity({id:'Q43'}))),
     {kind:'identity_mismatch'});
   await assert.rejects(readWikidataEntity({qid:'Q42'},async()=>({success:1,entities:{Q42:{
-    id:'Q42',type:'item',labels:{en:'not a language value'},
+    id:'Q42',type:'item',lastrevid:1234,modified:'2025-01-03T00:00:00Z',labels:{en:'not a language value'},
   }}})),{kind:'invalid_upstream_response'});
   await assert.rejects(readWikidataEntity({qid:'Q42'},async()=>({success:0,entities:{}})),
     {kind:'invalid_upstream_response'});
