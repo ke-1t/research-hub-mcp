@@ -35,11 +35,11 @@ The server needs a network connection when a tool runs. It reads the publisher p
 
 ## Install and connect
 
-Use Git, Node.js 26 and npm. This release is tested with Node.js 26.7.0 on macOS arm64 and Ubuntu Linux. Clone the [v1.4.0 release](https://github.com/ke-1t/research-hub-mcp/releases/tag/v1.4.0) and install its locked dependencies.
+Use Git, Node.js 26 and npm. This release is tested with Node.js 26.7.0 on macOS arm64 and Ubuntu Linux. Clone the [v1.5.0 release](https://github.com/ke-1t/research-hub-mcp/releases/tag/v1.5.0) and install its locked dependencies.
 
 ```sh
 node -v
-git clone --branch v1.4.0 --depth 1 https://github.com/ke-1t/research-hub-mcp.git
+git clone --branch v1.5.0 --depth 1 https://github.com/ke-1t/research-hub-mcp.git
 cd research-hub-mcp
 npm ci --ignore-scripts
 npm test
@@ -101,10 +101,12 @@ These examples give the MCP client 50 seconds to wait for a tool result (`tool_t
 
 ### Troubleshooting
 
-- If the server is missing or fails to start, check that the client loaded the intended configuration, the Node path reports version 26, and `npm ci --ignore-scripts` completed in the clone. Start the server with the Node executable and the script path as shown above. `npm start` prints a banner to stdout, which the client uses for MCP messages.
-- If a result is `partial`, use the returned data with its coverage information and check any per-source error. For `rate_limited` (HTTP 429), pause and follow the provider's limits before retrying. For `timeout`, check the client's deadline and allow for a slow provider. See [retrieval errors](docs/providers.md#retrieval-errors).
+- If the server is missing or fails to start, check that the client loaded the intended configuration, the Node path reports version 26, and `npm ci --ignore-scripts` completed in the clone. Launch the Node executable and script directly as shown above. MCP stdio reserves stdout for protocol messages. `npm start` also prints a package banner to stdout.
+- If a result is `partial`, use the returned data with its coverage information and check any per-source error. For `rate_limited`, pause and follow the provider's limits before retrying. Some providers report throttling as HTTP 403. For `timeout`, check both the client and provider deadlines. Time spent waiting for a provider’s request slot can count toward its deadline. See [retrieval errors](docs/providers.md#retrieval-errors).
 
 ### Scholarly metadata
+
+For an exact comparison, pass the same DOI to `get_paper` with the default Crossref route, `source: "openalex"`, or `source: "europe_pmc"`. Keep each index’s identifiers, source URL, and editorial status separately. See [exact record lookup](docs/providers.md#compare-exact-records).
 
 Crossref works out of the box. Use `search_papers` with a keyword and an optional `limit` of 1–10 per source. For an exact lookup, pass a DOI to `get_paper`, for example `10.1038/171737a0`.
 
