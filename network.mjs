@@ -13,7 +13,7 @@ export class ReaderError extends Error {
 }
 
 export function pace(interval, {waitAfterRequest=false}={}) {
-  let tail=Promise.resolve(),nextAt=0,blockedUntil=0,pending=0;
+  let tail=Promise.resolve(),nextAt=0,blockedUntil=0,blockedStatus,pending=0;
   return async (signal,request)=>{
     signal.throwIfAborted();
     if(pending>=8)throw new ReaderError('busy','Too many requests are waiting for this provider.');
@@ -26,17 +26,18 @@ export function pace(interval, {waitAfterRequest=false}={}) {
     const task=tail.then(async()=>{
       signal.removeEventListener('abort',cancelWait);
       signal.throwIfAborted();
-      if(Date.now()<blockedUntil)throw new ReaderError('rate_limited','The provider is in a cooldown after an earlier rate limit.',429);
+      if(Date.now()<blockedUntil)throw new ReaderError('rate_limited','The provider is in a cooldown after an earlier rate limit.',blockedStatus);
       while(nextAt>performance.now())await delay(Math.ceil(nextAt-performance.now()),undefined,{signal});
       if(!waitAfterRequest)nextAt=performance.now()+interval;
       try{return await request();}
       catch(error){
-        if(error instanceof ReaderError&&error.kind==='rate_limited'){
+        if(error instanceof ReaderError&&error.kind==='rate_limited'&&error.rateLimitScope!=='method'){
           const header=String(error.retryAfter??'');
           const now=Date.now();
           const retryAt=/^\d+$/.test(header)?now+Number(header)*1000:Date.parse(header);
           const usable=Number.isFinite(new Date(retryAt).getTime());
           blockedUntil=usable?Math.max(now+1000,retryAt):now+60_000;
+          blockedStatus=error.upstreamStatus;
         }
         throw error;
       }finally{

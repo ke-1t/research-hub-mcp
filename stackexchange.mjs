@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
-import { getJson, ReaderError, safeUrl } from './network.mjs';
+import { getJson, pace, ReaderError, safeUrl } from './network.mjs';
 import { parseDocument, DomUtils } from 'htmlparser2';
 
 const api = 'https://api.stackexchange.com/2.3';
@@ -118,7 +118,10 @@ function publicSnapshot(data, kind) {
   const items = data.items.map(item=>{
     const copy = {};
     for (const field of fields) if (Object.hasOwn(item,field)) copy[field] = item[field];
-    if(kind!=='search'&&typeof item.body==='string'){
+    const unverifiedRevision=kind==='comment'?item.edited!==false:
+      Object.hasOwn(item,'last_edit_date')||Object.hasOwn(item,'community_owned_date');
+    if(kind!=='search'&&unverifiedRevision)copy.unverified_revision=true;
+    if(kind!=='search'&&!unverifiedRevision&&typeof item.body==='string'){
       const text=excerptText(item.body);
       copy.body_excerpt=/\S/u.test(text)?text.slice(0,maxExcerptChars).toWellFormed():null;
       copy.body_truncated=text.length>maxExcerptChars;
@@ -151,7 +154,10 @@ function mapApiError(data) {
     error = new ReaderError('upstream_error',errorMessages.upstream_error,400);
   }
   const backoff = validBackoff(data?.backoff);
-  if (backoff !== null) error.backoff = backoff;
+  if (backoff !== null) {
+    error.backoff = backoff;
+    if (name === 'throttle_violation') error.rateLimitScope = 'method';
+  }
   if (Number.isSafeInteger(data?.error_id)) error.apiErrorId = data.error_id;
   return error;
 }
@@ -167,7 +173,7 @@ function retryAfterSeconds(value) {
 function stateFor(fetcher) {
   let state = clients.get(fetcher);
   if (!state) {
-    state = {tails:new Map(),pending:new Map(),cooldown:new Map(),cache:new Map()};
+    state = {tails:new Map(),pending:new Map(),cooldown:new Map(),cache:new Map(),dispatch:pace(100)};
     clients.set(fetcher,state);
   }
   return state;
@@ -211,7 +217,7 @@ async function requestApi(method,url,kind,signal,fetcher) {
       signal.throwIfAborted();
     }
     try {
-      const raw = await fetcher(url,{signal,mapBadRequest:mapApiError,decompress:true});
+      const raw = await state.dispatch(signal,()=>fetcher(url,{signal,mapBadRequest:mapApiError,decompress:true}));
       const data = responseWrapper(raw);
       const projected = publicSnapshot(data,kind);
       if (data.backoff !== undefined) state.cooldown.set(method,Math.max(state.cooldown.get(method) ?? 0,performance.now()+data.backoff*1000));
@@ -261,15 +267,16 @@ function license(value) {
   return {content_license:contentLicense,license_url:contentLicense ? licenseUrls.get(contentLicense) ?? null : null};
 }
 
-function attribution(postUrl,postAuthor,postLicense) {
+function attribution(postUrl,postAuthor,postLicense,revisionHistoryUrl) {
   return {network:'Stack Exchange Network',post_url:postUrl,
     author_name:postAuthor?.display_name ?? null,author_url:postAuthor?.profile_url ?? null,
-    content_license:postLicense.content_license,license_url:postLicense.license_url};
+    content_license:postLicense.content_license,license_url:postLicense.license_url,
+    ...(revisionHistoryUrl?{revision_history_url:revisionHistoryUrl}:{})};
 }
 
 function licensedExcerpt(item,postAuthor,postLicense,missing){
   if(!item.body_excerpt||!postAuthor?.display_name||!postAuthor.profile_url||!postLicense.license_url){
-    missing.push('licensed_excerpt');
+    missing.push(item.unverified_revision?'excerpt_revision_attribution':'licensed_excerpt');
     return {body_excerpt:null,body_truncated:false};
   }
   return {body_excerpt:item.body_excerpt,body_truncated:item.body_truncated===true};
@@ -306,7 +313,8 @@ function mapQuestion(item,host,{includeBody=false}={}) {
   const excerpt=includeBody?licensedExcerpt(item,postAuthor,postLicense,missing):{};
   return {item:{post_type:'question',post_id:id,source_url:postUrl,title,title_truncated:(fullTitle?.length??0)>500,
     score,answer_count:answerCount,is_answered:isAnswered,accepted_answer_id:acceptedId,tags,...excerpt,
-    created_at:createdAt,last_activity_at:activityAt,attribution:attribution(postUrl,postAuthor,postLicense),missing_fields:missing},missing_fields:missing};
+    created_at:createdAt,last_activity_at:activityAt,
+    attribution:attribution(postUrl,postAuthor,postLicense,`https://${host}/posts/${id}/revisions`),missing_fields:missing},missing_fields:missing};
 }
 
 function mapAnswer(item,questionId,host) {
@@ -329,7 +337,8 @@ function mapAnswer(item,questionId,host) {
   else if (!postLicense.license_url) missing.push('license_url');
   const excerpt=licensedExcerpt(item,postAuthor,postLicense,missing);
   return {post_type:'answer',post_id:id,question_id:questionId,source_url:postUrl,score,is_accepted:accepted,...excerpt,
-    created_at:createdAt,last_activity_at:activityAt,attribution:attribution(postUrl,postAuthor,postLicense),missing_fields:missing};
+    created_at:createdAt,last_activity_at:activityAt,
+    attribution:attribution(postUrl,postAuthor,postLicense,`https://${host}/posts/${id}/revisions`),missing_fields:missing};
 }
 
 function mapComment(item,questionId,sourceUrl,host){
