@@ -114,7 +114,8 @@ The server rejects non-public addresses and credential-bearing URLs in the feed 
 | `track_changed` | A caption continuation references a different track revision. Restart at the first page. |
 | `not_found`, `thread_unavailable` | The selected source did not supply the item or thread for this request. |
 | `upstream_denied`, `rate_limited` | The provider declined access or applied a rate limit. Follow its published conditions before making more requests. |
-| `timeout`, `invalid_upstream_response`, `upstream_error` | The request exceeded its time limit or the provider returned an unusable response. |
+| `timeout` | The call exceeded its deadline, which may include time waiting for the provider’s request queue. |
+| `invalid_upstream_response`, `upstream_error` | The provider returned an unusable response or an unsuccessful status. |
 
 A reply tree may include per-item unavailability reasons. Preserve those when reporting results.
 
@@ -129,8 +130,8 @@ Use the catalog for occasional historical lookups. This process spaces requests 
 | Source | Access | Coverage |
 | --- | --- | --- |
 | [Crossref REST API](https://www.crossref.org/documentation/retrieve-metadata/rest-api/) | Anonymous public pool over HTTPS. The server sends the search terms or exact DOI. | One relevance-ranked batch of up to 10 records, or one DOI. Includes deposited publication dates and reported update relations when available. |
-| [OpenAlex Works API](https://help.openalex.org/api/) | Anonymous HTTPS keyword search. The server sends the query and requests only bibliographic and citation metadata. | One page of up to 10 works from the core index, including records without a DOI. The OpenAlex metadata is CC0. |
-| [Europe PMC Articles REST API](https://europepmc.org/RestfulWebService) | Public HTTPS requests. The server sends the keywords or PMID. | Up to 10 first-page matches from `SRC:MED`, or an exact PMID. Keyword search matches all supplied words and uses Europe PMC's own index and ranking. |
+| [OpenAlex Works API](https://help.openalex.org/api/) | Anonymous HTTPS keyword search or exact DOI, PMID, PMCID or OpenAlex work ID. | One page of up to 10 works from the core index or one identity-checked bibliographic record. The OpenAlex metadata is CC0. |
+| [Europe PMC Articles REST API](https://europepmc.org/RestfulWebService) | Public HTTPS requests. The server sends keywords, DOI, PMID or PMCID. | Up to 10 first-page matches from `SRC:MED`, or one identity-checked indexed record. Keyword search matches all supplied words and uses Europe PMC's own index and ranking. |
 | [DataCite REST API](https://support.datacite.org/docs/rest-api) | Anonymous public API. The reader sends the title phrase or exact DOI and requests selected fields. | One bounded page or one Findable DOI. Includes deposited dataset and software metadata. [Rate limits](https://support.datacite.org/docs/rate-limit) · [CC0 metadata](https://support.datacite.org/docs/harvesting-datacite-doi-metadata) |
 | [ROR REST API](https://ror.readme.io/docs/rest-api) | Anonymous public API. The reader sends an organization name phrase or exact ROR ID. | One bounded search result or one registry entry. Returns the ROR display name, status, type and available locations. Name results are candidates. [ROR data and CC0](https://ror.org/about/) |
 
