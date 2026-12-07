@@ -7,6 +7,7 @@ import { readFeed } from './providers.mjs';
 import { discoverFeeds } from './feed-discovery.mjs';
 import { maxWebVttOffset, readWebVtt } from './webvtt.mjs';
 import { getYouTubeVideo } from './youtube.mjs';
+import { getPackageMetadata } from './packages.mjs';
 import { readMastodonAccountFeed, readMastodonStatus, readMastodonTag } from './mastodon.mjs';
 import { readStackExchangeQuestion, searchStackExchangeQuestions } from './stackexchange.mjs';
 import { readWikipediaPage, searchWikipedia } from './wikipedia.mjs';
@@ -27,6 +28,11 @@ const wikipediaLanguage=z.enum(['en','ja']).default('en');
 const stackSite=z.string().min(1).max(100).default('stackoverflow');
 const stackPage=z.number().int().min(1).max(25).default(1);
 const definitions = {
+  get_package_metadata: {
+    description:'Read one exact public npm, PyPI or crates.io package version. Reports registry-declared metadata, source link and available version dates. Does not download packages or assess security.',
+    schema:z.strictObject({ecosystem:z.enum(['npm','pypi','crates.io']),name:z.string().min(1).max(214),
+      version:z.string().min(1).max(128)}),run:getPackageMetadata,
+  },
   search_hacker_news: {
     description:'Find Hacker News stories or comments by Algolia relevance. Comment results are verified against Firebase. Use story_id to search within one thread and next_page to continue.',
     schema:z.strictObject({query:communityQuery,page:z.number().int().min(0).max(19).default(0),limit,

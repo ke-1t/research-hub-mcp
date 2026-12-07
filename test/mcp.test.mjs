@@ -17,8 +17,9 @@ test('stdio registers all public tools with bounded schemas', async () => {
     assert.equal(client.getServerVersion().version,manifest.version);
     const {tools}=await client.listTools();
     assert.deepEqual(tools.map(tool=>tool.name).sort(),
-      ['discover_web_feeds','get_paper','get_youtube_video','read_bluesky_author_feed','read_bluesky_post','read_bluesky_quotes','read_hacker_news','read_mastodon_account_feed','read_mastodon_status','read_mastodon_tag','read_paper','read_rss_feed','read_stack_exchange_question','read_webvtt_captions','read_wikipedia_page','search_bluesky_actors','search_earthquakes','search_hacker_news','search_papers','search_research_organizations','search_stack_exchange_questions','search_wikipedia']);
+      ['discover_web_feeds','get_package_metadata','get_paper','get_youtube_video','read_bluesky_author_feed','read_bluesky_post','read_bluesky_quotes','read_hacker_news','read_mastodon_account_feed','read_mastodon_status','read_mastodon_tag','read_paper','read_rss_feed','read_stack_exchange_question','read_webvtt_captions','read_wikipedia_page','search_bluesky_actors','search_earthquakes','search_hacker_news','search_papers','search_research_organizations','search_stack_exchange_questions','search_wikipedia']);
     const expected={
+      get_package_metadata:{required:['ecosystem','name','version'],properties:['ecosystem','name','version']},
       discover_web_feeds:{required:'url',properties:['url']},
       read_bluesky_author_feed:{required:'actor',properties:['actor','cursor','limit'],limit:[1,10]},
       search_bluesky_actors:{required:'query',properties:['limit','query'],limit:[1,10]},
@@ -62,6 +63,7 @@ test('stdio registers all public tools with bounded schemas', async () => {
     assert.equal(unsafe.isError,true);
     assert.equal(unsafe.structuredContent.error.kind,'unsafe_url');
     for(const [name,args] of [
+      ['get_package_metadata',{ecosystem:'npm',name:'example',version:'latest'}],
       ['read_bluesky_author_feed',{actor:'https://example.org'}],
       ['read_bluesky_author_feed',{actor:'fixture.example.org',cursor:'invalid'}],
       ['search_bluesky_actors',{query:'   '}],
