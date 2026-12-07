@@ -12,6 +12,7 @@ import { getPackageMetadata } from './packages.mjs';
 import { readMastodonAccountFeed, readMastodonStatus, readMastodonTag } from './mastodon.mjs';
 import { readStackExchangeQuestion, searchStackExchangeQuestions } from './stackexchange.mjs';
 import { readWikipediaPage, searchWikipedia } from './wikipedia.mjs';
+import { readWikidataEntity } from './wikidata.mjs';
 import { searchResearchOrganizations } from './ror.mjs';
 import { searchEarthquakes } from './earthquakes.mjs';
 import { getGithubIssueMetadata, searchGithubIssues } from './github.mjs';
@@ -75,8 +76,9 @@ const definitions = {
     schema:z.strictObject({url,limit:replyLimit}),run:readMastodonStatus,
   },
   read_mastodon_account_feed: {
-    description:'Read one page of public Mastodon posts for an exact account match. Supply profile_url, or both instance_url and acct. Returns up to 10 posts; no continuation cursor.',
-    schema:z.strictObject({profile_url:url.optional(),instance_url:url.optional(),acct:z.string().trim().min(1).max(253).optional(),limit}),
+    description:'Read one bounded page of public Mastodon posts from the matched home account. Pass its next_cursor with the same account and reply filter to continue.',
+    schema:z.strictObject({profile_url:url.optional(),instance_url:url.optional(),acct:z.string().trim().min(1).max(253).optional(),
+      limit,cursor:z.string().regex(/^[1-9]\d{0,39}$/).optional(),exclude_replies:z.boolean().optional()}),
     run:readMastodonAccountFeed,
   },
   read_mastodon_tag: {
@@ -110,6 +112,13 @@ const definitions = {
     description:'Read verified Wikipedia page and revision metadata, with an optional revision-pinned CC BY-SA lead excerpt.',
     schema:z.strictObject({title:z.string().trim().min(1).max(255),language:wikipediaLanguage,
       include_excerpt:z.boolean().default(false)}),run:readWikipediaPage,
+  },
+  read_wikidata_entity: {
+    description:'Read labels, short descriptions and sitelinks for one exact Wikidata QID, with a verified item revision and structured-data license.',
+    schema:z.strictObject({qid:z.string().regex(/^Q[1-9][0-9]{0,19}$/),
+      languages:z.array(z.string().max(48).regex(/^[a-z0-9]{2,24}(?:-[a-z0-9]{1,12})*$/i)).min(1).max(5).optional(),
+      sites:z.array(z.string().max(48).regex(/^[a-z0-9]+(?:_[a-z0-9]+)*$/i)).min(1).max(10).optional()}),
+    run:readWikidataEntity,
   },
   search_research_organizations: {
     description:'Find research organizations by name in public ROR, or retrieve one organization by ROR ID or URL. Names return bounded candidates.',

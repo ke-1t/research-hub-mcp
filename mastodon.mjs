@@ -197,7 +197,7 @@ export async function readMastodonStatus({url,limit=10},fetch=getJson){
 
 const accountIdPattern=/^[A-Za-z0-9_-]{1,100}$/;
 const accountNamePattern=/^[A-Za-z0-9_][A-Za-z0-9._-]{0,252}$/;
-const invalidAccount=()=>new ReaderError('invalid_input','Use a canonical profile URL or a Mastodon instance and account, with a limit from 1 to 10.');
+const invalidAccount=()=>new ReaderError('invalid_input','Use a canonical profile URL or a Mastodon instance and account, with a limit from 1 to 10, an optional local status cursor, and a boolean reply filter.');
 
 function accountKey(value){
   if(typeof value!=='string'||!value||value.length>253)return null;
@@ -242,10 +242,107 @@ function canonicalAccountUrl(value){
   }catch{return null;}
 }
 
+function requestJsonWithLink(url,fetch,signal){
+  const get=()=>fetch(url,{signal,withLink:true});
+  return fetch===getJson?requests(signal,get):get();
+}
+
+function splitLinkHeader(value,delimiter=','){
+  const parts=[];
+  let start=0,angle=false,quoted=false,escaped=false;
+  for(let index=0;index<value.length;index++){
+    const char=value[index];
+    if(quoted){
+      if(escaped){escaped=false;continue;}
+      if(char==='\\'){escaped=true;continue;}
+      if(char==='"')quoted=false;
+      continue;
+    }
+    if(char==='"'){quoted=true;continue;}
+    if(char==='<'){
+      if(angle)return null;
+      angle=true;continue;
+    }
+    if(char==='>'){
+      if(!angle)return null;
+      angle=false;continue;
+    }
+    if(char===delimiter&&!angle){parts.push(value.slice(start,index));start=index+1;}
+  }
+  if(angle||quoted||escaped)return null;
+  parts.push(value.slice(start));
+  return parts;
+}
+
+function parseLinkEntry(value){
+  const entry=value.trim();
+  if(!entry.startsWith('<'))return null;
+  const close=entry.indexOf('>');
+  if(close<2)return null;
+  const target=entry.slice(1,close);
+  const parameters=splitLinkHeader(entry.slice(close+1),';');
+  if(!parameters||parameters[0].trim()!=='')return null;
+  let relationValue=null;
+  for(const parameter of parameters.slice(1)){
+    const text=parameter.trim();
+    if(!text)return null;
+    const equals=text.indexOf('=');
+    const name=(equals<0?text:text.slice(0,equals)).trim();
+    if(!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(name))return null;
+    if(name.toLowerCase()!=='rel')continue;
+    if(equals<0||relationValue!==null)return null;
+    const raw=text.slice(equals+1).trim();
+    if(!raw)return null;
+    if(raw.startsWith('"')){
+      if(!/^"(?:[^"\\]|\\.)*"$/.test(raw))return null;
+      relationValue=raw.slice(1,-1).replace(/\\(.)/g,'$1');
+    }else{
+      if(!/^[^\s;]+$/.test(raw))return null;
+      relationValue=raw;
+    }
+  }
+  return {target,isNext:relationValue?.split(/\s+/).some(value=>value.toLowerCase()==='next')??false};
+}
+
+function accountPagination(link,instance,timelinePath,currentCursor){
+  if(link===null)return {status:'complete'};
+  if(typeof link!=='string'||!link.trim()||link.length>16_384)return {status:'unknown'};
+  const values=splitLinkHeader(link);
+  if(!values||values.some(value=>!value.trim()))return {status:'unknown'};
+  const entries=values.map(parseLinkEntry);
+  if(entries.some(entry=>!entry))return {status:'unknown'};
+  const next=entries.filter(entry=>entry.isNext);
+  if(!next.length)return {status:'complete'};
+  if(next.length!==1)return {status:'invalid'};
+  let url;
+  try{url=publicUrl(next[0].target);}catch{return {status:'invalid'};}
+  if(next[0].target.includes('#')||url.origin!==instance.origin||url.pathname!==timelinePath){
+    return {status:'invalid'};
+  }
+  const cursors=url.searchParams.getAll('max_id');
+  if(cursors.length!==1||!statusIdPattern.test(cursors[0])||cursors[0]===currentCursor){
+    return {status:'invalid'};
+  }
+  return {status:'available',nextCursor:cursors[0]};
+}
+
+function accountTimelinePage(value){
+  if(Array.isArray(value))return {rows:value,linkKnown:false,link:null};
+  if(value&&typeof value==='object'&&!Array.isArray(value)&&Array.isArray(value.data)&&
+     (value.link===null||typeof value.link==='string')){
+    return {rows:value.data,linkKnown:true,link:value.link};
+  }
+  return null;
+}
+
 /** Read one bounded page of public posts from a verified account's home instance. */
 export async function readMastodonAccountFeed(args,fetch=getJson){
   const limit=args?.limit??5;
-  if(!Number.isInteger(limit)||limit<1||limit>10)throw invalidAccount();
+  const cursor=args?.cursor??null;
+  const excludeReplies=args?.exclude_replies??false;
+  if(!Number.isInteger(limit)||limit<1||limit>10||
+     (cursor!==null&&(typeof cursor!=='string'||!statusIdPattern.test(cursor)))||
+     typeof excludeReplies!=='boolean')throw invalidAccount();
   const input=accountInput(args);
   const instance=input.instance;
   const signal=AbortSignal.timeout(15_000);
@@ -263,10 +360,15 @@ export async function readMastodonAccountFeed(args,fetch=getJson){
 
   const timelineUrl=new URL(`/api/v1/accounts/${encodeURIComponent(account.id)}/statuses`,instance);
   timelineUrl.search=new URLSearchParams({limit:String(limit),exclude_reblogs:'true'}).toString();
-  const rows=await requestJson(timelineUrl,fetch,signal);
-  if(!Array.isArray(rows)||rows.length>limit)throw malformed();
+  if(cursor!==null)timelineUrl.searchParams.set('max_id',cursor);
+  if(excludeReplies)timelineUrl.searchParams.set('exclude_replies','true');
+  const page=accountTimelinePage(await requestJsonWithLink(timelineUrl,fetch,signal));
+  if(!page||page.rows.length>limit)throw malformed();
+  const {rows}=page;
+  const pagination=page.linkKnown?
+    accountPagination(page.link,instance,timelineUrl.pathname,cursor):{status:'unknown'};
 
-  const posts=[],seen=new Set(),excluded={non_public:0,reblogs:0,invalid:0,duplicates:0};
+  const posts=[],seen=new Set(),excluded={non_public:0,reblogs:0,replies:0,invalid:0,duplicates:0};
   for(const raw of rows){
     if(!raw||typeof raw!=='object'||Array.isArray(raw)){excluded.invalid++;continue;}
     if(raw.visibility!=='public'){excluded.non_public++;continue;}
@@ -274,6 +376,12 @@ export async function readMastodonAccountFeed(args,fetch=getJson){
     if(raw.account?.id!==account.id){excluded.invalid++;continue;}
     const post=normalizeStatus(raw,instance.origin);
     if(!post){excluded.invalid++;continue;}
+    if(excludeReplies&&post.parent_status_id!==null){
+      if(typeof raw.in_reply_to_account_id!=='string'||!accountIdPattern.test(raw.in_reply_to_account_id)){
+        excluded.invalid++;continue;
+      }
+      if(raw.in_reply_to_account_id!==account.id){excluded.replies++;continue;}
+    }
     const id=post.source_id.status_id;
     if(seen.has(id)){excluded.duplicates++;continue;}
     seen.add(id);
@@ -286,8 +394,10 @@ export async function readMastodonAccountFeed(args,fetch=getJson){
     account:{acct:account.acct,profile_url:profile.href},instance_url:instance.origin,
     limit,coverage:'one_public_account_timeline_page',sort:'provider_timeline_order',
     status:omitted_count?'partial':posts.length?'ok':'empty',
-    candidates_received:rows.length,posts_returned:posts.length,
+    candidates_received:rows.length,posts_returned:posts.length,exclude_replies:excludeReplies,
     limit_reached:rows.length===limit,omitted_count,excluded,posts,
+    pagination_status:pagination.status,
+    ...(pagination.nextCursor?{next_cursor:pagination.nextCursor}:{}),
   };
 }
 
