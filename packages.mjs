@@ -13,6 +13,14 @@ const malformed = () => new ReaderError('invalid_upstream_response','The registr
 const mismatch = () => new ReaderError('identity_mismatch','The registry returned a different package or version.');
 const pythonName = name => name.toLowerCase().replace(/[-_.]+/g,'-');
 
+export function validatePackageCoordinates(input={}) {
+  if(!input||typeof input!=='object'||Array.isArray(input))throw invalid();
+  const {ecosystem,name,version}=input;
+  if(typeof ecosystem!=='string'||!Object.hasOwn(registries,ecosystem)||typeof name!=='string'||
+    name.length>214||!registries[ecosystem].name.test(name)||typeof version!=='string'||!exactVersion.test(version))throw invalid();
+  return {ecosystem,name,version};
+}
+
 function bounded(value) {
   if(typeof value!=='string'||/[\u0000-\u001f\u007f]/.test(value))return null;
   const text=value.trim();
@@ -224,10 +232,11 @@ function artifactMetadata(ecosystem,data,registryUrl,publishedAt) {
     ...(ecosystem==='npm'?{attestation_reference:attestationReference,declared_git_head:gitHead}:{})};
 }
 
-export async function getPackageMetadata({ecosystem,name,version,include_npm_publication_time=false,include_artifact_metadata=false}={},json=getJson) {
-  if(typeof ecosystem!=='string'||!Object.hasOwn(registries,ecosystem)||typeof name!=='string'||
-    name.length>214||!registries[ecosystem].name.test(name)||typeof version!=='string'||!exactVersion.test(version)||
-    typeof include_npm_publication_time!=='boolean'||(include_npm_publication_time&&ecosystem!=='npm')||
+export async function getPackageMetadata(input={},json=getJson) {
+  const {ecosystem,name,version}=validatePackageCoordinates(input);
+  const include_npm_publication_time=input.include_npm_publication_time===undefined?false:input.include_npm_publication_time;
+  const include_artifact_metadata=input.include_artifact_metadata===undefined?false:input.include_artifact_metadata;
+  if(typeof include_npm_publication_time!=='boolean'||(include_npm_publication_time&&ecosystem!=='npm')||
     typeof include_artifact_metadata!=='boolean')throw invalid();
   const url=requestUrl(ecosystem,name,version);
   const signal=AbortSignal.timeout(15_000);
