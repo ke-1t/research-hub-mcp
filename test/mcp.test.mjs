@@ -17,7 +17,7 @@ test('stdio registers all public tools with bounded schemas', async () => {
     assert.equal(client.getServerVersion().version,manifest.version);
     const {tools}=await client.listTools();
     assert.deepEqual(tools.map(tool=>tool.name).sort(),
-      ['discover_web_feeds','get_paper','get_youtube_video','read_bluesky_author_feed','read_bluesky_post','read_bluesky_quotes','read_hacker_news','read_mastodon_status','read_mastodon_tag','read_paper','read_rss_feed','read_webvtt_captions','search_bluesky_actors','search_earthquakes','search_hacker_news','search_papers','search_research_organizations']);
+      ['discover_web_feeds','get_paper','get_youtube_video','read_bluesky_author_feed','read_bluesky_post','read_bluesky_quotes','read_hacker_news','read_mastodon_status','read_mastodon_tag','read_paper','read_rss_feed','read_stack_exchange_question','read_webvtt_captions','search_bluesky_actors','search_earthquakes','search_hacker_news','search_papers','search_research_organizations','search_stack_exchange_questions']);
     const expected={
       discover_web_feeds:{required:'url',properties:['url']},
       read_bluesky_author_feed:{required:'actor',properties:['actor','cursor','limit'],limit:[1,10]},
@@ -36,6 +36,8 @@ test('stdio registers all public tools with bounded schemas', async () => {
         citation_limit:[1,8],citation_page:[1,1000]},
       get_youtube_video:{required:'video',properties:['video']},
       search_research_organizations:{required:'query',properties:['limit','query'],limit:[1,10]},
+      search_stack_exchange_questions:{required:'query',properties:['limit','page','query','site'],limit:[1,10],page:[1,25]},
+      read_stack_exchange_question:{required:'question_id',properties:['answer_limit','answer_page','comment_limit','question_id','site']},
       search_papers:{required:'query',properties:['arxiv_start','datacite_resource_type','limit','query','source'],limit:[1,10],arxiv_start:[0,1000]},
     };
     for(const tool of tools){
@@ -85,6 +87,9 @@ test('stdio registers all public tools with bounded schemas', async () => {
       ['read_paper',{id:'doi:10.1234/fixture',section:'opening'}],
       ['read_paper',{id:'PMC1'}],
       ['read_paper',{id:'PMC1',section:'opening',max_chars:3501}],
+      ['search_stack_exchange_questions',{query:'a'}],
+      ['read_stack_exchange_question',{question_id:'../12'}],
+      ['read_stack_exchange_question',{question_id:'12',comment_limit:6}],
       ['search_papers',{query:'bibliography',source:'other'}],
       ['search_papers',{query:'bibliography',source:'all',datacite_resource_type:'dataset'}],
       ['search_papers',{query:'bibliography',source:'datacite',datacite_resource_type:'other'}],

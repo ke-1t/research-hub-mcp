@@ -13,6 +13,7 @@ Use this server for individual, authorized lookups. Public access does not grant
 | Algolia HN Search | Search query and page sent to the documented public HN Search API. | Up to 10 story candidates or Firebase-verified comments per page. Follow the provider's per-IP limits and stop on a rate-limit response. Content retains its original rights. [HN Search API](https://hn.algolia.com/api) |
 | Bluesky | Post identifier, author handle/DID, quote target, or account search query sent to the official public AppView. | One post with up to 20 replies and depth 3, one author page of up to 10 feed entries, up to 10 quote posts on one page, or up to 10 account candidates. Image and video URLs are references only. [Official API](https://endpoints.bsky.app/) · [Rate limits](https://bsky.network/docs/rate-limits/) · [Bluesky Terms of Service](https://bsky.social/about/support/tos) |
 | Mastodon | An explicit status permalink or instance origin and hashtag. Research Hub uses the named instance's anonymous REST endpoints. | One public status with at most 20 verified replies, or one local tag page up to 10 posts. |
+| Stack Exchange | A title query or question ID, an API site parameter, and page or sample size sent to API v2.3. | Up to 10 title hits, one question with at most 10 answers, and at most five optional question comments. |
 
 ## Publisher feed discovery
 
@@ -53,6 +54,14 @@ Use `next_cursor` with the same post and order. Results reflect AppView's index 
 The status reader requests a canonical public permalink's ID from its own instance and checks the returned identity and visibility. It optionally reads the official context, up to 20 replies whose public parent chain can be verified from the observed context. The reader can omit replies with unavailable parents or remote permalinks that cannot be reconciled with instance-local IDs. IDs are paired with their instance. A missing status or reply cannot establish deletion. A failed context request retains the verified status as `partial`.
 
 The tag reader requests one local timeline page from the specified instance, resolves non-ASCII tags through that instance’s canonical tag API, verifies the returned hashtag and public visibility, and returns at most 10 posts. Empty and filtered pages have separate statuses. Both readers use bounded HTTPS requests with a 15-second deadline, validate the supplied instance and use the provider's normal rate limit or denial responses. They follow no API redirects and send no authentication. Check each instance's access and reuse terms and credit the original author and post. [Status and context API](https://docs.joinmastodon.org/methods/statuses/) · [Hashtag API](https://docs.joinmastodon.org/methods/timelines/#tag) · [Mastodon.social terms](https://mastodon.social/terms-of-service)
+
+## Stack Exchange
+
+`search_stack_exchange_questions` sends a title query to the selected Stack Exchange site. Follow `next_page` with the same query and site. `read_stack_exchange_question` fetches the exact question and one votes-ordered answer page. Pass its continuation as `answer_page` with the same question, site and limit. The anonymous readers cap search and answer pagination at page 25. Optional question comments are a single newest-first sample. Answer comments are outside this scope.
+
+An excerpt is plain text from the returned post, with a 1,200-character cap. Each excerpt carries its post permalink, public author and author link, and the CC BY-SA version reported by the API. Keep that attribution and identify Stack Exchange in client displays. Missing author or license information makes an excerpt unavailable. The question's accepted-answer ID and each answer's acceptance flag are separate from score. A failed answers or comments request leaves the question available as `partial`.
+
+The server sends no key or access token. It honors method-specific `backoff` on successful and throttled responses, reports the available quota, and reuses identical responses for one minute to respect the API's duplicate-request guidance. A cache hit retains the earlier provider retrieval time for that data. [API documentation](https://api.stackexchange.com/docs) · [Rate limits](https://api.stackexchange.com/docs/throttle) · [API terms and attribution](https://stackoverflow.com/legal/api-terms-of-use) · [Post licensing](https://stackoverflow.com/help/licensing)
 
 ## Publisher captions
 

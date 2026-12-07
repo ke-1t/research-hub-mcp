@@ -1,0 +1,242 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {ReaderError} from '../network.mjs';
+import {readStackExchangeQuestion,searchStackExchangeQuestions} from '../stackexchange.mjs';
+
+const question = (overrides={})=>({
+  question_id:53242211,title:'Synthetic timeout question',link:'https://stackoverflow.com/questions/53242211/synthetic-timeout-question',
+  score:10,answer_count:1,accepted_answer_id:53242307,is_answered:true,content_license:'CC BY-SA 3.0',
+  creation_date:1541875156,last_activity_date:1541875830,tags:['python','requests'],
+  body:'<p>Question body fixture &amp; context.</p>',
+  owner:{display_name:'Synthetic Author',link:'https://stackoverflow.com/users/123/synthetic-author',user_id:123,
+    account_id:456,reputation:9999,profile_image:'https://example.invalid/avatar'},
+  ...overrides,
+});
+
+const answer = (overrides={})=>({
+  answer_id:53242307,question_id:53242211,score:0,is_accepted:true,content_license:'CC BY-SA 4.0',
+  creation_date:1541875830,last_activity_date:1541875830,
+  body:'<p>Answer body fixture.</p>',
+  owner:{display_name:'Synthetic Answerer',link:'https://stackoverflow.com/users/789/synthetic-answerer',user_id:789,
+    account_id:987,reputation:8888,profile_image:'https://example.invalid/avatar'},
+  ...overrides,
+});
+
+const wrapper=(items,{has_more=false,quota_remaining=299,backoff,page,page_size}={})=>({
+  items,has_more,quota_remaining,...(backoff===undefined?{}:{backoff}),
+  ...(page===undefined?{}:{page}),...(page_size===undefined?{}:{page_size}),
+});
+
+test('searches one bounded Stack Overflow title page with the v2.3 default field set',async()=>{
+  const calls=[];
+  const fetcher=async(url,options)=>{
+    calls.push(url.href);
+    assert.equal(url.origin,'https://api.stackexchange.com');
+    assert.equal(url.pathname,'/2.3/search/advanced');
+    assert.deepEqual(Object.fromEntries(url.searchParams),{
+      site:'stackoverflow',title:'python requests timeout',order:'desc',sort:'relevance',page:'2',pagesize:'1',filter:'default',
+    });
+    assert.ok(options.signal instanceof AbortSignal);
+    assert.equal(options.decompress,true);
+    assert.equal(options.mapBadRequest instanceof Function,true);
+    assert.equal(url.searchParams.has('key'),false);
+    assert.equal(url.searchParams.has('access_token'),false);
+    return wrapper([question()],{has_more:false,quota_remaining:298,backoff:3,page:2,page_size:1});
+  };
+  const args={query:'python requests timeout',site:'stackoverflow',page:2,limit:1};
+  const result=await searchStackExchangeQuestions(args,fetcher);
+  assert.equal(calls.length,1);
+  assert.equal(result.status,'ok');
+  assert.deepEqual(result.api,{name:'Stack Exchange API',version:'2.3',url:'https://api.stackexchange.com/2.3'});
+  assert.equal(result.api_backoff_seconds,3);
+  assert.equal(result.quota_remaining,298);
+  assert.equal(result.completeness.page_complete,true);
+  assert.equal(result.questions[0].post_id,'53242211');
+  assert.equal(result.questions[0].score,10);
+  assert.equal(result.questions[0].accepted_answer_id,'53242307');
+  assert.equal(result.questions[0].attribution.content_license,'CC BY-SA 3.0');
+  assert.equal(result.questions[0].attribution.license_url,'https://creativecommons.org/licenses/by-sa/3.0/');
+  assert.equal(result.questions[0].attribution.author_name,'Synthetic Author');
+  assert.equal(result.questions[0].attribution.author_url,'https://stackoverflow.com/users/123/synthetic-author');
+  assert.equal('query' in result,false);
+  assert.doesNotMatch(JSON.stringify(result),/question body|private material|profile_image|reputation|account_id|user_id/);
+});
+
+test('does not repeat semantically identical requests inside the API cache interval',async()=>{
+  let calls=0;
+  const fetcher=async()=>{calls++;return wrapper([question()],{quota_remaining:297});};
+  const args={query:'python requests timeout',site:'stackoverflow',limit:1};
+  const first=await searchStackExchangeQuestions(args,fetcher);
+  const second=await searchStackExchangeQuestions(args,fetcher);
+  assert.equal(first.cache_hit,false);
+  assert.equal(second.cache_hit,true);
+  assert.equal(second.retrieved_at,first.retrieved_at);
+  assert.equal(calls,1);
+});
+
+test('waits for a successful method backoff before a different request to that method',async()=>{
+  const started=[];
+  const fetcher=async()=>{
+    started.push(performance.now());
+    return wrapper([question()],{quota_remaining:297,backoff:1});
+  };
+  await searchStackExchangeQuestions({query:'first synthetic query'},fetcher);
+  await searchStackExchangeQuestions({query:'second synthetic query'},fetcher);
+  assert.equal(started.length,2);
+  assert.ok(started[1]-started[0]>=900);
+});
+
+test('reads one question and one votes-ordered answer page with separate provenance and completeness',async()=>{
+  const calls=[];
+  const fetcher=async(url,options)=>{
+    calls.push(url);
+    assert.equal(url.origin,'https://api.stackexchange.com');
+    assert.equal(url.searchParams.get('site'),'stackoverflow');
+    assert.equal(url.searchParams.get('filter'),'withbody');
+    assert.equal(options.decompress,true);
+    if(url.pathname==='/2.3/questions/53242211'){
+      assert.deepEqual(Object.fromEntries(url.searchParams),{site:'stackoverflow',pagesize:'1',filter:'withbody'});
+      return wrapper([question()],{quota_remaining:296,backoff:0,page:1,page_size:1});
+    }
+    assert.equal(url.pathname,'/2.3/questions/53242211/answers');
+    assert.deepEqual(Object.fromEntries(url.searchParams),{
+      site:'stackoverflow',order:'desc',sort:'votes',page:'1',pagesize:'3',filter:'withbody',
+    });
+    return wrapper([answer()],{quota_remaining:295,backoff:2,page:1,page_size:3});
+  };
+  const result=await readStackExchangeQuestion({question_id:'53242211',site:'stackoverflow',answer_limit:3},fetcher);
+  assert.equal(calls.length,2);
+  assert.equal(result.status,'ok');
+  assert.equal(result.api.version,'2.3');
+  assert.equal(result.completeness.question,'complete');
+  assert.equal(result.completeness.answers,'complete');
+  assert.equal(result.question.item.score,10);
+  assert.equal(result.question.item.body_excerpt,'Question body fixture & context.');
+  assert.equal(result.answers.items[0].body_excerpt,'Answer body fixture.');
+  assert.equal(result.comments.status,'not_requested');
+  assert.equal(result.question.item.accepted_answer_id,'53242307');
+  assert.equal(result.answers.items[0].score,0);
+  assert.equal(result.answers.items[0].is_accepted,true);
+  assert.equal(result.answers.accepted_answer_included,true);
+  assert.equal(result.question.item.attribution.content_license,'CC BY-SA 3.0');
+  assert.equal(result.answers.items[0].attribution.content_license,'CC BY-SA 4.0');
+  assert.equal(result.answers.items[0].source_url,'https://stackoverflow.com/a/53242307');
+  assert.equal(result.question.api_backoff_seconds,0);
+  assert.equal(result.answers.api_backoff_seconds,2);
+  assert.equal(result.question.quota_remaining,296);
+  assert.equal(result.answers.quota_remaining,295);
+  assert.doesNotMatch(JSON.stringify(result),/answer body|private material|profile_image|reputation|account_id|user_id/);
+});
+
+test('marks truncated answer pages partial without inferring acceptance from score',async()=>{
+  const result=await readStackExchangeQuestion({question_id:'53242211',answer_limit:1},async url=>
+    url.pathname.endsWith('/answers')
+      ? wrapper([answer({answer_id:53242308,is_accepted:false,score:50})],{has_more:true,quota_remaining:295})
+      : wrapper([question()],{quota_remaining:296}));
+  assert.equal(result.status,'partial');
+  assert.equal(result.answers.status,'partial');
+  assert.equal(result.answers.has_more,true);
+  assert.equal(result.answers.next_page,2);
+  assert.equal(result.answers.items[0].score,50);
+  assert.equal(result.answers.items[0].is_accepted,false);
+  assert.equal(result.answers.accepted_answer_included,false);
+  assert.equal(result.completeness.answers,'partial');
+});
+
+test('retains a complete question when the answers method is rate limited and redacts error text',async()=>{
+  const result=await readStackExchangeQuestion({question_id:'53242211'},async(url)=>{
+    if(!url.pathname.endsWith('/answers'))return wrapper([question()],{quota_remaining:296});
+    const error=new ReaderError('rate_limited','secret query must not be reflected',429);
+    error.retryAfter='30';
+    error.backoff=4;
+    throw error;
+  });
+  assert.equal(result.status,'partial');
+  assert.equal(result.question.status,'ok');
+  assert.equal(result.answers.status,'error');
+  assert.equal(result.answers.error.kind,'rate_limited');
+  assert.equal(result.answers.error.upstream_status,429);
+  assert.equal(result.answers.api_backoff_seconds,4);
+  assert.equal(result.answers.retry_after_seconds,30);
+  assert.doesNotMatch(JSON.stringify(result),/secret query/);
+});
+
+test('maps official API throttle errors and preserves backoff without returning upstream messages',async()=>{
+  const result=await searchStackExchangeQuestions({query:'synthetic query'},async(_url,{mapBadRequest})=>{
+    throw mapBadRequest({error_id:502,error_name:'throttle_violation',error_message:'secret query',backoff:7});
+  });
+  assert.equal(result.status,'error');
+  assert.equal(result.error.kind,'rate_limited');
+  assert.equal(result.error.upstream_status,400);
+  assert.equal(result.api_backoff_seconds,7);
+  assert.doesNotMatch(JSON.stringify(result),/secret query|error_message/);
+});
+
+test('withholds email-like display names and keeps missing per-post attribution explicit',async()=>{
+  const result=await searchStackExchangeQuestions({query:'synthetic'},async()=>wrapper([
+    question({content_license:undefined,owner:{display_name:'private@example.com',link:'https://stackoverflow.com/users/123/example'}}),
+  ]));
+  assert.equal(result.status,'partial');
+  assert.equal(result.questions[0].attribution.author_name,null);
+  assert.equal(result.questions[0].attribution.author_url,null);
+  assert.deepEqual(result.questions[0].missing_fields,['attribution.author','content_license']);
+  assert.doesNotMatch(JSON.stringify(result),/private@example\.com/);
+});
+
+test('distinguishes empty results, malformed wrappers, identity mismatches and invalid inputs',async()=>{
+  assert.equal((await searchStackExchangeQuestions({query:'synthetic'},async()=>wrapper([]))).status,'empty');
+  const malformed=await searchStackExchangeQuestions({query:'synthetic'},async()=>({items:[],has_more:false}));
+  assert.equal(malformed.error.kind,'invalid_upstream_response');
+  const mismatchResult=await searchStackExchangeQuestions({query:'synthetic'},async()=>
+    wrapper([question({link:'https://example.org/questions/53242211/wrong-site'})]));
+  assert.equal(mismatchResult.error.kind,'identity_mismatch');
+
+  let calls=0;
+  for(const args of [
+    {query:''},{query:'x'},{query:'synthetic',page:26},{query:'synthetic',limit:11},{query:'synthetic',site:'http://localhost'},
+  ]){
+    const invalid=await searchStackExchangeQuestions(args,async()=>{calls++;return wrapper([]);});
+    assert.equal(invalid.error.kind,'invalid_input');
+  }
+  const invalidId=await readStackExchangeQuestion({question_id:'0'},async()=>{calls++;return wrapper([]);});
+  assert.equal(invalidId.error.kind,'invalid_input');
+  assert.equal(calls,0);
+});
+
+
+test('continues answer pages and optionally verifies licensed question comments',async()=>{
+  const paths=[];
+  const result=await readStackExchangeQuestion({question_id:'53242211',answer_page:2,answer_limit:2,comment_limit:1},async url=>{
+    paths.push(url.pathname);
+    assert.equal(url.searchParams.get('filter'),'withbody');
+    if(url.pathname.endsWith('/answers')){
+      assert.equal(url.searchParams.get('page'),'2');
+      return wrapper([answer({body:'<p>'+'a'.repeat(1300)+'</p>'})],{page:2,page_size:2,has_more:true});
+    }
+    if(url.pathname.endsWith('/comments')){
+      assert.equal(url.searchParams.get('pagesize'),'1');
+      return wrapper([{comment_id:501,post_id:53242211,score:0,creation_date:1541875830,content_license:'CC BY-SA 4.0',
+        body:'<p>Comment fixture</p>',owner:question().owner}],{page:1,page_size:1});
+    }
+    return wrapper([question()],{page:1,page_size:1});
+  });
+  assert.equal(paths.length,3);
+  assert.equal(result.status,'partial');
+  assert.equal(result.answers.next_page,3);
+  assert.equal(result.answers.items[0].body_excerpt.length,1200);
+  assert.equal(result.answers.items[0].body_truncated,true);
+  assert.equal(result.comments.items[0].body_excerpt,'Comment fixture');
+  assert.match(result.comments.items[0].source_url,/#comment501_53242211$/);
+  assert.equal(result.comments.items[0].attribution.license_url,'https://creativecommons.org/licenses/by-sa/4.0/');
+});
+
+test('withholds excerpts when attribution or a supported license is absent',async()=>{
+  const result=await readStackExchangeQuestion({question_id:'53242211'},async url=>{
+    if(url.pathname.endsWith('/answers'))return wrapper([answer({content_license:null,body:'omit this answer'})]);
+    return wrapper([question({owner:undefined,body:'omit this question'})]);
+  });
+  assert.equal(result.status,'partial');
+  assert.equal(result.question.item.body_excerpt,null);
+  assert.equal(result.answers.items[0].body_excerpt,null);
+  assert.doesNotMatch(JSON.stringify(result),/omit this/);
+});
