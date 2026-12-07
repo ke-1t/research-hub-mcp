@@ -18,7 +18,7 @@ Research Hub MCP is a local, read-only stdio server for public feeds, GitHub iss
 | `read_mastodon_account_feed` | One bounded page of public posts for an exact home account, with a local continuation cursor when provided. |
 | `read_mastodon_tag` | Up to 10 local public posts tagged on one specified Mastodon instance. |
 | `search_stack_exchange_questions` | One title-search page from a named Stack Exchange site with a continuation when available. |
-| `read_stack_exchange_question` | A question and one page of answers, with optional question comments and an opt-in answer-comment sample. |
+| `read_stack_exchange_question` | A question and one page of answers, with optional question comments and answer-comment pagination. |
 | `search_wikipedia` | Page candidates and available search descriptions from English or Japanese Wikipedia. |
 | `read_wikipedia_page` | Page identity, latest revision and license, with an optional attributed lead excerpt. |
 | `read_wikidata_entity` | Labels, descriptions, sitelinks and revision metadata for one exact Wikidata QID. |
@@ -157,7 +157,7 @@ Use `search_github_issues` with `repository: "owner/repo"` and optional plain ti
 
 ### Stack Exchange Q&A
 
-Use `search_stack_exchange_questions` with an API site parameter such as `stackoverflow` or `unix`. Pass a result ID and the same site to `read_stack_exchange_question` for the question and its answers. Continue with `answer_page` when the result supplies an answer continuation. Set `comment_limit` from 1 to 5 for a question comment sample, or optionally set `answer_comment_limit` from 1 to 10 for one global sample across the answers returned on that page. Score and acceptance are reported separately. Keep each excerpt’s attribution and license. See [Stack Exchange coverage](docs/providers.md#stack-exchange).
+Use `search_stack_exchange_questions` with an API site parameter such as `stackoverflow` or `unix`. Pass a result ID and the same site to `read_stack_exchange_question` for the question and its answers. Continue with `answer_page` when the result supplies an answer continuation. Set `comment_limit` from 1 to 5 for a question comment sample, or optionally set `answer_comment_limit` from 1 to 10 for one global sample across the answers returned on that page. Continue by passing `answer_comments.next_cursor` as `answer_comment_cursor` with the same site, question, answer page and limits. Score and acceptance are reported separately. Keep each excerpt’s attribution and license. See [Stack Exchange coverage](docs/providers.md#stack-exchange).
 
 ### Wikipedia and Wikidata
 
