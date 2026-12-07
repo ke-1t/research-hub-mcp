@@ -41,7 +41,8 @@ test('stdio registers all public tools with bounded schemas', async () => {
       get_youtube_video:{required:'video',properties:['video']},
       search_research_organizations:{required:'query',properties:['limit','query'],limit:[1,10]},
       search_stack_exchange_questions:{required:'query',properties:['limit','page','query','site'],limit:[1,10],page:[1,25]},
-      read_stack_exchange_question:{required:'question_id',properties:['answer_limit','answer_page','comment_limit','question_id','site']},
+      read_stack_exchange_question:{required:'question_id',properties:['answer_comment_limit','answer_limit','answer_page','comment_limit','question_id','site'],
+        answer_comment_limit:[1,10]},
       search_wikipedia:{required:'query',properties:['language','limit','query'],limit:[1,10]},
       read_wikipedia_page:{required:'title',properties:['include_excerpt','language','title']},
       search_papers:{required:'query',properties:['arxiv_start','datacite_resource_type','limit','query','source'],limit:[1,10],arxiv_start:[0,1000]},
@@ -52,7 +53,7 @@ test('stdio registers all public tools with bounded schemas', async () => {
       assert.deepEqual(schema.required,contract.required===undefined?undefined:[contract.required].flat());
       assert.deepEqual(Object.keys(schema.properties).sort(),contract.properties);
       assert.equal(schema.additionalProperties,false);
-      for(const key of ['limit','depth','page','offset','arxiv_start','citation_limit','citation_page','max_chars','min_magnitude','issue_number']){
+      for(const key of ['limit','depth','page','offset','arxiv_start','citation_limit','citation_page','max_chars','min_magnitude','issue_number','answer_comment_limit']){
         if(contract[key]) assert.deepEqual([schema.properties[key].minimum,schema.properties[key].maximum],contract[key]);
       }
       assert.deepEqual(tool.annotations,{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:true});
@@ -104,6 +105,7 @@ test('stdio registers all public tools with bounded schemas', async () => {
       ['read_wikipedia_page',{title:'invalid#fragment',include_excerpt:true}],
       ['read_stack_exchange_question',{question_id:'../12'}],
       ['read_stack_exchange_question',{question_id:'12',comment_limit:6}],
+      ['read_stack_exchange_question',{question_id:'12',answer_comment_limit:11}],
       ['search_papers',{query:'bibliography',source:'other'}],
       ['search_papers',{query:'bibliography',source:'all',datacite_resource_type:'dataset'}],
       ['search_papers',{query:'bibliography',source:'datacite',datacite_resource_type:'other'}],

@@ -11,6 +11,7 @@ const maxPage = 25;
 const maxSearchLimit = 10;
 const maxAnswerLimit = 10;
 const maxCommentLimit = 5;
+const maxAnswerCommentLimit = 10;
 const maxExcerptChars = 1200;
 const cacheTtl = 60_000;
 const maxCacheEntries = 64;
@@ -341,18 +342,19 @@ function mapAnswer(item,questionId,host) {
     attribution:attribution(postUrl,postAuthor,postLicense,`https://${host}/posts/${id}/revisions`),missing_fields:missing};
 }
 
-function mapComment(item,questionId,sourceUrl,host){
+function mapComment(item,parentPostId,questionUrl,host,questionId=parentPostId){
   const id=positiveId(item.comment_id);
-  if(!id||positiveId(item.post_id)!==questionId)throw mismatch();
-  const permalink=new URL(sourceUrl);
-  permalink.hash='comment'+id+'_'+questionId;
+  if(!id||positiveId(item.post_id)!==parentPostId)throw mismatch();
+  const answer=parentPostId!==questionId;
+  const permalink=new URL(answer?'/posts/comments/'+id:questionUrl,questionUrl);
+  if(!answer)permalink.hash='comment'+id+'_'+parentPostId;
   const missing=[];
   const postAuthor=author(item.owner,host);
   const postLicense=license(item.content_license);
   const excerpt=licensedExcerpt(item,postAuthor,postLicense,missing);
   const date=epoch(item.creation_date);
   if(!date)missing.push('creation_date');
-  return {post_type:'comment',post_id:id,question_id:questionId,source_url:permalink.href,
+  return {post_type:'comment',post_id:id,question_id:questionId,...(answer?{answer_id:parentPostId}:{}),source_url:permalink.href,
     created_at:date,score:integer(item.score,{negative:true}),...excerpt,
     attribution:attribution(permalink.href,postAuthor,postLicense),missing_fields:missing};
 }
@@ -422,10 +424,12 @@ function detailInput(args) {
   const answerLimit = args?.answer_limit ?? 10;
   const answerPage = args?.answer_page ?? 1;
   const commentLimit = args?.comment_limit ?? 0;
+  const answerCommentLimit = args?.answer_comment_limit ?? 0;
   if (!site || !questionId || !Number.isSafeInteger(answerLimit) || answerLimit < 1 || answerLimit > maxAnswerLimit ||
       !Number.isSafeInteger(answerPage) || answerPage < 1 || answerPage > maxPage ||
-      !Number.isSafeInteger(commentLimit) || commentLimit < 0 || commentLimit > maxCommentLimit) return null;
-  return {site,questionId,answerLimit,answerPage,commentLimit};
+      !Number.isSafeInteger(commentLimit) || commentLimit < 0 || commentLimit > maxCommentLimit ||
+      !Number.isSafeInteger(answerCommentLimit) || answerCommentLimit < 0 || answerCommentLimit > maxAnswerCommentLimit) return null;
+  return {site,questionId,answerLimit,answerPage,commentLimit,answerCommentLimit};
 }
 
 function partError(error) {
@@ -436,7 +440,7 @@ export async function readStackExchangeQuestion(args={},fetcher=getJson) {
   const input = detailInput(args);
   if (!input || typeof fetcher !== 'function') return invalidPayload(new ReaderError('invalid_input',errorMessages.invalid_input),
     validSite(args?.site ?? defaultSite)?.site ?? defaultSite,'questions/{id}');
-  const {site,questionId,answerLimit,answerPage,commentLimit} = input;
+  const {site,questionId,answerLimit,answerPage,commentLimit,answerCommentLimit} = input;
   const signal = args.signal ?? AbortSignal.timeout(15_000);
   const questionUrl = new URL(api+'/questions/'+questionId);
   questionUrl.search = new URLSearchParams({site:site.site,pagesize:'1',filter:'withbody'}).toString();
@@ -503,11 +507,53 @@ export async function readStackExchangeQuestion(args={},fetcher=getJson) {
   }else if(commentLimit){
     comments.reason='provider_rate_limited';
   }
+  let answerComments;
+  if(answerCommentLimit){
+    const answerIds=[...new Set(answers.items.map(item=>item.post_id))];
+    if(answers.error){
+      answerComments={status:'not_requested',completeness:'not_requested',reason:'answers_unavailable',
+        items:[],returned_count:0,answer_ids:[]};
+    }else if(!answerIds.length){
+      answerComments={status:'empty',completeness:'empty',reason:'no_returned_answers',
+        items:[],returned_count:0,answer_ids:[],limit:answerCommentLimit,has_more:false,truncated:false};
+    }else{
+      try{
+        const url=new URL(api+'/answers/'+answerIds.join(';')+'/comments');
+        url.search=new URLSearchParams({site:site.site,sort:'creation',order:'desc',page:'1',
+          pagesize:String(answerCommentLimit),filter:'withbody'});
+        const response=await requestApi('answers/{ids}/comments',url,'comment',signal,fetcher);
+        const data=response.data;
+        if((data.page!==undefined&&data.page!==1)||(data.page_size!==undefined&&data.page_size!==answerCommentLimit)||
+           data.items.length>answerCommentLimit||(data.has_more&&!data.items.length))throw bad();
+        const requestedIds=new Set(answerIds);
+        const items=data.items.map(item=>{
+          const answerId=positiveId(item.post_id);
+          if(!requestedIds.has(answerId))throw mismatch();
+          return mapComment(item,answerId,question.item.source_url,site.host,questionId);
+        });
+        const missing=items.some(item=>item.missing_fields.length);
+        const status=!items.length?'empty':data.has_more||missing?'partial':'ok';
+        answerComments={status,completeness:status==='ok'?'complete':status,items,returned_count:items.length,
+          answer_ids:answerIds,limit:answerCommentLimit,has_more:data.has_more,truncated:data.has_more,
+          api_backoff_seconds:data.backoff??null,quota_remaining:data.quota_remaining,
+          cache_hit:response.cached,retrieved_at:response.retrieved_at};
+      }catch(error){
+        answerComments={...partError(error),items:[],returned_count:0,answer_ids:answerIds,
+          limit:answerCommentLimit,has_more:null,truncated:null,cache_hit:false};
+      }
+    }
+  }
   const questionComplete=question.completeness==='complete';
   const answerComplete=answers.completeness==='complete'||answers.completeness==='empty';
   const commentComplete=['complete','empty','not_requested'].includes(comments.completeness);
-  return {status:questionComplete&&answerComplete&&commentComplete?'ok':'partial',provider,api:apiIdentity,
+  const answerCommentComplete=!answerCommentLimit||['complete','empty','not_requested'].includes(answerComments.completeness);
+  const result={status:questionComplete&&answerComplete&&commentComplete&&answerCommentComplete?'ok':'partial',provider,api:apiIdentity,
     site:site.site,source_label:'Stack Exchange Network',operation:'questions/{id}+context',source_url:question.item.source_url,
     question,answers,comments,completeness:{question:question.completeness,answers:answers.completeness,comments:comments.completeness},
     retrieved_at:now()};
+  if(answerCommentLimit){
+    result.answer_comments=answerComments;
+    result.completeness.answer_comments=answerComments.completeness;
+  }
+  return result;
 }
