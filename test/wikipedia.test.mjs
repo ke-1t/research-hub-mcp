@@ -135,28 +135,100 @@ test('rejects malformed page metadata and unsafe license URLs',async()=>{
 });
 
 
-test('reads a verified lead excerpt with revision, contributors and reported license',async()=>{
+test('reads only the official lead section for the exact licensed revision',async()=>{
   const sample={id:42,key:'Solar_eclipse',title:'Solar eclipse',latest:{id:88,timestamp:'2026-12-06T12:00:00Z'},
-    content_model:'wikitext',license:{title:'CC BY-SA 4.0',url:'https://creativecommons.org/licenses/by-sa/4.0/'},
-    html:'<section data-mw-section-id="0"><p>Synthetic lead with <b>attribution</b><sup class="reference">[1]</sup>.</p>'+
-      '<figure><p>Do not include this image caption</p></figure></section>'+
-      '<section data-mw-section-id="1"><p>Do not include later sections</p></section>'};
+    content_model:'wikitext',license:{title:'CC BY-SA 4.0',url:'https://creativecommons.org/licenses/by-sa/4.0/'}};
+  const calls=[];
   const out=await readWikipediaPage({title:'Solar eclipse',include_excerpt:true},async(request,options)=>{
-    assert.equal(request.pathname,'/w/rest.php/v1/page/Solar_eclipse/with_html');
+    calls.push(request);
+    assert.equal(request.hostname,'en.wikipedia.org');
     assert.match(options.userAgent,/ke-1t\/research-hub-mcp/);
-    return sample;
+    assert.ok(options.signal instanceof AbortSignal);
+    if(request.pathname==='/w/rest.php/v1/page/Solar_eclipse/bare')return sample;
+    assert.equal(request.pathname,'/w/api.php');
+    assert.deepEqual(Object.fromEntries(request.searchParams),{
+      action:'parse',oldid:'88',section:'0',prop:'text|revid',format:'json',formatversion:'2',
+    });
+    return {parse:{title:'Solar eclipse',pageid:42,revid:88,text:
+      '<div class="mw-parser-output"><section data-mw-section-id="0"><p>Synthetic lead with <b>attribution</b>'+
+      '<sup class="reference">[1]</sup>.</p><p>Second lead paragraph.</p>'+
+      '<figure><p>Do not include this image caption</p></figure></section>'+
+      '<section data-mw-section-id="1"><p>Do not include later sections</p></section></div>'}};
   });
   assert.equal(out.status,'ok');
-  assert.equal(out.excerpt.text,'Synthetic lead with attribution.');
+  assert.equal(out.excerpt.text,'Synthetic lead with attribution.\n\nSecond lead paragraph.');
   assert.equal(out.excerpt.source_url,'https://en.wikipedia.org/w/index.php?oldid=88');
   assert.equal(out.excerpt.attribution.license.url,sample.license.url);
   assert.equal(new URL(out.excerpt.attribution.contributors_url).searchParams.get('action'),'history');
-  const restricted=await readWikipediaPage({title:'Solar eclipse',include_excerpt:true},async()=>({
-    ...sample,license:{title:'Unrecognized license',url:'https://example.org/license'},
-  }));
+  assert.equal(calls.length,2);
+  assert.equal(JSON.stringify(out).includes('Do not include later sections'),false);
+  assert.equal(JSON.stringify(out).includes('Do not include this image caption'),false);
+  let restrictedCalls=0;
+  const restricted=await readWikipediaPage({title:'Solar eclipse',include_excerpt:true},async()=>{
+    restrictedCalls++;
+    return {...sample,license:{title:'Unrecognized license',url:'https://example.org/license'}};
+  });
   assert.equal(restricted.status,'partial');
   assert.equal(restricted.excerpt,null);
   assert.equal(restricted.latest_revision.id,88);
+  assert.equal(restrictedCalls,1);
+
+  const long=await readWikipediaPage({title:'Solar eclipse',include_excerpt:true},async request=>
+    request.pathname.endsWith('/bare')?sample:{parse:{title:'Solar eclipse',pageid:42,revid:88,
+      text:`<p>${'Bounded lead. '.repeat(100)}</p>`}});
+  assert.equal(long.status,'ok');
+  assert.equal(long.excerpt.text.length,1000);
+  assert.equal(long.excerpt.truncated,true);
+});
+
+test('requires parse identity to match the exact page and revision without retrying another representation',async()=>{
+  for(const [overrides,kind] of [
+    [{title:'Another title'},'identity_mismatch'],
+    [{pageid:43},'identity_mismatch'],
+    [{revid:89},'identity_mismatch'],
+    [{revid:undefined},'invalid_upstream_response'],
+  ]){
+    let calls=0;
+    const result=await readWikipediaPage({title:'Solar eclipse',include_excerpt:true},async request=>{
+      calls++;
+      if(request.pathname.endsWith('/bare'))return barePage({id:42,key:'Solar_eclipse',title:'Solar eclipse',
+        latest:{id:88,timestamp:'2026-12-06T12:00:00Z'}});
+      return {parse:{title:'Solar eclipse',pageid:42,revid:88,text:'<p>Bounded lead</p>',...overrides}};
+    });
+    assert.equal(result.status,'error');
+    assert.equal(result.error.kind,kind);
+    assert.equal(calls,2);
+    assert.equal(JSON.stringify(result).includes('Another title'),false);
+  }
+});
+
+test('omits rendered heading sections and parser diagnostics from the lead',async()=>{
+  const run=text=>readWikipediaPage({title:'Solar eclipse',include_excerpt:true},async request=>{
+    if(request.pathname.endsWith('/bare'))return barePage({id:42,latest:{id:88,timestamp:'2026-12-06T12:00:00Z'}});
+    return {parse:{title:'Solar eclipse',pageid:42,revid:88,text}};
+  });
+  const heading='<div class="mw-heading mw-heading2"><h2>Transcluded heading</h2></div><p>Section text</p>';
+  const result=await run('<div class="mw-parser-output"><p>Lead<span class="mw-ext-cite-error">Fixture citation error</span>.</p>'+
+    '<p class="error">Fixture parser diagnostic</p>'+heading+'</div>');
+  assert.equal(result.excerpt.text,'Lead.');
+  const missing=await run('<div class="mw-parser-output">'+heading+'</div>');
+  assert.equal(missing.status,'partial');
+  assert.equal(missing.excerpt,null);
+});
+
+test('keeps the Japanese excerpt request on the fixed Japanese Wikipedia host',async()=>{
+  const sample={id:123,key:'日食',title:'日食',latest:{id:99,timestamp:'2026-12-06T12:00:00Z'},
+    content_model:'wikitext',license:{title:'CC BY-SA 4.0',url:'https://creativecommons.org/licenses/by-sa/4.0/'}};
+  const result=await readWikipediaPage({title:'日食',language:'ja',include_excerpt:true},async request=>{
+    assert.equal(request.hostname,'ja.wikipedia.org');
+    if(request.pathname.endsWith('/bare'))return sample;
+    assert.equal(request.pathname,'/w/api.php');
+    assert.equal(request.searchParams.get('oldid'),'99');
+    assert.equal(request.searchParams.get('section'),'0');
+    return {parse:{title:'日食',pageid:123,revid:99,text:'<p>日の食</p>'}};
+  });
+  assert.equal(result.status,'ok');
+  assert.equal(result.excerpt.source_url,'https://ja.wikipedia.org/w/index.php?oldid=99');
 });
 
 
@@ -185,24 +257,28 @@ test('preserves an exact non-ASCII title without applying Unicode title casing',
 
 
 test('uses one same-origin MediaWiki title normalization under the original deadline',async()=>{
-  const canonical='/w/rest.php/v1/page/%C3%89mile_Zola/with_html';
+  const canonical='/w/rest.php/v1/page/%C3%89mile_Zola/bare';
   const urls=[];
   let signal;
   const result=await readWikipediaPage({title:'émile Zola',include_excerpt:true},async(url,options)=>{
     urls.push(url.href);
-    assert.equal(url.searchParams.get('redirect'),'no');
     if(urls.length===1){
       signal=options.signal;
       throw options.mapRedirect(301,canonical);
     }
     assert.equal(options.signal,signal);
     assert.equal(options.mapRedirect,undefined);
-    assert.equal(url.pathname,canonical);
-    return barePage({key:'Émile_Zola',title:'Émile Zola'});
+    if(urls.length===2){
+      assert.equal(url.pathname,canonical);
+      return barePage({key:'Émile_Zola',title:'Émile Zola'});
+    }
+    assert.equal(url.hostname,'en.wikipedia.org');
+    assert.equal(url.pathname,'/w/api.php');
+    return {parse:{title:'Émile Zola',pageid:5024887,revid:1385612665,text:'<p>Bounded lead</p>'}};
   });
-  assert.equal(result.status,'partial');
+  assert.equal(result.status,'ok');
   assert.equal(result.page_key,'Émile_Zola');
-  assert.equal(urls.length,2);
+  assert.equal(urls.length,3);
 });
 
 test('refuses Wikipedia redirects outside title normalization and verifies the normalized result',async()=>{
