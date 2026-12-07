@@ -31,7 +31,7 @@ export function pace(interval, {waitAfterRequest=false}={}) {
       if(!waitAfterRequest)nextAt=performance.now()+interval;
       try{return await request();}
       catch(error){
-        if(error instanceof ReaderError&&error.kind==='rate_limited'){
+        if(error instanceof ReaderError&&error.kind==='rate_limited'&&error.upstreamStatus===429){
           const header=String(error.retryAfter??'');
           const now=Date.now();
           const retryAt=/^\d+$/.test(header)?now+Number(header)*1000:Date.parse(header);

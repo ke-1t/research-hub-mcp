@@ -172,6 +172,29 @@ test('maps official API throttle errors and preserves backoff without returning 
   assert.doesNotMatch(JSON.stringify(result),/secret query|error_message/);
 });
 
+test('a reported method backoff keeps other Stack Exchange methods available',async()=>{
+  const requests=[];
+  const fetcher=async(url,{mapBadRequest})=>{
+    requests.push(url.pathname);
+    if(requests.length===1)throw mapBadRequest({error_id:502,error_name:'throttle_violation',backoff:1});
+    if(url.pathname.endsWith('/answers'))return wrapper([answer()]);
+    return wrapper([question()]);
+  };
+  const limited=await searchStackExchangeQuestions({query:'first search'},fetcher);
+  assert.equal(limited.error.kind,'rate_limited');
+  assert.equal(limited.api_backoff_seconds,1);
+  const [details,resumed]=await Promise.all([
+    readStackExchangeQuestion({question_id:'53242211'},fetcher),
+    searchStackExchangeQuestions({query:'different search'},fetcher),
+  ]);
+  assert.equal(details.question.item.post_id,'53242211');
+  assert.equal(details.answers.items[0].post_id,'53242307');
+  assert.equal(resumed.questions[0].post_id,'53242211');
+  assert.deepEqual(requests,[
+    '/2.3/search/advanced','/2.3/questions/53242211','/2.3/questions/53242211/answers','/2.3/search/advanced',
+  ]);
+});
+
 test('withholds email-like display names and keeps missing per-post attribution explicit',async()=>{
   const result=await searchStackExchangeQuestions({query:'synthetic'},async()=>wrapper([
     question({content_license:undefined,owner:{display_name:'private@example.com',link:'https://stackoverflow.com/users/123/example'}}),

@@ -155,6 +155,7 @@ function mapApiError(data) {
   }
   const backoff = validBackoff(data?.backoff);
   if (backoff !== null) error.backoff = backoff;
+  else if (name === 'throttle_violation') error.backoff = 60;
   if (Number.isSafeInteger(data?.error_id)) error.apiErrorId = data.error_id;
   return error;
 }
