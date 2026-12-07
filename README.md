@@ -23,6 +23,7 @@ Research Hub MCP is a local, read-only stdio server for public feeds, GitHub iss
 | `search_wikipedia` | Page candidates and available search descriptions from English or Japanese Wikipedia. |
 | `read_wikipedia_page` | Page identity, latest revision and license, with optional attributed lead excerpt and verified current Wikidata linkage. |
 | `read_wikidata_entity` | Labels, descriptions, sitelinks and revision metadata for one exact Wikidata QID. |
+| `read_wikimedia_commons_file` | File identity, timestamps, and file-specific license and attribution metadata for one Commons file. |
 | `get_youtube_video` | YouTube title and channel for one embeddable video ID or URL, from the provider's oEmbed response. |
 | `read_webvtt_captions` | Up to 10 timestamped cues from an authorized, direct HTTPS WebVTT file. |
 | `search_papers` | Bounded search in Crossref, Europe PMC, DataCite, OpenAlex, or opt-in arXiv. Defaults to Crossref. |
@@ -37,11 +38,11 @@ The server needs a network connection when a tool runs. It reads the publisher p
 
 ## Install and connect
 
-Use Git, Node.js 26 and npm. This release is tested with Node.js 26.7.0 on macOS arm64 and Ubuntu Linux. Clone the [v1.10.0 release](https://github.com/ke-1t/research-hub-mcp/releases/tag/v1.10.0) and install its locked dependencies.
+Use Git, Node.js 26 and npm. This release is tested with Node.js 26.7.0 on macOS arm64 and Ubuntu Linux. Clone the [v1.11.0 release](https://github.com/ke-1t/research-hub-mcp/releases/tag/v1.11.0) and install its locked dependencies.
 
 ```sh
 node -v
-git clone --branch v1.10.0 --depth 1 https://github.com/ke-1t/research-hub-mcp.git
+git clone --branch v1.11.0 --depth 1 https://github.com/ke-1t/research-hub-mcp.git
 cd research-hub-mcp
 npm ci --ignore-scripts
 npm test
@@ -110,7 +111,7 @@ These examples give the MCP client 50 seconds to wait for a tool result (`tool_t
 
 For an exact DOI editorial comparison, pass `cross_check_status: true` to `get_paper`. It returns distinct observations from Crossref and OpenAlex. Set `include_europe_pmc_status: true` to request Europe PMC as well. A missing or unavailable observation leaves the editorial status unknown for that source. The [exact record routes](docs/providers.md#compare-exact-records) are available when you need one index’s full record.
 
-Crossref works out of the box. Use `search_papers` with a keyword and an optional `limit` of 1–10 per source. For an exact lookup, pass a DOI to `get_paper`, for example `10.1038/171737a0`.
+Crossref works out of the box. Use `search_papers` with a keyword and an optional `limit` of 1–10 per source. For an exact lookup, pass a DOI to `get_paper`, for example `10.1038/171737a0`. Set `include_deposited_references: true` on the default DOI route for up to 10 outgoing reference DOIs, with asserted origin, deposit coverage and missing identifiers. See [Crossref deposited reference DOIs](docs/providers.md#crossref-deposited-reference-dois).
 
 Select `europe_pmc` or `all` in `search_papers`, or pass a PMID such as `PMID:13054692` to `get_paper`. The `pubmed` search selector is an alias for the PubMed-indexed collection in Europe PMC. Responses identify the actual provider as `europe_pmc`. Europe PMC has its own index, ranking, date fields, and coverage.
 
@@ -121,6 +122,8 @@ Use `search_papers` with `source: "openalex"` to find indexed works, including c
 Set `include_related_identifiers: true` with `source: "datacite"` in `get_paper` to see deposited relationships from that DOI to datasets, publications or other research outputs. Each relationship keeps the provider's type and target identifier. See [DataCite relationship coverage](docs/providers.md#datacite-relationships).
 
 Set `citation_page: 1` to receive page details. To continue, pass that relation's `next_page` as `citation_page` and keep the same record, relation and `citation_limit`. A call reads one page per requested relation.
+
+For OpenAlex incoming citations, pass an exact OpenAlex W ID, `source: "openalex"`, `include_citations: true` and `citation_page: 1`. Each returned work lists the target in its OpenAlex references. The result covers one page of the OpenAlex default corpus. See [OpenAlex incoming citations](docs/providers.md#openalex-incoming-citations).
 
 Use `search_research_organizations` with an organization name to find ROR candidates, or with a ROR ID or URL to retrieve a specific registry entry.
 
@@ -169,6 +172,8 @@ Use `search_wikipedia` to locate a page in English (`en`) or Japanese (`ja`). Ca
 For a live check of the current Wikipedia-to-Wikidata link, set `include_wikidata_linkage: true` on `read_wikipedia_page`. The response preserves separate revisions for the Wikipedia page and the Wikidata item.
 
 Use `read_wikidata_entity` for an exact QID such as `Q14579` (Linux kernel). It returns structured labels, descriptions and sitelink titles, with the item revision and CC0 provenance. Labels and sitelinks describe the item. They do not independently verify an external claim.
+
+Use `read_wikimedia_commons_file` with an exact `File:` title to inspect the Commons file page, file-specific license, attribution and known restrictions before deciding whether to reuse the media. The tool fetches metadata only. See [Wikimedia Commons scope](docs/providers.md#wikimedia-commons).
 
 ### Web feeds
 

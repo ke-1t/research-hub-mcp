@@ -13,6 +13,7 @@ import { readMastodonAccountFeed, readMastodonStatus, readMastodonTag } from './
 import { readStackExchangeQuestion, searchStackExchangeQuestions } from './stackexchange.mjs';
 import { readWikipediaPage, searchWikipedia } from './wikipedia.mjs';
 import { readWikidataEntity } from './wikidata.mjs';
+import { readWikimediaCommonsFile } from './commons.mjs';
 import { searchResearchOrganizations } from './ror.mjs';
 import { searchEarthquakes } from './earthquakes.mjs';
 import { getGithubIssueMetadata, getGithubTagCommitLineage, searchGithubIssues } from './github.mjs';
@@ -110,6 +111,10 @@ const definitions = {
     description:'Find English or Japanese Wikipedia page candidates and available short descriptions from the search API.',
     schema:z.strictObject({query:communityQuery,language:wikipediaLanguage,limit}),run:searchWikipedia,
   },
+  read_wikimedia_commons_file: {
+    description:'Read metadata and file-specific license and attribution observations for one exact Wikimedia Commons File: title. Does not fetch media or grant permission to reuse it.',
+    schema:z.strictObject({title:z.string().trim().min(1).max(255)}),run:readWikimediaCommonsFile,
+  },
   read_wikipedia_page: {
     description:'Read verified Wikipedia page and revision metadata, with optional revision-pinned CC BY-SA lead excerpt and current Wikidata linkage.',
     schema:z.strictObject({title:z.string().trim().min(1).max(255),language:wikipediaLanguage,
@@ -168,11 +173,11 @@ const definitions = {
     run:searchPapers,
   },
   get_paper: {
-    description:'Get bibliographic metadata by DOI (Crossref by default), PMID, PMCID or opt-in arXiv ID. Select datacite, europe_pmc or openalex to check the same identifier in a named index. OpenAlex also accepts its own work IDs. Set cross_check_status for attributed editorial observations by exact DOI; include_europe_pmc_status explicitly adds Europe PMC. For DataCite, include_related_identifiers reads deposited relationships. For a Europe PMC PMID or PMCID, request one references or citations page using citation_page.',
+    description:'Get bibliographic metadata by DOI (Crossref by default), PMID, PMCID or opt-in arXiv ID. Select datacite, europe_pmc or openalex to check the same identifier in a named index. OpenAlex also accepts its own work IDs. Set cross_check_status for attributed editorial observations by exact DOI; include_europe_pmc_status explicitly adds Europe PMC. Use include_deposited_references for up to 10 DOI references visible in the Crossref record, including their asserted origin. For DataCite, include_related_identifiers reads deposited relationships. Request one Europe PMC references or citations page by PMID or PMCID, or one OpenAlex incoming citations page by OpenAlex W ID with source openalex.',
     schema:z.strictObject({id:z.string().trim().min(1).max(200),source:z.enum(['datacite','europe_pmc','openalex']).optional(),
       include_references:z.boolean().optional(),include_citations:z.boolean().optional(),include_related_identifiers:z.boolean().optional(),
       cross_check_status:z.boolean().optional(),include_europe_pmc_status:z.boolean().optional(),
-      citation_limit:z.number().int().min(1).max(8).optional(),
+      include_deposited_references:z.boolean().optional(),citation_limit:z.number().int().min(1).max(8).optional(),
       citation_page:z.number().int().min(1).max(maxCitationPage).optional()}),
     run:getPaper,
   },
