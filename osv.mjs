@@ -1,6 +1,6 @@
 import {getJson, pace, ReaderError, safeUrl} from './network.mjs';
 
-const idPattern=/^[A-Z][A-Z0-9]*(?:-[a-zA-Z0-9][a-zA-Z0-9._]*)+$/;
+const idPattern=/^[a-zA-Z0-9:_.-]+-[a-zA-Z0-9:_.-]+$/;
 const millisPattern=/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/;
 const rangeTypes=new Set(['SEMVER','ECOSYSTEM','GIT']);
 const eventTypes=new Set(['introduced','fixed','last_affected','limit']);
@@ -17,14 +17,15 @@ function text(value,max) {
     value.length&&!/[\u0000-\u001f\u007f]/.test(value)?value:null;
 }
 
-function projectRanges(rows) {
+function projectRanges(rows, repositoryOnly) {
   if(rows===undefined)return {ranges:[],invalid:0,truncated:false};
   if(!Array.isArray(rows))return {ranges:[],invalid:1,truncated:false};
   const ranges=[];
   let invalid=0;
   let truncated=rows.length>10;
   for(const row of rows.slice(0,10)){
-    if(!rangeTypes.has(row?.type)||!Array.isArray(row.events)||!row.events.length){
+    if(!rangeTypes.has(row?.type)||(repositoryOnly&&row.type!=='GIT')||
+      !Array.isArray(row.events)||!row.events.length){
       invalid++;
       continue;
     }
@@ -43,6 +44,10 @@ function projectRanges(rows) {
     const item={type:row.type,events};
     if(row.type==='GIT'){
       const repo=typeof row.repo==='string'&&!/[?#]/.test(row.repo)?safeUrl(row.repo):null;
+      if(!repo){
+        invalid++;
+        continue;
+      }
       item.repository_url=repo;
     }
     ranges.push(item);
@@ -81,13 +86,18 @@ export async function readSoftwareAdvisory({id}={},json=getJson) {
   for(const row of (data.affected??[]).slice(0,10)){
     const ecosystem=text(row?.package?.ecosystem,60);
     const name=text(row?.package?.name,214);
-    if(!ecosystem||!name){
+    const repositoryOnly=row?.package===undefined;
+    if(!repositoryOnly&&(!ecosystem||!name)){
       invalidCount++;
       continue;
     }
-    const projected=projectRanges(row.ranges);
+    const projected=projectRanges(row?.ranges,repositoryOnly);
     invalidCount+=projected.invalid;
     truncated ||= projected.truncated;
+    if(repositoryOnly&&!projected.ranges.length){
+      if(!projected.invalid)invalidCount++;
+      continue;
+    }
     affected.push({ecosystem,name,ranges:projected.ranges,
       ...(Array.isArray(row.versions)?{explicit_version_count:row.versions.length}:{})});
   }
