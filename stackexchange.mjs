@@ -154,8 +154,10 @@ function mapApiError(data) {
     error = new ReaderError('upstream_error',errorMessages.upstream_error,400);
   }
   const backoff = validBackoff(data?.backoff);
-  if (backoff !== null) error.backoff = backoff;
-  else if (name === 'throttle_violation') error.backoff = 60;
+  if (backoff !== null) {
+    error.backoff = backoff;
+    if (name === 'throttle_violation') error.rateLimitScope = 'method';
+  }
   if (Number.isSafeInteger(data?.error_id)) error.apiErrorId = data.error_id;
   return error;
 }

@@ -196,6 +196,25 @@ test('keeps method-specific API throttling separate from the shared transport co
   assert.ok(secondSearchAt-afterThrottle>=900);
 });
 
+test('an API throttle without a backoff produces a shared cooldown without inventing provider timing',async()=>{
+  let upstreamCalls=0;
+  const fetcher=async(_url,{mapBadRequest})=>{
+    upstreamCalls++;
+    throw mapBadRequest({error_id:502,error_name:'throttle_violation'});
+  };
+  const first=await searchStackExchangeQuestions({query:'first query'},fetcher);
+  const subsequent=await Promise.all([
+    searchStackExchangeQuestions({query:'new search'},fetcher),
+    readStackExchangeQuestion({question_id:'53242211'},fetcher),
+  ]);
+  for(const result of [first,...subsequent]){
+    assert.equal(result.error.kind,'rate_limited');
+    assert.equal(result.error.upstream_status,400);
+    assert.equal(result.api_backoff_seconds??result.question?.api_backoff_seconds??null,null);
+  }
+  assert.equal(upstreamCalls,1);
+});
+
 test('withholds email-like display names and keeps missing per-post attribution explicit',async()=>{
   const result=await searchStackExchangeQuestions({query:'synthetic'},async()=>wrapper([
     question({content_license:undefined,owner:{display_name:'private@example.com',link:'https://stackoverflow.com/users/123/example'}}),
