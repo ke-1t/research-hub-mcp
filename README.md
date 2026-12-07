@@ -1,6 +1,6 @@
 # Research Hub MCP
 
-Research Hub MCP is a local, read-only stdio server for public feeds, Hacker News, Bluesky, Mastodon, Stack Exchange, Wikipedia, YouTube embed metadata, publisher captions, and research discovery. It requires no API key, account, browser, or database.
+Research Hub MCP is a local, read-only stdio server for public feeds, GitHub issues and pull requests, Hacker News, Bluesky, Mastodon, Stack Exchange, Wikipedia, YouTube embed metadata, publisher captions, and research discovery. It requires no API key, account, browser, or database.
 
 | Tool | What it reads |
 | --- | --- |
@@ -8,6 +8,8 @@ Research Hub MCP is a local, read-only stdio server for public feeds, Hacker New
 | `read_rss_feed` | Up to 10 entries from one authorized public HTTPS RSS 1.0, RSS 2.0, or Atom feed, optionally filtered by a literal keyword. |
 | `read_hacker_news` | One item and a bounded reply tree from the official Hacker News API. |
 | `search_hacker_news` | One relevance-ranked page of stories or comments from Algolia HN Search. |
+| `search_github_issues` | One bounded page of issue or pull request metadata from one explicitly named public GitHub repository. |
+| `get_github_issue_metadata` | Metadata for one public issue or pull request by repository and number. |
 | `read_bluesky_post` | One public post and a bounded reply tree from Bluesky's public AppView. Media and quotes are references. |
 | `read_bluesky_quotes` | One page of public posts that quote a known Bluesky post, with a continuation cursor when available. |
 | `read_bluesky_author_feed` | One page of original public posts by a Bluesky handle or DID, with an optional continuation cursor. |
@@ -141,6 +143,10 @@ Use `read_bluesky_quotes` with the URL or AT URI of a known post to find public 
 ### Mastodon posts and hashtags
 
 Pass a canonical status URL to `read_mastodon_status`. Use `limit: 0` for the status alone, or request up to 20 replies. For topical discovery, call `read_mastodon_tag` with an instance origin such as `https://mastodon.social` and a hashtag such as `linux`. Access and results depend on the selected instance. See [Mastodon coverage](docs/providers.md#mastodon).
+
+### GitHub issues and pull requests
+
+Use `search_github_issues` with `repository: "owner/repo"` and optional plain title terms. The tool verifies the repository is public before searching titles. The default searches open issues and pull requests; select `kind` as `issue`, `pull_request`, or `all`, and `state` as `open`, `closed`, or `all`. Each call returns one page of at most 10 results. Pass `next_page` with the same filters to continue. `get_github_issue_metadata` reads one item by repository and number. Both tools return short titles and metadata with source links; issue bodies and comment text are omitted. See [GitHub coverage and terms](docs/providers.md#github-issues-and-pull-requests).
 
 ### Stack Exchange Q&A
 

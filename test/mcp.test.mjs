@@ -17,7 +17,7 @@ test('stdio registers all public tools with bounded schemas', async () => {
     assert.equal(client.getServerVersion().version,manifest.version);
     const {tools}=await client.listTools();
     assert.deepEqual(tools.map(tool=>tool.name).sort(),
-      ['discover_web_feeds','get_package_metadata','get_paper','get_youtube_video','read_bluesky_author_feed','read_bluesky_post','read_bluesky_quotes','read_hacker_news','read_mastodon_status','read_mastodon_tag','read_paper','read_rss_feed','read_stack_exchange_question','read_webvtt_captions','read_wikipedia_page','search_bluesky_actors','search_earthquakes','search_hacker_news','search_papers','search_research_organizations','search_stack_exchange_questions','search_wikipedia']);
+      ['discover_web_feeds','get_github_issue_metadata','get_package_metadata','get_paper','get_youtube_video','read_bluesky_author_feed','read_bluesky_post','read_bluesky_quotes','read_hacker_news','read_mastodon_status','read_mastodon_tag','read_paper','read_rss_feed','read_stack_exchange_question','read_webvtt_captions','read_wikipedia_page','search_bluesky_actors','search_earthquakes','search_github_issues','search_hacker_news','search_papers','search_research_organizations','search_stack_exchange_questions','search_wikipedia']);
     const expected={
       get_package_metadata:{required:['ecosystem','name','version'],properties:['ecosystem','name','version']},
       discover_web_feeds:{required:'url',properties:['url']},
@@ -33,6 +33,8 @@ test('stdio registers all public tools with bounded schemas', async () => {
       read_paper:{required:['id','section'],properties:['id','max_chars','section'],max_chars:[100,3500]},
       search_hacker_news:{required:'query',properties:['kind','limit','page','query','story_id'],limit:[1,10],page:[0,19]},
       search_earthquakes:{required:['start_date','end_date'],properties:['end_date','limit','min_magnitude','start_date'],limit:[1,10],min_magnitude:[0,10]},
+      search_github_issues:{required:'repository',properties:['kind','limit','page','query','repository','state'],limit:[1,10],page:[1,100]},
+      get_github_issue_metadata:{required:['repository','issue_number'],properties:['issue_number','repository'],issue_number:[1,2147483647]},
       get_paper:{required:'id',properties:['citation_limit','citation_page','id','include_citations','include_references','include_related_identifiers','source'],
         citation_limit:[1,8],citation_page:[1,1000]},
       get_youtube_video:{required:'video',properties:['video']},
@@ -49,7 +51,7 @@ test('stdio registers all public tools with bounded schemas', async () => {
       assert.deepEqual(schema.required,[contract.required].flat());
       assert.deepEqual(Object.keys(schema.properties).sort(),contract.properties);
       assert.equal(schema.additionalProperties,false);
-      for(const key of ['limit','depth','page','offset','arxiv_start','citation_limit','citation_page','max_chars','min_magnitude']){
+      for(const key of ['limit','depth','page','offset','arxiv_start','citation_limit','citation_page','max_chars','min_magnitude','issue_number']){
         if(contract[key]) assert.deepEqual([schema.properties[key].minimum,schema.properties[key].maximum],contract[key]);
       }
       assert.deepEqual(tool.annotations,{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:true});
@@ -75,6 +77,9 @@ test('stdio registers all public tools with bounded schemas', async () => {
       ['search_hacker_news',{query:'   '}],
       ['search_hacker_news',{query:'compiler',kind:'story',story_id:'42'}],
       ['search_hacker_news',{query:'compiler',kind:'comment',story_id:'story_42'}],
+      ['search_github_issues',{repository:'nodejs/node',query:'repo:other/project'}],
+      ['search_github_issues',{repository:'nodejs/../private'}],
+      ['get_github_issue_metadata',{repository:'nodejs/node',issue_number:0}],
       ['search_earthquakes',{start_date:'2025-02-29',end_date:'2025-03-01'}],
       ['search_earthquakes',{start_date:'2025-01-01',end_date:'2025-02-01'}],
       ['discover_web_feeds',{url:'https://localhost/page'}],
