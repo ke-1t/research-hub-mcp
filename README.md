@@ -30,18 +30,18 @@ Research Hub MCP is a local, read-only stdio server for public feeds, GitHub iss
 | `read_paper` | A bounded excerpt from a Europe PMC article whose identity and CC BY 4.0 license can be verified. |
 | `search_research_organizations` | ROR organization name search or exact lookup by ROR identifier. |
 | `search_earthquakes` | A bounded page of USGS catalog earthquake events for a UTC date range. |
-| `get_package_metadata` | Metadata for one exact public package version, with an optional npm publication-time lookup. |
+| `get_package_metadata` | Metadata for one exact public package version, with optional artifact declarations or an npm publication-time lookup. |
 | `read_software_advisory` | One exact public OSV advisory with reported package ranges, typed fix references and separate GitHub web references. |
 
 The server needs a network connection when a tool runs. It reads the publisher page, feed or caption URL you supply, or sends the identifier or search terms to the provider listed for that tool. Supply material you are authorized to access and process. See [provider conditions and limits](docs/providers.md) before storing or sharing results.
 
 ## Install and connect
 
-Use Git, Node.js 26 and npm. This release is tested with Node.js 26.7.0 on macOS arm64 and Ubuntu Linux. Clone the [v1.9.0 release](https://github.com/ke-1t/research-hub-mcp/releases/tag/v1.9.0) and install its locked dependencies.
+Use Git, Node.js 26 and npm. This release is tested with Node.js 26.7.0 on macOS arm64 and Ubuntu Linux. Clone the [v1.10.0 release](https://github.com/ke-1t/research-hub-mcp/releases/tag/v1.10.0) and install its locked dependencies.
 
 ```sh
 node -v
-git clone --branch v1.9.0 --depth 1 https://github.com/ke-1t/research-hub-mcp.git
+git clone --branch v1.10.0 --depth 1 https://github.com/ke-1t/research-hub-mcp.git
 cd research-hub-mcp
 npm ci --ignore-scripts
 npm test
@@ -108,7 +108,7 @@ These examples give the MCP client 50 seconds to wait for a tool result (`tool_t
 
 ### Scholarly metadata
 
-For an exact comparison, pass the same DOI to `get_paper` with the default Crossref route, `source: "openalex"`, or `source: "europe_pmc"`. Keep each index’s identifiers, source URL, and editorial status separately. See [exact record lookup](docs/providers.md#compare-exact-records).
+For an exact DOI editorial comparison, pass `cross_check_status: true` to `get_paper`. It returns distinct observations from Crossref and OpenAlex. Set `include_europe_pmc_status: true` to request Europe PMC as well. A missing or unavailable observation leaves the editorial status unknown for that source. The [exact record routes](docs/providers.md#compare-exact-records) are available when you need one index’s full record.
 
 Crossref works out of the box. Use `search_papers` with a keyword and an optional `limit` of 1–10 per source. For an exact lookup, pass a DOI to `get_paper`, for example `10.1038/171737a0`.
 
@@ -186,7 +186,7 @@ Pass the publisher's direct WebVTT URL to `read_webvtt_captions`. It returns the
 
 ### Package versions
 
-Call `get_package_metadata` with an ecosystem, package name and the exact version from a lockfile or registry. The result identifies the official registry record and can include a declared license, runtime requirement, repository link and version status. Registry metadata alone does not establish code provenance or software safety. See [registry coverage](docs/providers.md#package-registries).
+Call `get_package_metadata` with an ecosystem, package name and the exact version from a lockfile or registry. The result identifies the official registry record and can include a declared license, runtime requirement, repository link and version status. Set `include_artifact_metadata: true` for the registry's declared archive links and digests. The tool does not verify archive bytes or a link between the source tree and package. See [registry coverage](docs/providers.md#package-registries).
 
 ### Software advisories
 

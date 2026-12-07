@@ -35,9 +35,10 @@ const stackSite=z.string().min(1).max(100).default('stackoverflow');
 const stackPage=z.number().int().min(1).max(25).default(1);
 const definitions = {
   get_package_metadata: {
-    description:'Read one exact public npm, PyPI or crates.io package version. Reports registry-declared metadata, source link and available version dates. Does not download packages or assess security.',
+    description:'Read one exact public npm, PyPI or crates.io package version. Reports registry-declared metadata, source link and available version dates. Set include_artifact_metadata for declared artifact digests and links. Does not download packages or assess security.',
     schema:z.strictObject({ecosystem:z.enum(['npm','pypi','crates.io']),name:z.string().min(1).max(214),
-      version:z.string().min(1).max(128),include_npm_publication_time:z.boolean().optional()}),run:getPackageMetadata,
+      version:z.string().min(1).max(128),include_npm_publication_time:z.boolean().optional(),
+      include_artifact_metadata:z.boolean().optional()}),run:getPackageMetadata,
   },
   read_software_advisory: {
     description:'Read one public OSV advisory by exact ID. Returns reported ranges, dates, typed fix references and separate GitHub WEB references. Does not infer whether a version is vulnerable or safe.',
@@ -167,9 +168,10 @@ const definitions = {
     run:searchPapers,
   },
   get_paper: {
-    description:'Get bibliographic metadata by DOI (Crossref by default), PMID, PMCID or opt-in arXiv ID. Select datacite, europe_pmc or openalex to check the same identifier in a named index. OpenAlex also accepts its own work IDs. For DataCite, include_related_identifiers reads deposited relationships. For a Europe PMC PMID or PMCID, request one references or citations page using citation_page.',
+    description:'Get bibliographic metadata by DOI (Crossref by default), PMID, PMCID or opt-in arXiv ID. Select datacite, europe_pmc or openalex to check the same identifier in a named index. OpenAlex also accepts its own work IDs. Set cross_check_status for attributed editorial observations by exact DOI; include_europe_pmc_status explicitly adds Europe PMC. For DataCite, include_related_identifiers reads deposited relationships. For a Europe PMC PMID or PMCID, request one references or citations page using citation_page.',
     schema:z.strictObject({id:z.string().trim().min(1).max(200),source:z.enum(['datacite','europe_pmc','openalex']).optional(),
       include_references:z.boolean().optional(),include_citations:z.boolean().optional(),include_related_identifiers:z.boolean().optional(),
+      cross_check_status:z.boolean().optional(),include_europe_pmc_status:z.boolean().optional(),
       citation_limit:z.number().int().min(1).max(8).optional(),
       citation_page:z.number().int().min(1).max(maxCitationPage).optional()}),
     run:getPaper,

@@ -7,6 +7,7 @@ const registries = {
 };
 const userAgent = 'ResearchHubMCP-Packages/1.0 (https://github.com/ke-1t/research-hub-mcp)';
 const exactVersion = /^[0-9][0-9a-z.!+_-]{0,127}$/i;
+const maxArtifacts = 20;
 const invalid = () => new ReaderError('invalid_input','Supply a supported registry, package name, and exact version.');
 const malformed = () => new ReaderError('invalid_upstream_response','The registry returned unexpected package metadata.');
 const mismatch = () => new ReaderError('identity_mismatch','The registry returned a different package or version.');
@@ -87,10 +88,147 @@ function sourceUrl(ecosystem,name,version) {
   return 'https://crates.io/crates/'+name+'/'+release;
 }
 
-export async function getPackageMetadata({ecosystem,name,version,include_npm_publication_time=false}={},json=getJson) {
+function fileName(value) {
+  return typeof value==='string'&&value.length<=255&&!/[\/\\\u0000-\u001f\u007f]/.test(value)&&value.trim()===value?value:null;
+}
+
+function nonnegativeInteger(value) {
+  return Number.isSafeInteger(value)&&value>=0?value:null;
+}
+
+function hexDigest(value,bytes) {
+  return typeof value==='string'&&value.length===bytes*2&&/^[a-f0-9]+$/i.test(value)?value.toLowerCase():null;
+}
+
+function npmIntegrity(value) {
+  if(typeof value!=='string'||value.length>2048)return [];
+  const byteLengths={sha1:20,sha256:32,sha384:48,sha512:64};
+  const found=[];
+  for(const token of value.trim().split(/\s+/).slice(0,8)){
+    const match=/^(sha1|sha256|sha384|sha512)-([a-z0-9+/]+={0,2})$/i.exec(token);
+    if(!match)continue;
+    const algorithm=match[1].toLowerCase(),encoded=match[2],bytes=byteLengths[algorithm];
+    try{
+      const decoded=Buffer.from(encoded,'base64');
+      if(decoded.length!==bytes||decoded.toString('base64')!==encoded)continue;
+      found.push({algorithm,encoding:'base64',value:encoded,registry_field:'dist.integrity'});
+    }catch{}
+  }
+  return found;
+}
+
+function officialUrl(value,hostname) {
+  const safe=safeUrl(value);
+  if(!safe)return null;
+  try{
+    const parsed=new URL(safe);
+    if(parsed.origin!=='https://'+hostname||parsed.search||parsed.hash)return null;
+    return parsed;
+  }catch{return null;}
+}
+
+function npmArchiveUrl(value,name,version) {
+  const parsed=officialUrl(value,'registry.npmjs.org');
+  if(!parsed)return null;
+  let segments;
+  try{segments=parsed.pathname.split('/').map(segment=>decodeURIComponent(segment));}catch{return null;}
+  const nameSegments=name.split('/');
+  const unscopedName=nameSegments.at(-1);
+  const expected=['',...nameSegments,'-',unscopedName+'-'+version+'.tgz'];
+  if(segments.length!==expected.length||segments.some((segment,index)=>segment!==expected[index]))return null;
+  const filename=fileName(unscopedName+'-'+version+'.tgz');
+  return filename?{url:parsed.href,filename}:null;
+}
+
+function pypiArchiveUrl(value,filename) {
+  const parsed=officialUrl(value,'files.pythonhosted.org');
+  if(!parsed||!parsed.pathname.startsWith('/packages/')||!filename)return null;
+  let basename;
+  try{basename=decodeURIComponent(parsed.pathname.split('/').at(-1));}catch{return null;}
+  return basename===filename?parsed.href:null;
+}
+
+function declaredPypiDigests(digests) {
+  if(!digests||typeof digests!=='object'||Array.isArray(digests))return [];
+  const specs={md5:16,sha1:20,sha256:32,sha384:48,sha512:64,blake2b_256:32};
+  const result=[];
+  for(const [algorithm,bytes] of Object.entries(specs)){
+    const value=hexDigest(digests[algorithm],bytes);
+    if(value)result.push({algorithm,encoding:'hex',value,registry_field:'urls[].digests.'+algorithm});
+  }
+  return result;
+}
+
+function npmAttestationReference(value) {
+  if(!value||typeof value!=='object'||Array.isArray(value))return null;
+  const parsed=officialUrl(value.url,'registry.npmjs.org');
+  if(!parsed||!parsed.pathname.startsWith('/-/npm/v1/attestations/'))return null;
+  const provenance=value.provenance;
+  const predicateType=provenance&&typeof provenance==='object'&&!Array.isArray(provenance)?
+    bounded(provenance.predicateType):null;
+  if(!predicateType)return null;
+  return {status:'not_fetched',url:parsed.href,predicate_type:predicateType};
+}
+
+function artifactMetadata(ecosystem,data,registryUrl,publishedAt) {
+  const item=ecosystem==='pypi'?data?.info:ecosystem==='crates.io'?data?.version:data;
+  const artifacts=[];
+  let artifactCount=null,truncated=false;
+  let attestationReference=null;
+  if(ecosystem==='npm'){
+    const dist=item?.dist;
+    artifactCount=dist&&typeof dist==='object'&&!Array.isArray(dist)?1:0;
+    if(artifactCount){
+      const digests=npmIntegrity(dist.integrity);
+      const shasum=hexDigest(dist.shasum,20);
+      if(shasum)digests.push({algorithm:'sha1',encoding:'hex',value:shasum,registry_field:'dist.shasum'});
+      const archive=npmArchiveUrl(dist.tarball,item.name,item.version);
+      artifacts.push({filename:archive?.filename??null,artifact_type:'tarball',archive_url:archive?.url??null,uploaded_at:publishedAt,
+        archive_size_bytes:null,unpacked_size_bytes:nonnegativeInteger(dist.unpackedSize),file_count:nonnegativeInteger(dist.fileCount),
+        declared_digests:digests.slice(0,8)});
+      attestationReference=npmAttestationReference(dist.attestations);
+    }
+  }else if(ecosystem==='pypi'){
+    const files=Array.isArray(data?.urls)?data.urls:null;
+    artifactCount=files?.length??null;
+    if(files){
+      truncated=files.length>maxArtifacts;
+      for(const entry of files.slice(0,maxArtifacts)){
+        const filename=fileName(entry?.filename);
+        const digests=declaredPypiDigests(entry?.digests);
+        artifacts.push({filename,artifact_type:bounded(entry?.packagetype),
+          archive_url:pypiArchiveUrl(entry?.url,filename),uploaded_at:timestamp(entry?.upload_time_iso_8601),
+          archive_size_bytes:nonnegativeInteger(entry?.size),unpacked_size_bytes:null,file_count:null,
+          declared_digests:digests});
+      }
+    }
+  }else{
+    artifactCount=1;
+    const checksum=hexDigest(item?.checksum,32);
+    const filename=fileName(item?.crate+'-'+item?.num+'.crate');
+    artifacts.push({filename,artifact_type:'crate',
+      archive_url:'https://crates.io/api/v1/crates/'+encodeURIComponent(item.crate)+'/'+encodeURIComponent(item.num)+'/download',
+      uploaded_at:timestamp(item?.created_at),archive_size_bytes:nonnegativeInteger(item?.crate_size),
+      unpacked_size_bytes:null,file_count:null,
+      declared_digests:checksum?[{algorithm:'sha256',encoding:'hex',value:checksum,registry_field:'version.checksum'}]:[]});
+  }
+  const omitted=artifactCount===null?0:Math.max(0,artifactCount-artifacts.length);
+  const hasArtifactDeclaration=artifactCount===null?artifacts.length>0:artifactCount>0;
+  const allComplete=artifacts.length>0&&artifacts.every(artifact=>artifact.declared_digests.length>0&&artifact.archive_url!==null);
+  const status=!hasArtifactDeclaration?'unavailable':allComplete&&!truncated&&omitted===0?'ok':'partial';
+  const gitHead=ecosystem==='npm'&&typeof item?.gitHead==='string'&&/^[a-f0-9]{40}$/i.test(item.gitHead)?
+    {value:item.gitHead.toLowerCase(),source:'npm_registry_gitHead',verification:'unverified'}:null;
+  return {status,registry_url:registryUrl,record_binding:'exact_package_version',digest_provenance:'registry_declared',
+    source_repository_binding:'not_verified',archive_bytes_fetched:false,artifact_count:artifactCount,
+    returned_count:artifacts.length,omitted_count:omitted,truncated,artifacts,
+    ...(ecosystem==='npm'?{attestation_reference:attestationReference,declared_git_head:gitHead}:{})};
+}
+
+export async function getPackageMetadata({ecosystem,name,version,include_npm_publication_time=false,include_artifact_metadata=false}={},json=getJson) {
   if(typeof ecosystem!=='string'||!Object.hasOwn(registries,ecosystem)||typeof name!=='string'||
     name.length>214||!registries[ecosystem].name.test(name)||typeof version!=='string'||!exactVersion.test(version)||
-    typeof include_npm_publication_time!=='boolean'||(include_npm_publication_time&&ecosystem!=='npm'))throw invalid();
+    typeof include_npm_publication_time!=='boolean'||(include_npm_publication_time&&ecosystem!=='npm')||
+    typeof include_artifact_metadata!=='boolean')throw invalid();
   const url=requestUrl(ecosystem,name,version);
   const signal=AbortSignal.timeout(15_000);
   const read=target=>{
@@ -130,8 +268,11 @@ export async function getPackageMetadata({ecosystem,name,version,include_npm_pub
     deprecated:result.deprecated??null,
     yanked:typeof result.yanked==='boolean'?result.yanked:null,
   };
-  return {status:publication&&publication.status!=='ok'?'partial':'ok',ecosystem,name:result.name,version:result.version,
+  const artifacts=include_artifact_metadata?artifactMetadata(ecosystem,data,url.href,publishedAt):null;
+  const partial=(publication&&publication.status!=='ok')||(artifacts&&artifacts.status!=='ok');
+  return {status:partial?'partial':'ok',ecosystem,name:result.name,version:result.version,
     source_url:sourceUrl(ecosystem,result.name,result.version),registry_url:url.href,
     retrieved_at:new Date().toISOString(),...fields,...(publication?{publication}:{}),
+    ...(artifacts?{artifact_metadata:artifacts}:{}),
     missing_fields:Object.keys(fields).filter(field=>fields[field]===null)};
 }
