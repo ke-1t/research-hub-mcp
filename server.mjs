@@ -15,7 +15,7 @@ import { readWikipediaPage, searchWikipedia } from './wikipedia.mjs';
 import { readWikidataEntity } from './wikidata.mjs';
 import { searchResearchOrganizations } from './ror.mjs';
 import { searchEarthquakes } from './earthquakes.mjs';
-import { getGithubIssueMetadata, searchGithubIssues } from './github.mjs';
+import { getGithubIssueMetadata, getGithubTagCommitLineage, searchGithubIssues } from './github.mjs';
 import { readHackerNews, searchHackerNews, readBluesky, readBlueskyAuthorFeed, searchBlueskyActors, readBlueskyQuotes, blueskyCursorLength, blueskyQuoteCursor } from './community.mjs';
 import { searchPapers, getPaper, readPaper, maxArxivStart } from './papers.mjs';
 import { maxCitationPage } from './europe-pmc-relations.mjs';
@@ -140,6 +140,11 @@ const definitions = {
     schema:z.strictObject({repository:githubRepository,issue_number:z.number().int().min(1).max(2147483647),
       reference_page:z.number().int().min(1).max(100).optional(),include_merge_details:z.boolean().optional()}),
     run:getGithubIssueMetadata,
+  },
+  get_github_tag_commit_lineage: {
+    description:'Read one exact tag on a public GitHub repository and check whether a full commit SHA is its target or an ancestor. It reports any tag instability and does not assess fixes or installed packages.',
+    schema:z.strictObject({repository:githubRepository,tag:z.string().min(1).max(255),
+      commit_sha:z.string().regex(/^[a-f0-9]{40}$/i)}),run:getGithubTagCommitLineage,
   },
   discover_web_feeds: {
     description:'Find up to five publisher-declared RSS or Atom feed URLs in the head of one authorized HTTPS page. Pass a returned URL to read_rss_feed to read entries.',

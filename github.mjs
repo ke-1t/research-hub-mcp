@@ -355,13 +355,13 @@ export async function getGithubTagCommitLineage({repository,tag,commit_sha},fetc
   const started=performance.now();
   const signal=AbortSignal.timeout(15_000);
   await publicRepository(identity,signal,fetchJson);
+  const refUrl=new URL(`${identity.apiUrl}/git/ref/tags/${encodedPath(exactTag)}`);
   const base={source:'github',repository:identity.repository,repository_id:identity.repositoryId,
-    tag:exactTag,commit_sha:commitSha,
+    tag:exactTag,commit_sha:commitSha,source_url:refUrl.href,
     repository_is_fork:typeof identity.repositoryIsFork==='boolean'?identity.repositoryIsFork:null,
     repository_parent:identity.repositoryParent??null};
   const finish=(result)=>({...base,...result,retrieved_at:new Date().toISOString(),
     duration_ms:+(performance.now()-started).toFixed(1)});
-  const refUrl=new URL(`${identity.apiUrl}/git/ref/tags/${encodedPath(exactTag)}`);
   let reference;
   try {
     reference=readTagReference(await requestJson(refUrl,signal,fetchJson),identity,exactTag);

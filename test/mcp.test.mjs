@@ -17,7 +17,7 @@ test('stdio registers all public tools with bounded schemas', async () => {
     assert.equal(client.getServerVersion().version,manifest.version);
     const {tools}=await client.listTools();
     assert.deepEqual(tools.map(tool=>tool.name).sort(),
-      ['discover_web_feeds','get_github_issue_metadata','get_package_metadata','get_paper','get_youtube_video','read_bluesky_author_feed','read_bluesky_post','read_bluesky_quotes','read_hacker_news','read_mastodon_account_feed','read_mastodon_status','read_mastodon_tag','read_paper','read_rss_feed','read_software_advisory','read_stack_exchange_question','read_webvtt_captions','read_wikidata_entity','read_wikipedia_page','search_bluesky_actors','search_earthquakes','search_github_issues','search_hacker_news','search_papers','search_research_organizations','search_stack_exchange_questions','search_wikipedia']);
+      ['discover_web_feeds','get_github_issue_metadata','get_github_tag_commit_lineage','get_package_metadata','get_paper','get_youtube_video','read_bluesky_author_feed','read_bluesky_post','read_bluesky_quotes','read_hacker_news','read_mastodon_account_feed','read_mastodon_status','read_mastodon_tag','read_paper','read_rss_feed','read_software_advisory','read_stack_exchange_question','read_webvtt_captions','read_wikidata_entity','read_wikipedia_page','search_bluesky_actors','search_earthquakes','search_github_issues','search_hacker_news','search_papers','search_research_organizations','search_stack_exchange_questions','search_wikipedia']);
     const expected={
       get_package_metadata:{required:['ecosystem','name','version'],properties:['ecosystem','include_npm_publication_time','name','version']},
       read_software_advisory:{required:'id',properties:['id']},
@@ -37,6 +37,7 @@ test('stdio registers all public tools with bounded schemas', async () => {
       search_earthquakes:{required:['start_date','end_date'],properties:['end_date','limit','min_magnitude','start_date'],limit:[1,10],min_magnitude:[0,10]},
       search_github_issues:{required:'repository',properties:['kind','limit','page','query','repository','state'],limit:[1,10],page:[1,100]},
       get_github_issue_metadata:{required:['repository','issue_number'],properties:['include_merge_details','issue_number','reference_page','repository'],issue_number:[1,2147483647]},
+      get_github_tag_commit_lineage:{required:['repository','tag','commit_sha'],properties:['commit_sha','repository','tag']},
       get_paper:{required:'id',properties:['citation_limit','citation_page','id','include_citations','include_references','include_related_identifiers','source'],
         citation_limit:[1,8],citation_page:[1,1000]},
       get_youtube_video:{required:'video',properties:['video']},
@@ -88,6 +89,7 @@ test('stdio registers all public tools with bounded schemas', async () => {
       ['search_github_issues',{repository:'nodejs/node',query:'repo:other/project'}],
       ['search_github_issues',{repository:'nodejs/../private'}],
       ['get_github_issue_metadata',{repository:'nodejs/node',issue_number:0}],
+      ['get_github_tag_commit_lineage',{repository:'nodejs/node',tag:'refs/heads/main',commit_sha:'0'.repeat(40)}],
       ['search_earthquakes',{start_date:'2025-02-29',end_date:'2025-03-01'}],
       ['search_earthquakes',{start_date:'2025-01-01',end_date:'2025-02-01'}],
       ['discover_web_feeds',{url:'https://localhost/page'}],
