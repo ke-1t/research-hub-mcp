@@ -27,22 +27,28 @@ const endpoint='https://hacker-news.firebaseio.com';
 const api='https://public.api.bsky.app';
 const mk=(platform,source_url)=>({platform,source_url,retrieved_at:new Date().toISOString()});
 
-export async function readHackerNews({item,limit=10,depth=2},fetch=getJson){
- const id=num.test(item)?item:inputUrl(item,['news.ycombinator.com']).href.match(/^https:\/\/news\.ycombinator\.com\/item\?id=([1-9]\d{0,14})$/)?.[1];
- if(!id)throw invalid();
- const signal=AbortSignal.timeout(12_000);
- const get=async id=>fetch(href(endpoint,'/v0/item/'+id+'.json'),{signal});
- const raw=await get(id);
- if(raw===null)throw absent();
- if(!raw||String(raw.id)!==id||!['story','comment','job','poll'].includes(raw.type??(raw.deleted?'comment':'')))throw malformed();
- const reasons=i=>i.deleted?'deleted':i.dead?'dead':null;
- const node=(i,depth)=>{
-   const reason=reasons(i);
+const hnItem=(id,fetch,signal)=>fetch(href(endpoint,'/v0/item/'+id+'.json'),{signal});
+const hnRootTypes=new Set(['story','job','poll']);
+const maxSearchItemReads=24;
+const maxStoryAncestors=5;
+
+const hnUnavailable=i=>i.deleted?'deleted':i.dead?'dead':null;
+function hnNode(i,depth){
+   const reason=hnUnavailable(i);
    return {source_id:String(i.id),source_url:hnUrl(i.id),parent_id:i.parent?String(i.parent):null,depth,
      type:i.type??null,title:reason?null:clip(i.title,500),author:reason?null:clip(i.by,128),published_at:stamp(i.time),
      original_language:null,original_text:reason?null:html(i.text),text_truncated:!reason&&(plain(i.text)?.length??0)>1600,external_url:reason?null:safeUrl(i.url),
      reply_count:Array.isArray(i.kids)?i.kids.length:null,unavailable_reason:reason};
- };
+}
+
+export async function readHackerNews({item,limit=10,depth=2},fetch=getJson){
+ const id=num.test(item)?item:inputUrl(item,['news.ycombinator.com']).href.match(/^https:\/\/news\.ycombinator\.com\/item\?id=([1-9]\d{0,14})$/)?.[1];
+ if(!id)throw invalid();
+ const signal=AbortSignal.timeout(12_000);
+ const get=id=>hnItem(id,fetch,signal);
+ const raw=await get(id);
+ if(raw===null)throw absent();
+ if(!raw||String(raw.id)!==id||!['story','comment','job','poll'].includes(raw.type??(raw.deleted?'comment':'')))throw malformed();
  const comments=[],seen=new Set([id]);let truncated=false;
  async function visit(kids,parent,level){
   if(!Array.isArray(kids)||!kids.length)return;
@@ -60,13 +66,13 @@ export async function readHackerNews({item,limit=10,depth=2},fetch=getJson){
     if(reason&&reason!=='not_found')return false;
     continue;
    }
-   const normalized=node(row,level);
+   const normalized=hnNode(row,level);
    comments.push({...normalized,parent_id:normalized.parent_id??parent});
    if(await visit(row.kids,key,level+1)===false)return false;
   }
  }
- if(!reasons(raw))await visit(raw.kids,id,1);
- return {...mk('hacker_news',hnUrl(id)),item:node(raw,0),comments,limit,depth,sort:'source_kids_order',next_cursor:null,
+ if(!hnUnavailable(raw))await visit(raw.kids,id,1);
+ return {...mk('hacker_news',hnUrl(id)),item:hnNode(raw,0),comments,limit,depth,sort:'source_kids_order',next_cursor:null,
    coverage:'bounded_reply_tree',truncated};
 }
 
@@ -77,30 +83,15 @@ export async function searchHackerNews({query,page=0,limit=5,kind='story',story_
  }
  const tags=story_id?kind+',story_'+story_id:kind;
  const u=href('https://hn.algolia.com','/api/v1/search',{query,page,tags,hitsPerPage:limit});
- const d=await fetch(u);
- if(!Array.isArray(d?.hits)||d.page!==page||!Number.isSafeInteger(d.nbPages))throw malformed();
+ const signal=kind==='comment'?AbortSignal.timeout(18_000):undefined;
+ const d=signal?await fetch(u,{signal}):await fetch(u);
+ if(!Array.isArray(d?.hits)||d.page!==page||!Number.isSafeInteger(d.nbPages)||d.nbPages<0)throw malformed();
+ const indexRetrievedAt=kind==='comment'?new Date().toISOString():null;
  const next_page=page+1<d.nbPages&&page<19?page+1:null;
  const metadata={...mk('hacker_news',story_id?hnUrl(story_id):hn+'/'),provider:'Algolia HN Search',query,page,next_page,limit,
    sort:'relevance',truncated:page+1<d.nbPages};
  if(kind==='comment'){
-  const results=[];
-  const seen=new Set();
-  for(const hit of d.hits.slice(0,limit)){
-   const id=hit?.objectID;
-   const story=String(hit?.story_id??'');
-   if(typeof id!=='string'||!num.test(id)||!num.test(story)||id===story||seen.has(id)||
-      (story_id&&story!==story_id)||!Array.isArray(hit._tags)||!hit._tags.includes('comment')||
-      hit.deleted===true||hit.dead===true)continue;
-   const text=plain(hit.comment_text)?.trim();
-   if(!text)continue;
-   seen.add(id);
-   results.push({source_id:id,source_url:hnUrl(id),story_id:story,story_url:hnUrl(story),
-     story_title:clip(hit.story_title,500),author:clip(hit.author,128),published_at:stamp(hit.created_at),
-     original_text:clip(text),text_truncated:text.length>1600});
-  }
-  const omitted_count=d.hits.length-results.length;
-  return {...metadata,coverage:'comment_index_page',status:omitted_count?'partial':results.length?'ok':'empty',
-    omitted_count,truncated:metadata.truncated||omitted_count>0,results};
+  return verifyHnCommentPage(d.hits,{metadata,story_id,fetch,signal,indexRetrievedAt,pagingLimited:page===19&&page+1<d.nbPages});
  }
  const results=d.hits.slice(0,limit).map(x=>{
   if(!num.test(x.objectID)||typeof x.title!=='string')throw malformed();
@@ -108,6 +99,84 @@ export async function searchHackerNews({query,page=0,limit=5,kind='story',story_
     original_language:null,original_text:html(x.story_text),text_truncated:(plain(x.story_text)?.length??0)>1600,external_url:safeUrl(x.url),reply_count:integer(x.num_comments)};
  });
  return {...metadata,coverage:'search_page',results};
+}
+
+async function verifyHnCommentPage(hits,{metadata,story_id,fetch,signal,indexRetrievedAt,pagingLimited}){
+ const observed=new Map();
+ let reads=0;
+ async function item(id){
+  if(!observed.has(id)){
+   if(reads>=maxSearchItemReads)throw new ReaderError('verification_limit','The Firebase request budget was reached.');
+   reads++;
+   let raw;
+   try{raw=await hnItem(id,fetch,signal);}
+   catch(error){
+    if(error instanceof ReaderError&&error.kind==='not_found')raw=null;
+    else throw error;
+   }
+   if(raw!==null&&String(raw?.id)!==id)throw new ReaderError('identity_mismatch','Firebase returned a different item ID.');
+   observed.set(id,raw);
+  }
+  return observed.get(id);
+ }
+
+ async function resolveStory(comment,story){
+  const visited=new Set([String(comment.id)]);
+  let current=comment;
+  for(let depth=0;depth<maxStoryAncestors;depth++){
+   const parent=String(current.parent??'');
+   if(!num.test(parent)||visited.has(parent))throw new ReaderError('invalid_parent','Firebase returned an invalid parent chain.');
+   visited.add(parent);
+   current=await item(parent);
+   if(!current)throw new ReaderError('ancestor_missing','Firebase did not supply an ancestor.');
+   if(hnUnavailable(current))throw new ReaderError('ancestor_unavailable','Firebase marks an ancestor unavailable.');
+   if(hnRootTypes.has(current.type)){
+    if(parent!==story)throw new ReaderError('identity_mismatch','The Firebase thread differs from the indexed thread.');
+    return current;
+   }
+   if(current.type!=='comment')throw new ReaderError('invalid_parent','The Firebase parent is outside the supported types.');
+  }
+  throw new ReaderError('ancestry_limit','The Firebase thread exceeded the ancestry depth limit.');
+ }
+
+ const results=[];
+ const unavailable=[];
+ const seen=new Set();
+ let verification_error;
+ for(const [index,hit] of hits.slice(0,metadata.limit).entries()){
+  const id=hit?.objectID;
+  const story=String(hit?.story_id??'');
+  if(typeof id!=='string'||!num.test(id)||!num.test(story)||id===story||seen.has(id)||
+     (story_id&&story!==story_id)||!Array.isArray(hit._tags)||!hit._tags.includes('comment'))continue;
+  seen.add(id);
+  try{
+   const raw=await item(id);
+   if(!raw){unavailable.push({source_id:id,reason:'missing'});continue;}
+   const reason=hnUnavailable(raw);
+   if(reason){unavailable.push({source_id:id,reason});continue;}
+   if(raw.type!=='comment')throw new ReaderError('identity_mismatch','Firebase supplied a different item type.');
+   const root=await resolveStory(raw,story);
+   const comment=hnNode(raw,0);
+   if(!comment.original_text?.trim()){unavailable.push({source_id:id,reason:'text_unavailable'});continue;}
+   results.push({source_id:id,source_url:comment.source_url,parent_id:comment.parent_id,
+     story_id:story,story_url:hnUrl(story),story_title:clip(root.title,500),
+     index_rank:index+1,author:comment.author,published_at:comment.published_at,
+     original_text:comment.original_text,text_truncated:comment.text_truncated});
+  }catch(error){
+   if(!(error instanceof ReaderError))throw error;
+   unavailable.push({source_id:id,reason:error.kind});
+   if(['rate_limited','upstream_denied','timeout','network_error','dns_failed','upstream_error','verification_limit'].includes(error.kind)){
+    verification_error={kind:error.kind,...(error.upstreamStatus?{upstream_status:error.upstreamStatus}:{})};
+    break;
+   }
+  }
+ }
+ const omitted_count=hits.length-results.length;
+ return {...metadata,retrieved_at:new Date().toISOString(),index_retrieved_at:indexRetrievedAt,
+   coverage:'comment_index_page',status:omitted_count?'partial':results.length?'ok':'empty',
+   content_provider:'Hacker News Firebase API',paging_limited:pagingLimited,
+   index_results:hits.length,firebase_requests:reads,omitted_count,unavailable,
+   ...(verification_error?{verification_error}:{}),truncated:metadata.truncated||omitted_count>0,results};
 }
 
 const atRx=/^at:\/\/(did:(?:plc|web):[A-Za-z0-9.:%_-]+|[A-Za-z0-9.-]+)\/app\.bsky\.feed\.post\/([A-Za-z0-9._~:-]{1,128})$/;

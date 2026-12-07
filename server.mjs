@@ -22,7 +22,7 @@ const replyLimit=z.number().int().min(0).max(20).default(10);
 const replyDepth=z.number().int().min(1).max(3).default(2);
 const definitions = {
   search_hacker_news: {
-    description:'Find Hacker News stories or comments through Algolia HN Search. Use story_id to search comments within a story and read_hacker_news to verify a current item. Use next_page when available.',
+    description:'Find Hacker News stories or comments by Algolia relevance. Comment results are verified against Firebase. Use story_id to search within one thread and next_page to continue.',
     schema:z.strictObject({query:communityQuery,page:z.number().int().min(0).max(19).default(0),limit,
       kind:z.enum(['story','comment']).optional(),story_id:z.string().regex(/^[1-9]\d{0,14}$/).optional()}),
     run:searchHackerNews,

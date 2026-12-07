@@ -121,7 +121,7 @@ The process runs one arXiv request at a time and waits at least 3.1 seconds afte
 
 ### Hacker News search
 
-Use `search_hacker_news` with a keyword to find stories. Set `kind: "comment"` to find indexed comments. Optionally supply a numeric `story_id` string to scope comment search to one story. Use the returned comment ID in `read_hacker_news` to check the current comment and its replies.
+Use `search_hacker_news` with a keyword to find stories. Set `kind: "comment"` to find indexed comments. Optionally supply a numeric `story_id` string to scope comment search to one story. The reader keeps Algolia’s ranking and verifies the comment and its thread against the official Hacker News API. Use `read_hacker_news` for a bounded reply tree.
 
 ### Bluesky accounts and posts
 

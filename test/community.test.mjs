@@ -274,37 +274,102 @@ test('Bluesky quotes omit detached and blocked display embeds even when raw refe
  assert.equal(result.next_cursor,'next visible page');
 });
 
-test('Hacker News searches indexed comments only, with optional story scope and separate source links',async()=>{
+const indexedComment=(id,story=42)=>({objectID:id,story_id:story,comment_text:'Stale snippet',_tags:['comment']});
+const liveComment=(id,parent)=>({id,parent,type:'comment',by:'fixture',time:1735689600,text:'Confirmed &amp; current'});
+const rootStory=(id=42)=>({id,type:'story',title:'Confirmed title'});
+
+test('Hacker News verifies comment IDs, official text, and thread ancestry in index order',async()=>{
  const args={query:'compiler',kind:'comment',story_id:'42',page:1,limit:3};
- const result=await searchHackerNews(args,async url=>{
-  assert.equal(url.origin+url.pathname,'https://hn.algolia.com/api/v1/search');
-  assert.deepEqual(Object.fromEntries(url.searchParams),{query:'compiler',page:'1',tags:'comment,story_42',hitsPerPage:'3'});
-  return {page:1,nbPages:3,hits:[
-   {objectID:'43',story_id:42,story_title:'Fixture Story',comment_text:'A &amp; B',_tags:['comment']},
-   {objectID:'44',story_id:41,comment_text:'Different story',_tags:['comment']},
-   {objectID:'45',story_id:42,comment_text:'Previously indexed',_tags:['comment'],deleted:true},
-  ]};
+ const observed=[];
+ let sharedSignal;
+ const result=await searchHackerNews(args,async(url,{signal})=>{
+  assert.ok(signal instanceof AbortSignal);
+  if(url.hostname==='hn.algolia.com'){
+   sharedSignal=signal;
+   assert.deepEqual(Object.fromEntries(url.searchParams),{query:'compiler',page:'1',tags:'comment,story_42',hitsPerPage:'3'});
+   return {page:1,nbPages:3,hits:[indexedComment('44'),indexedComment('43'),indexedComment('45',41)]};
+  }
+  assert.equal(url.hostname,'hacker-news.firebaseio.com');
+  assert.equal(signal,sharedSignal);
+  const key=url.pathname.match(/\/(\d+)\.json$/)[1];
+  observed.push(key);
+  return {42:rootStory(),43:liveComment(43,42),44:liveComment(44,43)}[key];
  });
+ assert.deepEqual(observed,['44','43','42']);
  assert.equal(result.status,'partial');
  assert.equal(result.coverage,'comment_index_page');
  assert.equal(result.next_page,2);
- assert.equal(result.omitted_count,2);
- assert.equal(result.results[0].source_url,'https://news.ycombinator.com/item?id=43');
+ assert.equal(result.omitted_count,1);
+ assert.equal(result.firebase_requests,3);
+ assert.equal(result.content_provider,'Hacker News Firebase API');
+ assert.deepEqual(result.results.map(row=>[row.source_id,row.index_rank,row.parent_id]),[['44',1,'43'],['43',2,'42']]);
+ assert.equal(result.results[0].source_url,'https://news.ycombinator.com/item?id=44');
  assert.equal(result.results[0].story_url,'https://news.ycombinator.com/item?id=42');
- assert.equal(result.results[0].original_text,'A & B');
- assert.equal(result.results[0].published_at,null);
- assert.ok(!JSON.stringify(result).includes('Previously indexed'));
+ assert.equal(result.results[0].story_title,'Confirmed title');
+ assert.equal(result.results[0].original_text,'Confirmed & current');
+ assert.equal(result.results[0].published_at,'2025-01-01T00:00:00.000Z');
+ assert.ok(!JSON.stringify(result).includes('Stale snippet'));
 });
 
-test('Hacker News comment index distinguishes empty and throttled results without altering story default',async()=>{
+test('Hacker News distinguishes deleted, missing, dead and mismatched Firebase records',async()=>{
+ const candidates=['41','43','44','45','46'];
+ const result=await searchHackerNews({kind:'comment',query:'compiler',limit:5},async url=>{
+  if(url.hostname==='hn.algolia.com')return {page:0,nbPages:1,hits:candidates.map(id=>indexedComment(id))};
+  const key=url.pathname.split('/').at(-1).slice(0,-5);
+  return {41:{id:41,deleted:true,text:'Removed'},43:null,44:{id:44,dead:true},45:liveComment(45,51),
+    46:liveComment(46,52),51:rootStory(51),52:liveComment(98,42)}[key];
+ });
+ assert.equal(result.status,'partial');
+ assert.equal(result.next_page,null);
+ assert.equal(result.omitted_count,5);
+ assert.deepEqual(result.results,[]);
+ assert.deepEqual(result.unavailable.map(row=>row.reason),['deleted','missing','dead','identity_mismatch','identity_mismatch']);
+ assert.ok(!JSON.stringify(result).includes('Removed'));
+});
+
+test('Hacker News keeps verified rows on a Firebase rate limit and stops further requests',async()=>{
+ const seen=[];
+ const result=await searchHackerNews({kind:'comment',query:'compiler',limit:3},async url=>{
+  if(url.hostname==='hn.algolia.com')return {page:0,nbPages:3,hits:['43','44','45'].map(id=>indexedComment(id))};
+  const key=url.pathname.split('/').at(-1).slice(0,-5);
+  seen.push(key);
+  if(key==='44')throw new ReaderError('rate_limited','fixture',429);
+  return key==='42'?rootStory():liveComment(43,42);
+ });
+ assert.equal(result.status,'partial');
+ assert.deepEqual(seen,['43','42','44']);
+ assert.deepEqual(result.results.map(x=>x.source_id),['43']);
+ assert.deepEqual(result.verification_error,{kind:'rate_limited',upstream_status:429});
+ assert.equal(result.omitted_count,2);
+ assert.equal(result.next_page,1);
+});
+
+test('Hacker News comment search distinguishes an empty page, a page cap and an index throttle',async()=>{
  const result=await searchHackerNews({kind:'comment',query:'synthetic'},async url=>{
   assert.equal(url.searchParams.get('tags'),'comment');
   return {page:0,nbPages:0,hits:[]};
  });
  assert.deepEqual([result.status,result.omitted_count,result.next_page],['empty',0,null]);
+ const last=await searchHackerNews({kind:'comment',query:'synthetic',page:19},async()=>({page:19,nbPages:30,hits:[]}));
+ assert.equal(last.paging_limited,true);
+ assert.equal(last.next_page,null);
  await assert.rejects(searchHackerNews({query:'fixture',story_id:'42'},async()=>assert.fail('Unexpected request')),
    {kind:'invalid_input'});
  await assert.rejects(searchHackerNews({kind:'comment',query:'synthetic'},async()=>{
   throw new ReaderError('rate_limited','fixture',429);
  }),{kind:'rate_limited',upstreamStatus:429});
+});
+
+test('Hacker News comment verification bounds ancestry depth and total Firebase reads',async()=>{
+ let calls=0;
+ const result=await searchHackerNews({kind:'comment',query:'compiler',limit:10},async url=>{
+  if(url.hostname==='hn.algolia.com')return {page:0,nbPages:1,hits:Array.from({length:10},(_,i)=>indexedComment(String(1000+i*10)))};
+  calls++;
+  const key=Number(url.pathname.split('/').at(-1).slice(0,-5));
+  return liveComment(key,key+1);
+ });
+ assert.equal(result.status,'partial');
+ assert.equal(calls,24);
+ assert.equal(result.unavailable[0].reason,'ancestry_limit');
+ assert.equal(result.verification_error.kind,'verification_limit');
 });
