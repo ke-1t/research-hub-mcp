@@ -5,6 +5,8 @@ const hosts=Object.freeze({en:'en.wikipedia.org',ja:'ja.wikipedia.org'});
 const apiPath='/w/rest.php/v1';
 const actionApiPath='/w/api.php';
 const userAgent='ResearchHubMCP-Wikipedia/0.1 (https://github.com/ke-1t/research-hub-mcp)';
+const wikidataUserAgent='ResearchHubMCP-Wikidata/0.1 (https://github.com/ke-1t/research-hub-mcp)';
+const wikidataApi='https://www.wikidata.org/w/api.php';
 const timeoutMs=15_000;
 const maxLimit=10;
 const maxExcerptChars=1000;
@@ -119,9 +121,132 @@ function errorResult(error) {
   return {provider:'wikipedia',status:'error',retrieved_at:now(),error:failure(error)};
 }
 
-async function requestJson(url,json,{signal=AbortSignal.timeout(timeoutMs),mapRedirect}={}) {
-  const request=()=>json(url,{signal,userAgent,mapRedirect});
+async function requestJson(url,json,{signal=AbortSignal.timeout(timeoutMs),mapRedirect,agent=userAgent}={}) {
+  const request=()=>json(url,{signal,userAgent:agent,mapRedirect});
   return json===getJson?schedule(signal,request):request();
+}
+
+function currentPageLinkData(data) {
+  const pages=data?.query?.pages;
+  if(!Array.isArray(pages)||pages.length!==1)throw malformed();
+  const page=pages[0];
+  if(!page||typeof page!=='object'||Object.hasOwn(page,'missing')){
+    throw new ReaderError('identity_mismatch',errorMessages.identity_mismatch);
+  }
+  const pageId=page.pageid;
+  const namespace=page.ns;
+  const title=safeText(page.title,300);
+  const revisions=page.revisions;
+  if(!Number.isSafeInteger(pageId)||pageId<1||!Number.isSafeInteger(namespace)||!title||
+      !Array.isArray(revisions)||revisions.length!==1||!revisions[0]||typeof revisions[0]!=='object'||
+      !Number.isSafeInteger(revisions[0].revid)||revisions[0].revid<1||
+      !validTimestamp(revisions[0].timestamp))throw malformed();
+  const props=page.pageprops;
+  if(props!==undefined&&(!props||typeof props!=='object'||Array.isArray(props)))throw malformed();
+  const qid=props?.wikibase_item;
+  if(qid!==undefined&&(typeof qid!=='string'||!/^Q[1-9]\d*$/.test(qid)))throw malformed();
+  return {page_id:pageId,namespace,title,revision_id:revisions[0].revid,
+    revision_timestamp:revisions[0].timestamp,qid:qid??null};
+}
+
+async function readCurrentPageLinkData(host,title,json,signal) {
+  const url=new URL(actionApiPath,`https://${host}`);
+  url.search=new URLSearchParams({action:'query',titles:title,prop:'pageprops|revisions',
+    ppprop:'wikibase_item',rvprop:'ids|timestamp',rvlimit:'1',format:'json',formatversion:'2'});
+  return currentPageLinkData(await requestJson(url,json,{signal}));
+}
+
+function sameTitle(left,right) {
+  const a=canonicalPageKey(left),b=canonicalPageKey(right);
+  return Boolean(a&&b&&a===b);
+}
+
+function sameCurrentPage(left,right) {
+  return left.page_id===right.page_id&&left.namespace===right.namespace&&
+    sameTitle(left.title,right.title)&&left.revision_id===right.revision_id&&
+    left.revision_timestamp===right.revision_timestamp&&left.qid===right.qid;
+}
+
+function pageMatchesCurrentLink(page,current) {
+  return current.page_id===page.page_id&&
+    sameTitle(current.title,page.title)&&sameTitle(current.title,page.page_key)&&
+    current.revision_id===page.latest_revision.id;
+}
+
+function wikidataEntitySitelink(data,qid,site) {
+  if(data?.error?.code==='no-such-entity'||
+      data?.errors?.some(error=>error?.code==='no-such-entity'&&error.data?.id===qid)){
+    throw new ReaderError('not_found','Wikidata did not find the linked item.');
+  }
+  const entity=data?.entities?.[qid];
+  if(data?.success!==1||!entity||typeof entity!=='object'||Array.isArray(entity))throw malformed();
+  if(entity.id!==qid||entity.type!=='item'){
+    throw new ReaderError('identity_mismatch','Wikidata returned a different item.');
+  }
+  if(!Number.isSafeInteger(entity.lastrevid)||entity.lastrevid<1)throw malformed();
+  const links=entity.sitelinks??{};
+  if(!links||typeof links!=='object'||Array.isArray(links))throw malformed();
+  const raw=links[site];
+  if(raw===undefined)return {revision_id:entity.lastrevid,sitelink:null};
+  if(!raw||typeof raw!=='object'||Array.isArray(raw)||raw.site!==site||!safeText(raw.title,300))throw malformed();
+  return {revision_id:entity.lastrevid,sitelink:{site,title:raw.title}};
+}
+
+function unavailableLinkage(reason,error) {
+  const result={status:'unavailable',reason};
+  if(error){
+    const detail=failure(error);
+    const messages={invalid_input:'The optional linkage request was invalid.',
+      busy:'The optional linkage check could not be queued.',timeout:'A source exceeded the time limit.',
+      not_found:'A source did not return the requested item.',
+      identity_mismatch:'A source returned an unexpected identity.',
+      upstream_denied:'A source denied the request.',rate_limited:'A source rate limited the request.',
+      upstream_error:'A source returned an unsuccessful response.',
+      invalid_upstream_response:'A source returned an unexpected response.',
+      response_too_large:'A source response exceeded the size limit.',
+      dns_failed:'A source hostname could not be resolved.',network_error:'A source connection failed.',
+      unsafe_url:'The optional linkage request was rejected as unsafe.'};
+    detail.message=messages[detail.kind]??'The optional linkage check failed.';
+    result.error=detail;
+  }
+  return result;
+}
+
+async function readWikidataLinkage(page,language,host,json,signal) {
+  try {
+    const first=await readCurrentPageLinkData(host,page.title,json,signal);
+    if(!pageMatchesCurrentLink(page,first))return unavailableLinkage('page_changed');
+    if(first.namespace!==0)return unavailableLinkage('unsupported_namespace');
+    const site=`${language}wiki`;
+    if(!first.qid){
+      const last=await readCurrentPageLinkData(host,page.title,json,signal);
+      return sameCurrentPage(first,last)?unavailableLinkage('no_item'):unavailableLinkage('page_changed');
+    }
+    const url=new URL(wikidataApi);
+    url.search=new URLSearchParams({action:'wbgetentities',ids:first.qid,props:'sitelinks',
+      sitefilter:site,format:'json',formatversion:'2'});
+    const entity=wikidataEntitySitelink(await requestJson(url,json,{signal,agent:wikidataUserAgent}),first.qid,site);
+    const last=await readCurrentPageLinkData(host,page.title,json,signal);
+    if(!sameCurrentPage(first,last))return unavailableLinkage('page_changed');
+    if(!entity.sitelink)return unavailableLinkage('no_sitelink');
+    if(!sameTitle(entity.sitelink.title,first.title))return unavailableLinkage('sitelink_mismatch');
+    return {status:'verified',scope:'stable_current_page_observation',qid:first.qid,
+      wikipedia_revision:{id:first.revision_id,
+        source_url:`https://${host}/w/index.php?oldid=${first.revision_id}`},
+      wikidata_revision:{id:entity.revision_id,
+        source_url:`https://www.wikidata.org/w/index.php?oldid=${entity.revision_id}`},
+      sitelink:entity.sitelink,
+      evidence:{pageprops_and_latest_revision_observed_together:true,
+        sitelink_matches_page:true,page_state_unchanged_on_recheck:true}};
+  }catch(error){
+    const reason=error instanceof ReaderError&&error.kind==='not_found'?'item_unavailable':
+      error instanceof ReaderError&&error.kind==='identity_mismatch'?'identity_mismatch':'upstream_error';
+    return unavailableLinkage(reason,error);
+  }
+}
+
+function readStatus(baseStatus,linkage) {
+  return baseStatus==='ok'&&(!linkage||linkage.status==='verified')?'ok':'partial';
 }
 
 export async function searchWikipedia(input={},json=getJson) {
@@ -223,10 +348,11 @@ function titleNormalizationTarget(url,route,status,location) {
 
 export async function readWikipediaPage(input={},json=getJson) {
   try {
-    const {title,language='en',include_excerpt=false}=input??{};
+    const {title,language='en',include_excerpt=false,include_wikidata_linkage=false}=input??{};
     const host=languageHost(language);
     const pageTitle=cleanSearchInput(title,255);
-    if(!host||!pageTitle||pageTitle.includes('#')||typeof include_excerpt!=='boolean'||typeof json!=='function')throw invalidInput();
+    if(!host||!pageTitle||pageTitle.includes('#')||typeof include_excerpt!=='boolean'||
+        typeof include_wikidata_linkage!=='boolean'||typeof json!=='function')throw invalidInput();
     const route='bare';
     let requestedKey=canonicalPageKey(pageTitle);
     if(!requestedKey)throw invalidInput();
@@ -250,9 +376,12 @@ export async function readWikipediaPage(input={},json=getJson) {
     if(canonicalPageKey(page.page_key)!==requestedKey){
       throw new ReaderError('identity_mismatch',errorMessages.identity_mismatch);
     }
-    if(!include_excerpt)return {provider:'wikipedia',status:'ok',retrieved_at:now(),language,...page};
+    const linkage=include_wikidata_linkage?
+      await readWikidataLinkage(page,language,host,json,signal):null;
+    const linkageField=linkage?{wikidata_linkage:linkage}:{};
+    if(!include_excerpt)return {provider:'wikipedia',status:readStatus('ok',linkage),retrieved_at:now(),language,...page,...linkageField};
     if(page.content_model!=='wikitext'||!excerptLicense.test(page.license.url)){
-      return {provider:'wikipedia',status:'partial',retrieved_at:now(),language,...page,
+      return {provider:'wikipedia',status:readStatus('partial',linkage),retrieved_at:now(),language,...page,...linkageField,
         excerpt:null,excerpt_status:'unavailable'};
     }
     const parseUrl=new URL(actionApiPath,`https://${host}`);
@@ -260,7 +389,7 @@ export async function readWikipediaPage(input={},json=getJson) {
       prop:'text|revid',format:'json',formatversion:'2'});
     const parsed=await requestJson(parseUrl,json,{signal});
     const excerpt=leadExcerpt(parsedLeadHtml(parsed,page),page,host);
-    return {provider:'wikipedia',status:excerpt?'ok':'partial',retrieved_at:now(),language,...page,
+    return {provider:'wikipedia',status:readStatus(excerpt?'ok':'partial',linkage),retrieved_at:now(),language,...page,...linkageField,
       excerpt,excerpt_status:excerpt?'ok':'unavailable'};
   } catch(error) {
     return errorResult(error);
