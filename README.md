@@ -1,6 +1,6 @@
 # Research Hub MCP
 
-Research Hub MCP is a local, read-only stdio server for public feeds, Hacker News, Bluesky, Mastodon, YouTube embed metadata, publisher captions, and research discovery. It requires no API key, account, browser, or database.
+Research Hub MCP is a local, read-only stdio server for public feeds, Hacker News, Bluesky, Mastodon, Stack Exchange, YouTube embed metadata, publisher captions, and research discovery. It requires no API key, account, browser, or database.
 
 | Tool | What it reads |
 | --- | --- |
@@ -14,6 +14,8 @@ Research Hub MCP is a local, read-only stdio server for public feeds, Hacker New
 | `search_bluesky_actors` | Up to 10 public Bluesky account candidates from the AppView search index. |
 | `read_mastodon_status` | One public Mastodon post and, optionally, a bounded public reply sample. |
 | `read_mastodon_tag` | Up to 10 local public posts tagged on one specified Mastodon instance. |
+| `search_stack_exchange_questions` | One title-search page from a named Stack Exchange site with a continuation when available. |
+| `read_stack_exchange_question` | A question, one page of answers, and optional question comments with attributed excerpts. |
 | `get_youtube_video` | YouTube title and channel for one embeddable video ID or URL, from the provider's oEmbed response. |
 | `read_webvtt_captions` | Up to 10 timestamped cues from an authorized, direct HTTPS WebVTT file. |
 | `search_papers` | Bounded search in Crossref, Europe PMC, DataCite, OpenAlex, or opt-in arXiv. Defaults to Crossref. |
@@ -136,6 +138,10 @@ Use `read_bluesky_quotes` with the URL or AT URI of a known post to find public 
 ### Mastodon posts and hashtags
 
 Pass a canonical status URL to `read_mastodon_status`. Use `limit: 0` for the status alone, or request up to 20 replies. For topical discovery, call `read_mastodon_tag` with an instance origin such as `https://mastodon.social` and a hashtag such as `linux`. Access and results depend on the selected instance. See [Mastodon coverage](docs/providers.md#mastodon).
+
+### Stack Exchange Q&A
+
+Use `search_stack_exchange_questions` with an API site parameter such as `stackoverflow` or `unix`. Pass a result ID and the same site to `read_stack_exchange_question` for the question and its answers. Continue with `answer_page` when the result supplies an answer continuation. Set `comment_limit` from 1 to 5 for a question comment sample. Score and acceptance are reported separately. Keep each excerpt’s attribution and license. See [Stack Exchange coverage](docs/providers.md#stack-exchange).
 
 ### Web feeds
 
