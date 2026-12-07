@@ -6,6 +6,7 @@ const maxSearchResults=1000;
 const repositoryPattern=/^([A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?)\/([A-Za-z0-9_.-]{1,100})$/;
 const searchPace=pace(6100,{waitAfterRequest:true});
 const corePace=pace(1100);
+const providerPace=pace(0);
 const malformed=()=>new ReaderError('invalid_upstream_response','GitHub returned an unexpected issue record.');
 const identityMismatch=()=>new ReaderError('identity_mismatch','GitHub returned an issue from a different repository or number.');
 
@@ -71,8 +72,8 @@ async function publicRepository(identity,signal,fetchJson) {
 }
 
 async function requestJson(url,signal,fetchJson,{search=false}={}) {
-  const request=()=>fetchJson(url,{signal});
-  return fetchJson===getJson?(search?searchPace:corePace)(signal,request):request();
+  const request=()=>fetchJson(url,{signal,decompress:true});
+  return fetchJson===getJson?(search?searchPace:corePace)(signal,()=>providerPace(signal,request)):request();
 }
 
 export async function searchGithubIssues({repository,query,state='open',kind='all',limit=5,page=1},fetchJson=getJson) {
@@ -111,7 +112,7 @@ export async function searchGithubIssues({repository,query,state='open',kind='al
   const moreWithinWindow=page*limit<windowTotal;
   const pagingLimited=moreWithinWindow&&page===maxPage;
   const nextPage=moreWithinWindow&&!pagingLimited?page+1:null;
-  const searchWindowCapped=data.total_count>=maxSearchResults;
+  const searchWindowCapped=data.total_count>maxSearchResults;
   const partialReasons=[
     ...(nextPage!==null?['next_page_available']:[]),
     ...(pagingLimited?['page_limit_reached']:[]),
