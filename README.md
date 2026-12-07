@@ -152,7 +152,7 @@ Use `read_mastodon_account_feed` with a profile URL such as `https://mastodon.so
 
 ### GitHub issues and pull requests
 
-Use `search_github_issues` with `repository: "owner/repo"` and optional plain title terms. The tool verifies the repository is public before searching titles. The default searches open issues and pull requests; select `kind` as `issue`, `pull_request`, or `all`, and `state` as `open`, `closed`, or `all`. Each call returns one page of at most 10 results. Pass `next_page` with the same filters to continue. `get_github_issue_metadata` reads one item by repository and number. Both tools return short titles and metadata with source links; issue bodies and comment text are omitted. See [GitHub coverage and terms](docs/providers.md#github-issues-and-pull-requests).
+Use `search_github_issues` with `repository: "owner/repo"` and optional plain title terms. The tool verifies the repository is public before searching titles. The default searches open issues and pull requests; select `kind` as `issue`, `pull_request`, or `all`, and `state` as `open`, `closed`, or `all`. Each call returns one page of at most 10 results. Pass `next_page` with the same filters to continue. `get_github_issue_metadata` reads one item by repository and number. Set `reference_page: 1` to inspect up to 20 timeline events for incoming references from within the repository. Use `references.next_page` to continue. A reference identifies a recorded mention; a fix or a closure needs separate evidence. Both tools return short titles and metadata with source links. Issue bodies and comment text are omitted. See [GitHub coverage and terms](docs/providers.md#github-issues-and-pull-requests).
 
 ### Stack Exchange Q&A
 
