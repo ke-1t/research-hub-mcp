@@ -17,7 +17,7 @@ test('stdio registers all public tools with bounded schemas', async () => {
     assert.equal(client.getServerVersion().version,manifest.version);
     const {tools}=await client.listTools();
     assert.deepEqual(tools.map(tool=>tool.name).sort(),
-      ['discover_web_feeds','get_paper','get_youtube_video','read_bluesky_author_feed','read_bluesky_post','read_bluesky_quotes','read_hacker_news','read_paper','read_rss_feed','read_webvtt_captions','search_bluesky_actors','search_earthquakes','search_hacker_news','search_papers','search_research_organizations']);
+      ['discover_web_feeds','get_paper','get_youtube_video','read_bluesky_author_feed','read_bluesky_post','read_bluesky_quotes','read_hacker_news','read_mastodon_status','read_mastodon_tag','read_paper','read_rss_feed','read_webvtt_captions','search_bluesky_actors','search_earthquakes','search_hacker_news','search_papers','search_research_organizations']);
     const expected={
       discover_web_feeds:{required:'url',properties:['url']},
       read_bluesky_author_feed:{required:'actor',properties:['actor','cursor','limit'],limit:[1,10]},
@@ -26,6 +26,8 @@ test('stdio registers all public tools with bounded schemas', async () => {
       read_bluesky_post:{required:'post',properties:['depth','limit','post'],limit:[0,20],depth:[1,3]},
       read_hacker_news:{required:'item',properties:['depth','item','limit'],limit:[0,20],depth:[1,3]},
       read_webvtt_captions:{required:'url',properties:['limit','offset','track_revision','url'],limit:[1,10],offset:[0,50000]},
+      read_mastodon_status:{required:'url',properties:['limit','url'],limit:[0,20]},
+      read_mastodon_tag:{required:['instance_url','hashtag'],properties:['hashtag','instance_url','limit'],limit:[1,10]},
       read_rss_feed:{required:'url',properties:['limit','query','url'],limit:[1,10]},
       read_paper:{required:['id','section'],properties:['id','max_chars','section'],max_chars:[100,3500]},
       search_hacker_news:{required:'query',properties:['kind','limit','page','query','story_id'],limit:[1,10],page:[0,19]},
@@ -62,6 +64,8 @@ test('stdio registers all public tools with bounded schemas', async () => {
       ['read_bluesky_quotes',{post:'https://example.org/profile/example/post/42'}],
       ['read_bluesky_quotes',{post:'at://did:plc:fixture/app.bsky.feed.post/first',cursor:'bad\nvalue'}],
       ['read_hacker_news',{item:'https://example.org/item?id=42'}],
+      ['read_mastodon_status',{url:'https://localhost/@example/42'}],
+      ['read_mastodon_tag',{instance_url:'https://localhost',hashtag:'linux'}],
       ['search_hacker_news',{query:'   '}],
       ['search_hacker_news',{query:'compiler',kind:'story',story_id:'42'}],
       ['search_hacker_news',{query:'compiler',kind:'comment',story_id:'story_42'}],

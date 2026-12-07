@@ -12,6 +12,7 @@ Use this server for individual, authorized lookups. Public access does not grant
 | Hacker News | Item ID sent to the official public Firebase API. | Up to 20 replies and depth 3. Deleted and dead rows omit text. A story that links off-site does not fetch that page. [Official Hacker News API](https://github.com/HackerNews/API) |
 | Algolia HN Search | Search query and page sent to the documented public HN Search API. | Up to 10 story candidates or Firebase-verified comments per page. Follow the provider's per-IP limits and stop on a rate-limit response. Content retains its original rights. [HN Search API](https://hn.algolia.com/api) |
 | Bluesky | Post identifier, author handle/DID, quote target, or account search query sent to the official public AppView. | One post with up to 20 replies and depth 3, one author page of up to 10 feed entries, up to 10 quote posts on one page, or up to 10 account candidates. Image and video URLs are references only. [Official API](https://endpoints.bsky.app/) · [Rate limits](https://bsky.network/docs/rate-limits/) · [Bluesky Terms of Service](https://bsky.social/about/support/tos) |
+| Mastodon | An explicit status permalink or instance origin and hashtag. Research Hub uses the named instance's anonymous REST endpoints. | One public status with at most 20 verified replies, or one local tag page up to 10 posts. |
 
 ## Publisher feed discovery
 
@@ -46,6 +47,12 @@ The Bluesky readers honor AppView's `!hide` and `!no-unauthenticated` labels. A 
 Supply a canonical Bluesky post URL or AT URI. The reader resolves a handle when needed and checks that AppView supplies the target to anonymous readers. It requests one AppView page ordered by newest first (`latest`) or likes (`top`), with a shared 12-second deadline. The reader validates each quote's target against AppView's display data and excludes restricted, detached, blocked or unavailable entries. Skipped entries make the page `partial`.
 
 Use `next_cursor` with the same post and order. Results reflect AppView's index and visibility rules. An empty page covers only that response. If AppView does not supply the target, the reader returns `not_found` without determining whether it was deleted. The same visibility, attribution and rate-limit guidance applies as for the author feed. [AppView quote API](https://github.com/bluesky-social/bsky/blob/main/lexicons/app/bsky/feed/getQuotes.json)
+
+## Mastodon
+
+The status reader requests a canonical public permalink's ID from its own instance and checks the returned identity and visibility. It optionally reads the official context, up to 20 replies whose public parent chain can be verified from the observed context. The reader can omit replies with unavailable parents or remote permalinks that cannot be reconciled with instance-local IDs. IDs are paired with their instance. A missing status or reply cannot establish deletion. A failed context request retains the verified status as `partial`.
+
+The tag reader requests one local timeline page from the specified instance, verifies the returned hashtag and public visibility, and returns at most 10 posts. Empty and filtered pages have separate statuses. Both readers use bounded HTTPS requests with a 15-second deadline, validate the supplied instance and use the provider's normal rate limit or denial responses. They follow no API redirects and send no authentication. Check each instance's access and reuse terms and credit the original author and post. [Status and context API](https://docs.joinmastodon.org/methods/statuses/) · [Hashtag API](https://docs.joinmastodon.org/methods/timelines/#tag) · [Mastodon.social terms](https://mastodon.social/terms-of-service)
 
 ## Publisher captions
 

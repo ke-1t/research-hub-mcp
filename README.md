@@ -1,6 +1,6 @@
 # Research Hub MCP
 
-Research Hub MCP is a local, read-only stdio server for public feeds, Hacker News, Bluesky, YouTube embed metadata, publisher captions, and research discovery. It requires no API key, account, browser, or database.
+Research Hub MCP is a local, read-only stdio server for public feeds, Hacker News, Bluesky, Mastodon, YouTube embed metadata, publisher captions, and research discovery. It requires no API key, account, browser, or database.
 
 | Tool | What it reads |
 | --- | --- |
@@ -12,6 +12,8 @@ Research Hub MCP is a local, read-only stdio server for public feeds, Hacker New
 | `read_bluesky_quotes` | One page of public posts that quote a known Bluesky post, with a continuation cursor when available. |
 | `read_bluesky_author_feed` | One page of original public posts by a Bluesky handle or DID, with an optional continuation cursor. |
 | `search_bluesky_actors` | Up to 10 public Bluesky account candidates from the AppView search index. |
+| `read_mastodon_status` | One public Mastodon post and, optionally, a bounded public reply sample. |
+| `read_mastodon_tag` | Up to 10 local public posts tagged on one specified Mastodon instance. |
 | `get_youtube_video` | YouTube title and channel for one embeddable video ID or URL, from the provider's oEmbed response. |
 | `read_webvtt_captions` | Up to 10 timestamped cues from an authorized, direct HTTPS WebVTT file. |
 | `search_papers` | Bounded search in Crossref, Europe PMC, DataCite, OpenAlex, or opt-in arXiv. Defaults to Crossref. |
@@ -130,6 +132,10 @@ Call `read_bluesky_author_feed` with an `actor` such as `bsky.app` and a `limit`
 Use `search_bluesky_actors` with a `query` to find account candidates by keyword. AppView's index supplies the DID, handle when available, display name and profile link. Check the profile link before relying on an identity match and use the DID for a subsequent author lookup. See [Bluesky coverage and limits](docs/providers.md#bluesky-author-feed).
 
 Use `read_bluesky_quotes` with the URL or AT URI of a known post to find public posts that quote it. Select `latest` or `top`. Pass any `next_cursor` with the same post and order. See [quote coverage](docs/providers.md#bluesky-quote-posts).
+
+### Mastodon posts and hashtags
+
+Pass a canonical status URL to `read_mastodon_status`. Use `limit: 0` for the status alone, or request up to 20 replies. For topical discovery, call `read_mastodon_tag` with an instance origin such as `https://mastodon.social` and a hashtag such as `linux`. Access and results depend on the selected instance. See [Mastodon coverage](docs/providers.md#mastodon).
 
 ### Web feeds
 
