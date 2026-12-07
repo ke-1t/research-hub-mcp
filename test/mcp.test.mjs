@@ -19,7 +19,7 @@ test('stdio registers all public tools with bounded schemas', async () => {
     assert.deepEqual(tools.map(tool=>tool.name).sort(),
       ['discover_web_feeds','get_github_issue_metadata','get_github_tag_commit_lineage','get_package_metadata','get_paper','get_youtube_video','read_bluesky_author_feed','read_bluesky_post','read_bluesky_quotes','read_hacker_news','read_mastodon_account_feed','read_mastodon_status','read_mastodon_tag','read_paper','read_rss_feed','read_software_advisory','read_stack_exchange_question','read_webvtt_captions','read_wikidata_entity','read_wikimedia_commons_file','read_wikipedia_page','search_bluesky_actors','search_earthquakes','search_github_issues','search_hacker_news','search_package_advisories','search_papers','search_research_organizations','search_stack_exchange_questions','search_wikipedia']);
     const expected={
-      get_package_metadata:{required:['ecosystem','name','version'],properties:['ecosystem','include_artifact_metadata','include_npm_publication_time','name','version']},
+      get_package_metadata:{required:['ecosystem','name','version'],properties:['ecosystem','include_artifact_metadata','include_npm_publication_time','name','verify_artifact_filename','version']},
       search_package_advisories:{required:['ecosystem','name','version'],properties:['ecosystem','name','page_token','version']},
       read_software_advisory:{required:'id',properties:['id']},
       discover_web_feeds:{required:'url',properties:['url']},
@@ -72,6 +72,7 @@ test('stdio registers all public tools with bounded schemas', async () => {
     assert.equal(unsafe.structuredContent.error.kind,'unsafe_url');
     for(const [name,args] of [
       ['get_package_metadata',{ecosystem:'npm',name:'example',version:'latest'}],
+      ['get_package_metadata',{ecosystem:'npm',name:'example',version:'1.0.0',verify_artifact_filename:'../artifact.tgz'}],
       ['search_package_advisories',{ecosystem:'npm',name:'example',version:'latest'}],
       ['read_software_advisory',{id:'https://example.invalid/vulnerability/42'}],
       ['read_bluesky_author_feed',{actor:'https://example.org'}],

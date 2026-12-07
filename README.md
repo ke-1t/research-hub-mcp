@@ -31,7 +31,7 @@ Research Hub MCP is a local, read-only stdio server for public feeds, GitHub iss
 | `read_paper` | A bounded excerpt from a Europe PMC article whose identity and CC BY 4.0 license can be verified. |
 | `search_research_organizations` | ROR organization name search or exact lookup by ROR identifier. |
 | `search_earthquakes` | A bounded page of USGS catalog earthquake events for a UTC date range. |
-| `get_package_metadata` | Metadata for one exact public package version, with optional artifact declarations or an npm publication-time lookup. |
+| `get_package_metadata` | Metadata for one exact public package version, with optional archive digest verification or npm publication-time lookup. |
 | `search_package_advisories` | One OSV advisory-candidate page for a specified npm, PyPI, or crates.io package version. |
 | `read_software_advisory` | One exact public OSV advisory with reported package ranges, typed fix references and separate GitHub web references. |
 
@@ -39,11 +39,11 @@ The server needs a network connection when a tool runs. It reads the publisher p
 
 ## Install and connect
 
-Use Git, Node.js 26 and npm. This release is tested with Node.js 26.7.0 on macOS arm64 and Ubuntu Linux. Clone the [v1.12.0 release](https://github.com/ke-1t/research-hub-mcp/releases/tag/v1.12.0) and install its locked dependencies.
+Use Git, Node.js 26 and npm. This release is tested with Node.js 26.7.0 on macOS arm64 and Ubuntu Linux. Clone the [v1.13.0 release](https://github.com/ke-1t/research-hub-mcp/releases/tag/v1.13.0) and install its locked dependencies.
 
 ```sh
 node -v
-git clone --branch v1.12.0 --depth 1 https://github.com/ke-1t/research-hub-mcp.git
+git clone --branch v1.13.0 --depth 1 https://github.com/ke-1t/research-hub-mcp.git
 cd research-hub-mcp
 npm ci --ignore-scripts
 npm test
@@ -169,14 +169,14 @@ For Linux kernel, the linked Wikidata entity is Q14579; compare the page and ite
 
 ### Package versions
 
-Call `get_package_metadata` with an ecosystem, package name, and exact version from a lockfile or registry. The result reports registry metadata and can include declared artifact links and digests; it does not download or verify archive bytes. See [registry coverage](docs/providers.md#package-registries).
+Call `get_package_metadata` with an ecosystem, package name, and exact version from a lockfile or registry. The result reports registry metadata and can include declared artifact links and digests. Add an exact registry-listed `verify_artifact_filename` to compare one archive against the strongest supported declared digest. The archive is read in memory within a 1 MiB limit without extraction or execution. See [registry coverage](docs/providers.md#package-registries).
 
 ### Package advisories and fix evidence
 
 1. Start from a lockfile's package ecosystem, name, and version. For example, call `search_package_advisories` with `{"ecosystem":"npm","name":"cross-spawn","version":"7.0.4"}`. Pass a returned `next_page_token` as `page_token` with the same input if more OSV results are needed.
 2. Use a returned ID with `read_software_advisory`. For example, `{"id":"GHSA-3xgq-45jj-v275"}` retrieves that advisory record. Check its reported version ranges, source, and reference types.
 3. If a reference identifies a public pull request, use `get_github_issue_metadata` with its repository and number and `include_merge_details: true`. Use `get_github_tag_commit_lineage` with the exact tag and verified full SHA.
-4. Call `get_package_metadata` for the exact registry version with `include_artifact_metadata: true` to inspect the registry-declared archive link and digest. Check the archive separately if byte integrity matters.
+4. Call `get_package_metadata` for the exact registry version with `include_artifact_metadata: true` to inspect the registry-declared archive link and digest. For byte integrity, pass the file name from that result as `verify_artifact_filename`. For example, use `{"ecosystem":"npm","name":"cross-spawn","version":"7.0.5","verify_artifact_filename":"cross-spawn-7.0.5.tgz"}`. Use the reported verification status as evidence for the observed archive.
 
 An empty search covers this OSV query. It supplies no safety verdict. Related advisory IDs can describe the same issue. Git ancestry, a registry digest, and completed remediation each require their own evidence. See [OSV coverage](docs/providers.md#software-advisories).
 

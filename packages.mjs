@@ -1,4 +1,5 @@
-import {getJson, pace, ReaderError, safeUrl} from './network.mjs';
+import {createHash} from 'node:crypto';
+import {getBytes, getJson, pace, ReaderError, safeUrl} from './network.mjs';
 
 const registries = {
   npm:{name:/^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/i,schedule:pace(1100)},
@@ -108,11 +109,11 @@ function hexDigest(value,bytes) {
   return typeof value==='string'&&value.length===bytes*2&&/^[a-f0-9]+$/i.test(value)?value.toLowerCase():null;
 }
 
-function npmIntegrity(value) {
+function npmIntegrity(value,maxTokens=8) {
   if(typeof value!=='string'||value.length>2048)return [];
   const byteLengths={sha1:20,sha256:32,sha384:48,sha512:64};
   const found=[];
-  for(const token of value.trim().split(/\s+/).slice(0,8)){
+  for(const token of value.trim().split(/\s+/).slice(0,maxTokens)){
     const match=/^(sha1|sha256|sha384|sha512)-([a-z0-9+/]+={0,2})$/i.exec(token);
     if(!match)continue;
     const algorithm=match[1].toLowerCase(),encoded=match[2],bytes=byteLengths[algorithm];
@@ -167,6 +168,14 @@ function declaredPypiDigests(digests) {
   return result;
 }
 
+function pypiArtifact(entry) {
+  const filename=fileName(entry?.filename);
+  return {filename,artifact_type:bounded(entry?.packagetype),
+    archive_url:pypiArchiveUrl(entry?.url,filename),uploaded_at:timestamp(entry?.upload_time_iso_8601),
+    archive_size_bytes:nonnegativeInteger(entry?.size),unpacked_size_bytes:null,file_count:null,
+    declared_digests:declaredPypiDigests(entry?.digests)};
+}
+
 function npmAttestationReference(value) {
   if(!value||typeof value!=='object'||Array.isArray(value))return null;
   const parsed=officialUrl(value.url,'registry.npmjs.org');
@@ -201,14 +210,7 @@ function artifactMetadata(ecosystem,data,registryUrl,publishedAt) {
     artifactCount=files?.length??null;
     if(files){
       truncated=files.length>maxArtifacts;
-      for(const entry of files.slice(0,maxArtifacts)){
-        const filename=fileName(entry?.filename);
-        const digests=declaredPypiDigests(entry?.digests);
-        artifacts.push({filename,artifact_type:bounded(entry?.packagetype),
-          archive_url:pypiArchiveUrl(entry?.url,filename),uploaded_at:timestamp(entry?.upload_time_iso_8601),
-          archive_size_bytes:nonnegativeInteger(entry?.size),unpacked_size_bytes:null,file_count:null,
-          declared_digests:digests});
-      }
+      artifacts.push(...files.slice(0,maxArtifacts).map(pypiArtifact));
     }
   }else{
     artifactCount=1;
@@ -232,12 +234,52 @@ function artifactMetadata(ecosystem,data,registryUrl,publishedAt) {
     ...(ecosystem==='npm'?{attestation_reference:attestationReference,declared_git_head:gitHead}:{})};
 }
 
-export async function getPackageMetadata(input={},json=getJson) {
+async function verifyArtifact({filename,artifacts,data,ecosystem,name,version,signal},bytes) {
+  const provenance={filename,scope:'registry_archive_bytes'};
+  const unavailable=reason=>({...provenance,retrieved_at:new Date().toISOString(),
+    status:'unavailable',reason,archive_bytes_fetched:false});
+  const candidates=ecosystem==='pypi'&&Array.isArray(data.urls)?
+    data.urls.filter(file=>file?.filename===filename).map(pypiArtifact):
+    artifacts.filter(artifact=>artifact.filename===filename);
+  if(candidates.length!==1)return unavailable(candidates.length?'ambiguous_file':'file_not_listed');
+  const [artifact]=candidates;
+  if(!artifact.archive_url)return unavailable('official_url_unavailable');
+  const digests=ecosystem==='npm'?npmIntegrity(data.dist?.integrity,Infinity):artifact.declared_digests;
+  const algorithm=['sha512','sha384','sha256'].find(a=>digests.some(digest=>digest.algorithm===a));
+  if(!algorithm)return unavailable('strong_digest_unavailable');
+  const expected=digests.find(digest=>digest.algorithm===algorithm);
+  if(digests.some(digest=>digest.algorithm===algorithm&&digest.value!==expected.value)){
+    return unavailable('conflicting_declared_digests');
+  }
+  const endpoint=ecosystem==='crates.io'?
+    'https://static.crates.io/crates/'+encodeURIComponent(name)+'/'+encodeURIComponent(name+'-'+version+'.crate'):
+    artifact.archive_url;
+  const source={...provenance,source_url:endpoint,expected_digest:expected};
+  try {
+    const request=()=>bytes(new URL(endpoint),{signal,userAgent,accept:'application/octet-stream'});
+    const response=await (bytes===getBytes?registries[ecosystem].schedule(signal,request):request());
+    if(response.status!==200||!Buffer.isBuffer(response.body)){
+      throw new ReaderError('invalid_upstream_response','The official archive endpoint returned an unexpected response.');
+    }
+    const observed=createHash(algorithm).update(response.body).digest(expected.encoding);
+    const sizeMatches=artifact.archive_size_bytes===null?null:artifact.archive_size_bytes===response.body.length;
+    return {...source,retrieved_at:new Date().toISOString(),
+      status:observed===expected.value&&sizeMatches!==false?'match':'mismatch',
+      observed_digest:{algorithm,encoding:expected.encoding,value:observed},
+      byte_count:response.body.length,declared_size_matches:sizeMatches,archive_bytes_fetched:true};
+  } catch(error){
+    if(!(error instanceof ReaderError))throw error;
+    return {...source,retrieved_at:new Date().toISOString(),status:'error',archive_bytes_fetched:false,
+      error:{kind:error.kind,...(error.upstreamStatus?{upstream_status:error.upstreamStatus}:{})}};
+  }
+}
+
+export async function getPackageMetadata(input={},json=getJson,bytes=getBytes) {
   const {ecosystem,name,version}=validatePackageCoordinates(input);
-  const include_npm_publication_time=input.include_npm_publication_time===undefined?false:input.include_npm_publication_time;
-  const include_artifact_metadata=input.include_artifact_metadata===undefined?false:input.include_artifact_metadata;
+  const {include_npm_publication_time=false,include_artifact_metadata=false,verify_artifact_filename}=input;
   if(typeof include_npm_publication_time!=='boolean'||(include_npm_publication_time&&ecosystem!=='npm')||
-    typeof include_artifact_metadata!=='boolean')throw invalid();
+    typeof include_artifact_metadata!=='boolean'||(verify_artifact_filename!==undefined&&
+    (!fileName(verify_artifact_filename)||verify_artifact_filename==='.'||verify_artifact_filename==='..')))throw invalid();
   const url=requestUrl(ecosystem,name,version);
   const signal=AbortSignal.timeout(15_000);
   const read=target=>{
@@ -277,11 +319,16 @@ export async function getPackageMetadata(input={},json=getJson) {
     deprecated:result.deprecated??null,
     yanked:typeof result.yanked==='boolean'?result.yanked:null,
   };
-  const artifacts=include_artifact_metadata?artifactMetadata(ecosystem,data,url.href,publishedAt):null;
-  const partial=(publication&&publication.status!=='ok')||(artifacts&&artifacts.status!=='ok');
+  const artifacts=(include_artifact_metadata||verify_artifact_filename!==undefined)?artifactMetadata(ecosystem,data,url.href,publishedAt):null;
+  const verification=verify_artifact_filename===undefined?null:await verifyArtifact({
+    filename:verify_artifact_filename,artifacts:artifacts.artifacts,data,ecosystem,name:result.name,version:result.version,signal,
+  },bytes);
+  if(verification?.archive_bytes_fetched)artifacts.archive_bytes_fetched=true;
+  const partial=(publication&&publication.status!=='ok')||(artifacts&&artifacts.status!=='ok')||
+    (verification&&verification.status!=='match');
   return {status:partial?'partial':'ok',ecosystem,name:result.name,version:result.version,
     source_url:sourceUrl(ecosystem,result.name,result.version),registry_url:url.href,
     retrieved_at:new Date().toISOString(),...fields,...(publication?{publication}:{}),
-    ...(artifacts?{artifact_metadata:artifacts}:{}),
+    ...(artifacts?{artifact_metadata:artifacts}:{}),...(verification?{artifact_verification:verification}:{}),
     missing_fields:Object.keys(fields).filter(field=>fields[field]===null)};
 }
