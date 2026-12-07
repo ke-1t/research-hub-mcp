@@ -346,11 +346,33 @@ function lineageError(error) {
   return {kind:error.kind,...(error.upstreamStatus?{upstream_status:error.upstreamStatus}:{})};
 }
 
-export async function getGithubTagCommitLineage({repository,tag,commit_sha},fetchJson=getJson) {
+async function publishedTagRelease(identity,tag,signal,fetchJson) {
+  const encoded=encodeURIComponent(tag);
+  const url=new URL(`${identity.apiUrl}/releases/tags/${encoded}`);
+  try {
+    const data=await requestJson(url,signal,fetchJson);
+    if(!Number.isSafeInteger(data?.id)||data.id<1||typeof data.prerelease!=='boolean'||
+      typeof data.draft!=='boolean')throw malformed();
+    const webPrefix=`https://github.com/${identity.repository}/releases/tag/`;
+    if(data.tag_name!==tag||data.url!==`${identity.apiUrl}/releases/${data.id}`||
+      ![webPrefix+encoded,webPrefix+encodedPath(tag)].includes(data.html_url))throw identityMismatch();
+    if(data.draft)throw new ReaderError('upstream_denied','GitHub did not return a published release.');
+    return {status:'published',release_id:data.id,tag,published_at:sourceDate(data.published_at),
+      prerelease:data.prerelease,source_url:data.html_url,api_url:url.href};
+  } catch(error) {
+    if(!(error instanceof ReaderError))throw error;
+    if(error.kind==='not_found')return {status:'not_found',api_url:url.href};
+    return {status:'unavailable',api_url:url.href,error:lineageError(error)};
+  }
+}
+
+export async function getGithubTagCommitLineage({repository,tag,commit_sha,include_release_metadata=false},fetchJson=getJson) {
   const identity=repositoryIdentity(repository);
   const exactTag=exactTagName(tag);
   if(typeof commit_sha!=='string'||!gitShaPattern.test(commit_sha))
     throw new ReaderError('invalid_input','Use a full 40-character Git commit SHA.');
+  if(typeof include_release_metadata!=='boolean')
+    throw new ReaderError('invalid_input','Choose whether to include published GitHub release metadata.');
   const commitSha=commit_sha.toLowerCase();
   const started=performance.now();
   const signal=AbortSignal.timeout(15_000);
@@ -360,8 +382,13 @@ export async function getGithubTagCommitLineage({repository,tag,commit_sha},fetc
     tag:exactTag,commit_sha:commitSha,source_url:refUrl.href,
     repository_is_fork:typeof identity.repositoryIsFork==='boolean'?identity.repositoryIsFork:null,
     repository_parent:identity.repositoryParent??null};
-  const finish=(result)=>({...base,...result,retrieved_at:new Date().toISOString(),
-    duration_ms:+(performance.now()-started).toFixed(1)});
+  const finish=async result=>{
+    const release=include_release_metadata?await publishedTagRelease(identity,exactTag,signal,fetchJson):undefined;
+    const releaseUnavailable=release?.status==='unavailable'&&['ok','partial'].includes(result.status);
+    return {...base,...result,...(release?{release}:{}),
+      ...(releaseUnavailable?{status:'partial',partial_reasons:[...(result.partial_reasons??[]),'release_unavailable']}:{}),
+      retrieved_at:new Date().toISOString(),duration_ms:+(performance.now()-started).toFixed(1)};
+  };
   let reference;
   try {
     reference=readTagReference(await requestJson(refUrl,signal,fetchJson),identity,exactTag);

@@ -10,7 +10,7 @@ Research Hub MCP is a local, read-only stdio server for public feeds, GitHub iss
 | `search_hacker_news` | One relevance-ranked page of stories or comments from Algolia HN Search. |
 | `search_github_issues` | One bounded page of issue or pull request metadata from one explicitly named public GitHub repository. |
 | `get_github_issue_metadata` | Metadata for one public issue or pull request by repository and number. |
-| `get_github_tag_commit_lineage` | Exact public tag target and Git ancestry for one full commit SHA. |
+| `get_github_tag_commit_lineage` | Exact public tag target and commit ancestry, with optional published GitHub release metadata. |
 | `read_bluesky_post` | One public post and a bounded reply tree from Bluesky's public AppView. Media and quotes are references. |
 | `read_bluesky_quotes` | One page of public posts that quote a known Bluesky post, with a continuation cursor when available. |
 | `read_bluesky_author_feed` | One page of original public posts by a Bluesky handle or DID, with an optional continuation cursor. |
