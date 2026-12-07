@@ -118,9 +118,8 @@ function errorResult(error) {
   return {provider:'wikipedia',status:'error',retrieved_at:now(),error:failure(error)};
 }
 
-async function requestJson(url,json) {
-  const signal=AbortSignal.timeout(timeoutMs);
-  const request=()=>json(url,{signal,userAgent});
+async function requestJson(url,json,{signal=AbortSignal.timeout(timeoutMs),mapRedirect}={}) {
+  const request=()=>json(url,{signal,userAgent,mapRedirect});
   return json===getJson?schedule(signal,request):request();
 }
 
@@ -178,6 +177,29 @@ function leadExcerpt(html,page,host){
       article_url:page.source_url,contributors_url:history.href,license:page.license}};
 }
 
+const titleIdentity=key=>key.normalize('NFC').replace(/^./u,initial=>initial.toUpperCase());
+
+function titleNormalizationTarget(url,route,originalKey,status,location) {
+  if(status!==301||typeof location!=='string'||location.length>2048)return null;
+  try{
+    const target=new URL(location,url);
+    const prefix=apiPath+'/page/';
+    const suffix='/'+route;
+    if(target.origin!==url.origin||target.username||target.password||target.hash||
+        (target.search&&target.search!==url.search)||
+        !target.pathname.startsWith(prefix)||!target.pathname.endsWith(suffix))return null;
+    const segment=target.pathname.slice(prefix.length,-suffix.length);
+    if(!segment||segment.includes('/'))return null;
+    const requestedKey=canonicalPageKey(decodeURIComponent(segment));
+    if(!requestedKey||!cleanSearchInput(requestedKey,500)||requestedKey.includes('#')||
+        titleIdentity(requestedKey)!==titleIdentity(originalKey))return null;
+    const canonical=new URL(prefix+encodeURIComponent(requestedKey)+suffix,url);
+    canonical.search=url.search;
+    if(canonical.href===url.href)return null;
+    return {url:canonical,key:requestedKey};
+  }catch{return null;}
+}
+
 export async function readWikipediaPage(input={},json=getJson) {
   try {
     const {title,language='en',include_excerpt=false}=input??{};
@@ -185,10 +207,24 @@ export async function readWikipediaPage(input={},json=getJson) {
     const pageTitle=cleanSearchInput(title,255);
     if(!host||!pageTitle||pageTitle.includes('#')||typeof include_excerpt!=='boolean'||typeof json!=='function')throw invalidInput();
     const route=include_excerpt?'with_html':'bare';
-    const requestedKey=canonicalPageKey(pageTitle);
+    let requestedKey=canonicalPageKey(pageTitle);
     if(!requestedKey)throw invalidInput();
     const url=new URL(`https://${host}${apiPath}/page/${encodeURIComponent(requestedKey)}/${route}`);
-    const data=await requestJson(url,json);
+    if(include_excerpt)url.searchParams.set('redirect','no');
+    const signal=AbortSignal.timeout(timeoutMs);
+    let target;
+    const normalizationRedirect=new ReaderError('invalid_upstream_response','Wikipedia normalized the page title.',301);
+    const mapRedirect=(status,location)=>{
+      target=titleNormalizationTarget(url,route,requestedKey,status,location);
+      return target?normalizationRedirect:new ReaderError('invalid_upstream_response',errorMessages.invalid_upstream_response,status);
+    };
+    let data;
+    try{data=await requestJson(url,json,{signal,mapRedirect});}
+    catch(error){
+      if(error!==normalizationRedirect)throw error;
+      requestedKey=target.key;
+      data=await requestJson(target.url,json,{signal});
+    }
     const page=pageMetadata(data,host);
     if(!page)throw malformed();
     if(canonicalPageKey(page.page_key)!==requestedKey){

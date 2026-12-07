@@ -184,8 +184,9 @@ export async function getBytes(url, {signal, accept, readBadRequest=false, decom
   }
 }
 
-export async function getJson(url, {mapBadRequest,...options} = {}) {
+export async function getJson(url, {mapBadRequest,mapRedirect,...options} = {}) {
   const response = await getBytes(url,{...options,readBadRequest:Boolean(mapBadRequest)});
+  if(response.location&&mapRedirect)throw mapRedirect(response.status,response.location);
   if (response.location || !response.body || !/^application\/(?:json|[\w.+-]+\+json)\b/i.test(response.type)) {
     if(response.status===400)checkStatus(response.status);
     throw new ReaderError('invalid_upstream_response','The source did not return JSON.');
