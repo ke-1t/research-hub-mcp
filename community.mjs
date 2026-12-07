@@ -189,7 +189,7 @@ async function verifyHnCommentPage(hits,{metadata,story_id,fetch,signal,indexRet
  return {...metadata,retrieved_at:new Date().toISOString(),index_retrieved_at:indexRetrievedAt,
    coverage:'comment_index_page',status:omitted_count?'partial':results.length?'ok':'empty',
    content_provider:'Hacker News Firebase API',paging_limited:pagingLimited,
-   index_results:hits.length,firebase_lookups:reads,omitted_count,unavailable,
+   index_results:hits.length,firebase_requests:reads,omitted_count,unavailable,
    ...(verification_error?{verification_error}:{}),truncated:metadata.truncated||omitted_count>0,results};
 }
 
