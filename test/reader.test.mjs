@@ -48,17 +48,25 @@ test('returns a queued deadline promptly while keeping the active provider reque
     events.push('finished');
   });
   await started.promise;
-  const expired=paced(signal.signal,()=>events.push('expired')).catch(error=>error.name);
+  const expired=paced(signal.signal,()=>events.push('expired')).catch(error=>error.kind??error.name);
   const next=paced(new AbortController().signal,()=>events.push('next'));
   try {
     signal.abort(new DOMException('deadline','TimeoutError'));
-    assert.equal(await Promise.race([expired,setImmediate('waiting')]),'TimeoutError');
+    assert.equal(await Promise.race([expired,setImmediate('waiting')]),'timeout');
     assert.deepEqual(events,['first']);
   } finally {
     active.resolve();
     await Promise.all([first,expired,next]);
   }
   assert.deepEqual(events,['first','finished','next']);
+});
+
+test('preserves explicit cancellation and classifies a provider deadline already expired',async()=>{
+  const paced=pace(0);
+  const canceled=new Error('caller stopped');
+  const run=()=>assert.fail('No provider call should start');
+  await assert.rejects(paced(AbortSignal.abort(canceled),run),error=>error===canceled);
+  await assert.rejects(paced(AbortSignal.abort(new DOMException('deadline','TimeoutError')),run),{kind:'timeout'});
 });
 
 test('rejects non-web, local, ambiguous and credential-bearing input', () => {

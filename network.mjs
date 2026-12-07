@@ -15,6 +15,8 @@ export class ReaderError extends Error {
 export function pace(interval, {waitAfterRequest=false,honorRateLimits=true}={}) {
   let tail=Promise.resolve(),nextAt=0,blockedUntil=0,blockedStatus,pending=0;
   return async (signal,request)=>{
+    const deadlineExpired=()=>signal.aborted&&signal.reason?.name==='TimeoutError';
+    if(deadlineExpired())throw timeoutError();
     signal.throwIfAborted();
     if(pending>=8)throw new ReaderError('busy','Too many requests are waiting for this provider.');
     pending++;
@@ -46,7 +48,11 @@ export function pace(interval, {waitAfterRequest=false,honorRateLimits=true}={})
     });
     // A canceled caller returns immediately, but its slot remains bounded until the queue reaches it.
     tail=task.catch(()=>{}).finally(()=>{pending--;});
-    return Promise.race([task,canceled]);
+    try{return await Promise.race([task,canceled]);}
+    catch(error){
+      if(deadlineExpired())throw timeoutError();
+      throw error;
+    }
   };
 }
 

@@ -29,6 +29,7 @@ Research Hub MCP is a local, read-only stdio server for public feeds, GitHub iss
 | `search_research_organizations` | ROR organization name search or exact lookup by ROR identifier. |
 | `search_earthquakes` | A bounded page of USGS catalog earthquake events for a UTC date range. |
 | `get_package_metadata` | Metadata for one exact public package version on npm, PyPI or crates.io. |
+| `read_software_advisory` | One exact public OSV advisory with reported package ranges and fix references. |
 
 The server needs a network connection when a tool runs. It reads the publisher page, feed or caption URL you supply, or sends the identifier or search terms to the provider listed for that tool. Supply material you are authorized to access and process. See [provider conditions and limits](docs/providers.md) before storing or sharing results.
 
@@ -176,6 +177,10 @@ Pass the publisher's direct WebVTT URL to `read_webvtt_captions`. It returns the
 ### Package versions
 
 Call `get_package_metadata` with an ecosystem, package name and the exact version from a lockfile or registry. The result identifies the official registry record and can include a declared license, runtime requirement, repository link and version status. Registry metadata alone does not establish code provenance or software safety. See [registry coverage](docs/providers.md#package-registries).
+
+### Software advisories
+
+Supply an exact OSV advisory ID to `read_software_advisory`. The result retains the index's affected ranges, dates, and available fix-commit references. Compare those ranges to the exact package version reported by your registry or lockfile. Advisory coverage and an individual fix do not establish that a package is safe. See [OSV coverage](docs/providers.md#software-advisories).
 
 ## Earthquake catalog
 

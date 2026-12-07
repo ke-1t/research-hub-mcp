@@ -7,6 +7,7 @@ import { readFeed } from './providers.mjs';
 import { discoverFeeds } from './feed-discovery.mjs';
 import { maxWebVttOffset, readWebVtt } from './webvtt.mjs';
 import { getYouTubeVideo } from './youtube.mjs';
+import { readSoftwareAdvisory } from './osv.mjs';
 import { getPackageMetadata } from './packages.mjs';
 import { readMastodonAccountFeed, readMastodonStatus, readMastodonTag } from './mastodon.mjs';
 import { readStackExchangeQuestion, searchStackExchangeQuestions } from './stackexchange.mjs';
@@ -36,6 +37,10 @@ const definitions = {
     description:'Read one exact public npm, PyPI or crates.io package version. Reports registry-declared metadata, source link and available version dates. Does not download packages or assess security.',
     schema:z.strictObject({ecosystem:z.enum(['npm','pypi','crates.io']),name:z.string().min(1).max(214),
       version:z.string().min(1).max(128)}),run:getPackageMetadata,
+  },
+  read_software_advisory: {
+    description:'Read one public OSV advisory by exact ID. Returns reported affected package ranges, dates and typed fix references. Does not infer whether a specific version is vulnerable or safe.',
+    schema:z.strictObject({id:z.string().min(1).max(120)}),run:readSoftwareAdvisory,
   },
   search_hacker_news: {
     description:'Find Hacker News stories or comments by Algolia relevance. Comment results are verified against Firebase. Use story_id to search within one thread and next_page to continue.',
