@@ -1,4 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises';
+import { debuglog } from 'node:util';
 import { lookup } from 'node:dns/promises';
 import { request } from 'node:https';
 import { gunzipSync, inflateSync } from 'node:zlib';
@@ -9,6 +10,14 @@ export class ReaderError extends Error {
     super(message);
     this.kind = kind;
     if (upstreamStatus) this.upstreamStatus = upstreamStatus;
+  }
+}
+
+const httpDebug=debuglog('http');
+const httpsDebug=debuglog('https');
+export function assertYouTubeKeyTransportSafe() {
+  if(httpDebug.enabled||httpsDebug.enabled){
+    throw new ReaderError('invalid_configuration','YouTube search is disabled while HTTP debug logging is enabled.');
   }
 }
 
@@ -187,7 +196,7 @@ export function decodeResponseBody(body,contentEncoding) {
 
 
 async function requestBytes(url,{signal,accept,readBadRequest=false,decompress=false,
-  userAgent='ResearchHubMCP/0.1 (public content reader)',jsonBody,returnRedirects=true}={}) {
+  userAgent='ResearchHubMCP/0.1 (public content reader)',jsonBody,returnRedirects=true,youtubeSearchKey}={}) {
   // Arbitrary destinations have additional provider restrictions in publicUrl.
   url = checkedHttpsUrl(url, nonPublicHosts);
   signal ??= AbortSignal.timeout(15_000);
@@ -196,6 +205,7 @@ async function requestBytes(url,{signal,accept,readBadRequest=false,decompress=f
     return await new Promise((resolve,reject)=>{
       const headers={Accept:accept ?? 'application/json','Accept-Encoding':decompress?'gzip, deflate':'identity',
         'User-Agent':userAgent,...(url.origin===githubApiOrigin?{'X-GitHub-Api-Version':'2026-03-10'}:{})};
+      if(youtubeSearchKey!==undefined)headers['x-goog-api-key']=youtubeSearchKey;
       if(jsonBody!==undefined){
         headers['Content-Type']='application/json';
         headers['Content-Length']=Buffer.byteLength(jsonBody);
@@ -216,7 +226,8 @@ async function requestBytes(url,{signal,accept,readBadRequest=false,decompress=f
             throw new ReaderError('upstream_error','OSV returned an unsuccessful HTTP status.',status);
           }
           const githubDenial=status===403&&url.origin===githubApiOrigin&&!githubRateHeader(res.headers);
-          if(!(readBadRequest&&status===400)&&!githubDenial)checkStatus(status,res.headers,url.origin);
+          const youtubeDenial=youtubeSearchKey!==undefined&&status===403;
+          if(!(readBadRequest&&status===400)&&!githubDenial&&!youtubeDenial)checkStatus(status,res.headers,url.origin);
           if (Number(res.headers['content-length']) > MAX_BYTES) throw new ReaderError('response_too_large','The source exceeded the response size limit.');
           const chunks = [];
           let length = 0;
@@ -249,6 +260,34 @@ async function requestBytes(url,{signal,accept,readBadRequest=false,decompress=f
 export async function getBytes(url, {signal, accept, readBadRequest=false, decompress=false,
   userAgent='ResearchHubMCP/0.1 (public content reader)'} = {}) {
   return requestBytes(url,{signal,accept,readBadRequest,decompress,userAgent});
+}
+
+export async function getYouTubeSearchData({query,limit=5,order='relevance',page_token},apiKey,send=requestBytes) {
+  assertYouTubeKeyTransportSafe();
+  const params={part:'snippet',type:'video',maxResults:String(limit),order,q:query};
+  if(page_token!==undefined)params.pageToken=page_token;
+  const url = new URL('https://youtube.googleapis.com/youtube/v3/search');
+  url.search = new URLSearchParams(params).toString();
+  const response = await send(url,{
+    signal:AbortSignal.timeout(15_000),accept:'application/json',readBadRequest:true,youtubeSearchKey:apiKey,
+  });
+  if (response.status===400 || response.status===403) {
+    let data;
+    try { data = decodeJsonResponse(response.body,response.type,'YouTube search'); }
+    catch {}
+    const errors = Array.isArray(data?.error?.errors) ? data.error.errors : [];
+    if (response.status===400 && errors.some(error=>['keyExpired','keyInvalid'].includes(error?.reason))) {
+      throw new ReaderError('upstream_denied','YouTube rejected the configured API key.',400);
+    }
+    if (response.status===403 && errors.some(error=>['quotaExceeded','rateLimitExceeded','dailyLimitExceeded','userRateLimitExceeded'].includes(error?.reason))) {
+      throw new ReaderError('rate_limited','YouTube reported a quota or rate limit.',403);
+    }
+    checkStatus(response.status);
+  }
+  if (response.status!==200 || response.location) {
+    throw new ReaderError('invalid_upstream_response','YouTube search returned an unusable response.');
+  }
+  return decodeJsonResponse(response.body,response.type,'YouTube search');
 }
 
 export function decodeJsonResponse(body, contentType, source='The source') {
