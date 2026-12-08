@@ -12,7 +12,7 @@ function essence(value) {
 function verificationPage(html) {
   const head = html.slice(0,65_536);
   return /(?:\/cdn-cgi\/challenge-platform|cf_chl_(?:opt|tk)|cf-browser-verification|px-captcha)/i.test(head) ||
-    /<(?:title|h1)\b[^>]*>\s*(?:just a moment|attention required|access denied|verify (?:that )?you are human|checking your browser|robot check|security check)\b/i.test(head);
+    /<(title|h1)\b[^>]*>\s*(?:just a moment|attention required|access denied|verify (?:that )?you are human(?: to continue)?|checking your browser(?: before accessing (?:this|the) (?:site|website))?|robot check|security check)[.!…]*\s*<\/\1\s*>/i.test(head);
 }
 
 function decodeHtml(body,type) {

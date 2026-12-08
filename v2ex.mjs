@@ -111,7 +111,7 @@ function topicRecord(raw,node){
   return {
     id,
     title:raw.title.trim().slice(0,300).toWellFormed(),
-    content:content===null?null:content.slice(0,maxTopicChars),
+    content:content===null?null:content.slice(0,maxTopicChars).toWellFormed(),
     content_truncated:content!==null&&content.length>maxTopicChars,
     reply_count:raw.replies??null,
     created_at:raw.created===undefined||raw.created===null?null:new Date(raw.created*1000).toISOString(),

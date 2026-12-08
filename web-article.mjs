@@ -1,5 +1,5 @@
 import { parseDocument } from 'htmlparser2';
-import { ReaderError } from './network.mjs';
+import { ReaderError, safeUrl } from './network.mjs';
 import { fetchPublicHtml } from './public-html.mjs';
 
 const excluded = new Set(['aside','button','dialog','footer','form','head','iframe','nav','noscript','script','style','template']);
@@ -31,9 +31,10 @@ function hidden(node) {
 
 function textOf(root) {
   const parts = [];
-  for (const {node} of visibleNodes(root,hidden)) {
+  for (const {node,closing} of visibleNodes(root,hidden)) {
     if (node.type==='text') parts.push(node.data);
     else if (blocks.has(node.name)) parts.push('\n');
+    else if (closing && (node.name==='td' || node.name==='th')) parts.push(' ');
   }
   return parts.join('').replace(/[^\S\n]+/g,' ').replace(/ *\n[ \n]*/g,'\n').trim();
 }
@@ -51,7 +52,19 @@ function observedDate(values) {
   return distinct.size===1 ? [...distinct][0] : null;
 }
 
-function articleMetadata(document) {
+function profileReference(value,pageUrl) {
+  const safe = safeUrl(value,pageUrl);
+  if (!safe) return null;
+  const {hash} = new URL(value,pageUrl);
+  // Keep document anchors for author identity while excluding parameter-like fragments.
+  try {
+    const anchor = decodeURIComponent(hash.slice(1));
+    if (/^[\p{L}\p{N}._:-]{1,96}$/u.test(anchor)) return safe+'#'+encodeURIComponent(anchor);
+  } catch { /* An invalid encoding is not an identity anchor. */ }
+  return safe;
+}
+
+function articleMetadata(document,pageUrl) {
   const head = document.children.find(node=>node.name==='html')?.children.find(node=>node.name==='head') ??
     document.children.find(node=>node.name==='head');
   const metadata = new Map();
@@ -72,10 +85,20 @@ function articleMetadata(document) {
       get('robots').some(value=>/(?:^|[\s,])(?:nosnippet|max-snippet:\s*0)(?:$|[\s,])/i.test(value))) {
     throw new ReaderError('upstream_denied','The publisher identifies restricted article content.');
   }
+  const declared = [...get('author'),...get('article:author')];
+  const isReference = value => /^(?:[a-z][a-z0-9+.-]*:|\/)/i.test(value);
+  const declaredAuthors = [...new Set(declared.filter(value=>!isReference(value)))];
+  const authorUrls = [...new Set(declared.filter(isReference).map(value=>profileReference(value,pageUrl)).filter(Boolean))];
+  const retainedAuthors = declaredAuthors.slice(0,10);
+  const authors = retainedAuthors.map(name=>clip(name,300));
   return {
     page_type:get('og:type')[0]?.toLowerCase(),
     title:clip(get('og:title')[0] ?? title,300),
-    author:clip(get('author')[0] ?? get('article:author')[0],300),
+    author:authors[0] ?? null,
+    authors,
+    author_urls:authorUrls.slice(0,10),
+    author_urls_truncated:authorUrls.length>10,
+    authors_truncated:declaredAuthors.length>authors.length || retainedAuthors.some(name=>name.length>300),
     published_at:observedDate([...get('article:published_time'),...get('datepublished')]),
     updated_at:observedDate([...get('article:modified_time'),...get('datemodified')]),
   };
@@ -94,7 +117,7 @@ export async function readWebArticle({url,max_chars=6000}, fetchBytes, signal) {
       throw new ReaderError('upstream_denied','The publisher identifies restricted article content.');
     }
   }
-  const {page_type,...metadata} = articleMetadata(document);
+  const {page_type,...metadata} = articleMetadata(document,pageUrl);
   const articles = [];
   const bodies = [];
   const mains = [];

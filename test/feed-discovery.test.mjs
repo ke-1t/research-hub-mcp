@@ -84,6 +84,9 @@ test('stops on verification pages, unsupported HTML and access errors',async()=>
   await assert.rejects(discoverFeeds('https://example.org/page',async()=>html(
     '<html><head><title>Just a moment...</title><script src="/cdn-cgi/challenge-platform"></script></head></html>')),
     {kind:'verification_required'});
+  await assert.rejects(discoverFeeds('https://example.org/page',async()=>html(
+    '<title>Checking your browser before accessing this site</title>')),
+    {kind:'verification_required'});
   await assert.rejects(discoverFeeds('https://example.org/page',async()=>({
     status:202,type:'text/html',body:Buffer.from('<html><head><title>Access denied</title></head></html>'),
   })),{kind:'verification_required'});
