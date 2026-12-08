@@ -1,6 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { lookup } from 'node:dns/promises';
 import { request } from 'node:https';
+import { debuglog } from 'node:util';
 import { gunzipSync, inflateSync } from 'node:zlib';
 import ipaddr from 'ipaddr.js';
 
@@ -187,7 +188,7 @@ export function decodeResponseBody(body,contentEncoding) {
 
 
 async function requestBytes(url,{signal,accept,readBadRequest=false,decompress=false,
-  userAgent='ResearchHubMCP/0.1 (public content reader)',jsonBody,returnRedirects=true}={}) {
+  userAgent='ResearchHubMCP/0.1 (public content reader)',jsonBody,returnRedirects=true,youtubeCaptionToken}={}) {
   // Arbitrary destinations have additional provider restrictions in publicUrl.
   url = checkedHttpsUrl(url, nonPublicHosts);
   signal ??= AbortSignal.timeout(15_000);
@@ -196,6 +197,7 @@ async function requestBytes(url,{signal,accept,readBadRequest=false,decompress=f
     return await new Promise((resolve,reject)=>{
       const headers={Accept:accept ?? 'application/json','Accept-Encoding':decompress?'gzip, deflate':'identity',
         'User-Agent':userAgent,...(url.origin===githubApiOrigin?{'X-GitHub-Api-Version':'2026-03-10'}:{})};
+      if(youtubeCaptionToken!==undefined)headers.Authorization='Bearer '+youtubeCaptionToken;
       if(jsonBody!==undefined){
         headers['Content-Type']='application/json';
         headers['Content-Length']=Buffer.byteLength(jsonBody);
@@ -249,6 +251,28 @@ async function requestBytes(url,{signal,accept,readBadRequest=false,decompress=f
 export async function getBytes(url, {signal, accept, readBadRequest=false, decompress=false,
   userAgent='ResearchHubMCP/0.1 (public content reader)'} = {}) {
   return requestBytes(url,{signal,accept,readBadRequest,decompress,userAgent});
+}
+
+export async function getYouTubeCaptionBytes({videoId,trackId,signal},token=process.env.RESEARCH_HUB_YOUTUBE_CAPTIONS_ACCESS_TOKEN) {
+  if (!token) throw new ReaderError('not_configured','An authorized YouTube captions OAuth access token is required.');
+  if (!/^[A-Za-z0-9._~+/-]{1,2048}={0,2}$/.test(token) || debuglog('http').enabled || debuglog('https').enabled) {
+    throw new ReaderError('invalid_configuration','Configure a valid caption token and disable Node HTTP debug logging.');
+  }
+  if (!/^[A-Za-z0-9_-]{11}$/.test(videoId) || (trackId!==undefined && !/^[A-Za-z0-9_-]{1,160}$/.test(trackId))) {
+    throw new ReaderError('invalid_input','Use an exact YouTube video and caption track ID.');
+  }
+  const url = new URL('https://youtube.googleapis.com/youtube/v3/captions');
+  if (trackId===undefined) url.search = new URLSearchParams({part:'id,snippet',videoId});
+  else {
+    url.pathname += '/'+trackId;
+    url.searchParams.set('tfmt','vtt');
+  }
+  const accept = trackId===undefined ? 'application/json' : 'text/vtt, application/octet-stream';
+  const response = await requestBytes(url,{signal,accept,youtubeCaptionToken:token});
+  if (response.status!==200 || response.location || !response.body) {
+    throw new ReaderError('invalid_upstream_response','YouTube did not return a usable authorized caption response.');
+  }
+  return {response,url};
 }
 
 export function decodeJsonResponse(body, contentType, source='The source') {

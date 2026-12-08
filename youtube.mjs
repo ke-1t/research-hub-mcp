@@ -7,7 +7,7 @@ const privacyEmbed = 'https://www.youtube-nocookie.com';
 const invalid = () => new ReaderError('invalid_input','Use a YouTube watch, Shorts, embed or short URL, or an 11-character video ID.');
 const bad = () => new ReaderError('invalid_upstream_response','YouTube returned unexpected embed metadata.');
 
-function parseVideoId(value) {
+export function parseVideoId(value) {
   if(videoId.test(value))return value;
   let url;
   try{url=new URL(value);}catch{throw invalid();}
