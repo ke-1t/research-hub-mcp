@@ -77,7 +77,8 @@ export async function searchV2exRecentTopics({query,limit=5}, fetch=getJson) {
 
 export async function readV2exLegacyTopic({topic,limit=5}, fetch=getJson) {
   const id = topicId(topic);
-  const signal = AbortSignal.timeout(40_000);
+  // Allow for a previous lookup and for the spacing between topic and replies.
+  const signal = AbortSignal.timeout(75_000);
   const topics = await rows('topics/show',{id},fetch,signal);
   if (!topics.length) throw new ReaderError('not_found','V2EX did not return this topic.');
   if (topics.length!==1 || rowId(topics[0])!==id) throw malformed();
