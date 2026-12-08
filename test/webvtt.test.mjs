@@ -14,7 +14,7 @@ test('pages publisher VTT in order with millisecond timestamps and a revision',a
   const calls=[];
   const options={bytes:async (request,{accept,signal})=>{
     calls.push(request.href);
-    assert.equal(accept,'text/vtt');
+    assert.equal(accept,'text/vtt, text/plain;q=0.8');
     assert.ok(signal instanceof AbortSignal);
     return request.href===url?{location:'/track.vtt'}:bytesOf(track);
   }};
@@ -75,4 +75,24 @@ test('accepts a descriptive header and NOTE cue ID, retaining ruby base text',as
   assert.equal(out.status,'ok');
   assert.equal(out.skipped_blocks,0);
   assert.deepEqual(out.cues,[{start_ms:1000,end_ms:2000,text:'漢字を読む',text_truncated:false}]);
+});
+
+test('reads a valid .vtt file labeled as plain text while requiring a direct caption path',async()=>{
+  const plain=content=>({bytes:async()=>bytesOf(content,'text/plain; charset=UTF-8')});
+  const result=await readWebVtt({url,limit:1},plain(track));
+  assert.equal(result.cues_observed,2);
+  assert.equal(result.next_offset,1);
+  assert.equal(result.cues.length,1);
+  const continuation={url,limit:1,offset:result.next_offset,track_revision:result.track_revision};
+  const page=await readWebVtt(continuation,plain(track));
+  assert.equal(page.cues[0].start_ms,2700);
+  assert.equal(page.next_offset,null);
+  assert.equal(page.track_revision,result.track_revision);
+  await assert.rejects(readWebVtt(continuation,plain(track.replace('Another line','Updated line'))),
+    {kind:'track_changed'});
+  await assert.rejects(readWebVtt({url},{bytes:async()=>({type:'text/plain',body:Buffer.from([0xff])})}),
+    {kind:'invalid_upstream_response'});
+  await assert.rejects(readWebVtt({url:'https://captions.example.org/download'},plain(track)),
+    {kind:'invalid_upstream_response'});
+  await assert.rejects(readWebVtt({url},plain('An ordinary text file.')),{kind:'invalid_upstream_response'});
 });
