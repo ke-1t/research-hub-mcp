@@ -17,11 +17,13 @@ test('stdio registers all public tools with bounded schemas', async () => {
     assert.equal(client.getServerVersion().version,manifest.version);
     const {tools}=await client.listTools();
     assert.deepEqual(tools.map(tool=>tool.name).sort(),
-      ['discover_web_feeds','get_github_issue_metadata','get_github_tag_commit_lineage','get_package_metadata','get_paper','get_youtube_video','read_bluesky_author_feed','read_bluesky_post','read_bluesky_quotes','read_hacker_news','read_mastodon_account_feed','read_mastodon_status','read_mastodon_tag','read_paper','read_rss_feed','read_software_advisory','read_stack_exchange_question','read_webvtt_captions','read_wikidata_entity','read_wikimedia_commons_file','read_wikipedia_page','search_bluesky_actors','search_earthquakes','search_github_issues','search_hacker_news','search_package_advisories','search_papers','search_research_organizations','search_stack_exchange_questions','search_wikipedia']);
+      ['discover_web_feeds','get_github_issue_metadata','get_github_tag_commit_lineage','get_package_metadata','get_paper','get_youtube_video','list_v2ex_topics','read_bluesky_author_feed','read_bluesky_post','read_bluesky_quotes','read_hacker_news','read_mastodon_account_feed','read_mastodon_status','read_mastodon_tag','read_paper','read_rss_feed','read_software_advisory','read_stack_exchange_question','read_v2ex_topic','read_web_article','read_webvtt_captions','read_wikidata_entity','read_wikimedia_commons_file','read_wikipedia_page','search_bluesky_actors','search_bluesky_posts','search_earthquakes','search_github_issues','search_hacker_news','search_package_advisories','search_papers','search_research_organizations','search_stack_exchange_questions','search_v2ex_recent_topics','search_wikipedia','transcribe_local_audio_sample']);
     const expected={
       get_package_metadata:{required:['ecosystem','name','version'],properties:['ecosystem','include_artifact_metadata','include_npm_publication_time','name','verify_artifact_filename','version']},
       search_package_advisories:{required:['ecosystem','name','version'],properties:['ecosystem','name','page_token','version']},
       read_software_advisory:{required:'id',properties:['id']},
+      read_web_article:{required:'url',properties:['max_chars','url'],max_chars:[100,12000]},
+      transcribe_local_audio_sample:{required:'file',properties:['file','language']},
       discover_web_feeds:{required:'url',properties:['url']},
       read_bluesky_author_feed:{required:'actor',properties:['actor','cursor','limit'],limit:[1,10]},
       search_bluesky_actors:{required:'query',properties:['limit','query'],limit:[1,10]},
@@ -29,6 +31,10 @@ test('stdio registers all public tools with bounded schemas', async () => {
       read_bluesky_post:{required:'post',properties:['depth','limit','post'],limit:[0,20],depth:[1,3]},
       read_hacker_news:{required:'item',properties:['depth','item','limit'],limit:[0,20],depth:[1,3]},
       read_webvtt_captions:{required:'url',properties:['limit','offset','track_revision','url'],limit:[1,10],offset:[0,50000]},
+      search_bluesky_posts:{required:'query',properties:['limit','query'],limit:[1,10]},
+      list_v2ex_topics:{properties:['feed','limit'],limit:[1,10]},
+      search_v2ex_recent_topics:{required:'query',properties:['limit','query'],limit:[1,10]},
+      read_v2ex_topic:{required:'topic',properties:['limit','topic'],limit:[1,10]},
       read_mastodon_status:{required:'url',properties:['limit','url'],limit:[0,20]},
       read_mastodon_account_feed:{properties:['acct','cursor','exclude_replies','instance_url','limit','profile_url'],limit:[1,10]},
       read_mastodon_tag:{required:['instance_url','hashtag'],properties:['hashtag','instance_url','limit'],limit:[1,10]},
@@ -79,6 +85,8 @@ test('stdio registers all public tools with bounded schemas', async () => {
       ['read_bluesky_author_feed',{actor:'fixture.example.org',cursor:'invalid'}],
       ['search_bluesky_actors',{query:'   '}],
       ['read_bluesky_post',{post:'https://example.org/profile/example/post/42'}],
+      ['read_v2ex_topic',{topic:'https://example.org/t/42'}],
+      ['search_bluesky_posts',{query:' ',limit:1}],
       ['read_bluesky_quotes',{post:'https://example.org/profile/example/post/42'}],
       ['read_bluesky_quotes',{post:'at://did:plc:fixture/app.bsky.feed.post/first',cursor:'bad\nvalue'}],
       ['read_hacker_news',{item:'https://example.org/item?id=42'}],
@@ -97,6 +105,7 @@ test('stdio registers all public tools with bounded schemas', async () => {
       ['search_earthquakes',{start_date:'2025-02-29',end_date:'2025-03-01'}],
       ['search_earthquakes',{start_date:'2025-01-01',end_date:'2025-02-01'}],
       ['discover_web_feeds',{url:'https://localhost/page'}],
+      ['read_web_article',{url:'https://localhost/page'}],
       ['read_rss_feed',{url:'https://example.org/feed',limit:11}],
       ['read_webvtt_captions',{url:'https://youtu.be/example'}],
       ['read_webvtt_captions',{url:'https://example.org/track.vtt',offset:1}],
