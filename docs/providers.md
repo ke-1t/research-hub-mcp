@@ -20,6 +20,20 @@ Use this server for individual, authorized lookups. Public access does not grant
 | Wikimedia | Wikipedia REST/Action API, the Wikidata API and the Wikimedia Commons Action API, with an identified User-Agent. | Wikipedia pages and excerpts, Wikidata labels and sitelinks, and the claimed rights metadata for one exact Commons file. |
 | Wikidata | Exact QID and bounded language and site selectors sent to the official Wikidata Action API. | Structured labels, descriptions and sitelink titles with version provenance and CC0 metadata. |
 
+## Optional authenticated readers
+
+The five adapters below ship as source code. Each installation must supply its own credentials and meet the provider's approved use, attribution, retention, and client data-handling conditions. The server keeps these results in memory for the request and sends them to the connected MCP client. Confirm the client's retention and onward use before enabling an adapter.
+
+| Tool | Credential or scope | Verified coverage |
+| --- | --- | --- |
+| `search_youtube` | YouTube Data API key approved for this client | Contract fixtures and a credential-free stdio call |
+| `read_youtube_authorized_captions` | Authorized YouTube OAuth token and video edit rights | Contract fixtures and a credential-free stdio call |
+| `read_v2ex_node_topics` | V2EX API v2 PAT | Contract fixtures and a credential-free stdio call |
+| `read_bilibili_authorized_archive` | Dedicated Open Platform app, creator authorization for `ARC_BASE`, and applicable written permission | Contract fixtures and a credential-free stdio call |
+| `search_x_recent_post_links` | Approved X app-only bearer token and API access | Contract fixtures and a credential-free stdio call |
+
+Each tool is discoverable in MCP before configuration and reports `not_configured` when credentials are absent. Authenticated live responses for these five adapters have not been verified. The existing anonymous readers use their own routes.
+
 ## X recent post links
 
 `search_x_recent_post_links` makes one request to `https://api.x.com/2/tweets/search/recent` and returns up to 10 public post IDs and links to open on X. Withheld posts are omitted. The tool keeps no cache, discards post text and other response fields, and does not request Article data, media, or another page. If X reports errors alongside usable links, the result is marked partial. An empty result describes only that page's visible IDs.

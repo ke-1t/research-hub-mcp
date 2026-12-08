@@ -13,10 +13,17 @@ export class ReaderError extends Error {
   }
 }
 
-const httpDebug=debuglog('http');
-const httpsDebug=debuglog('https');
+const providerDebugNamespaces=['http','https','fetch','undici'];
+const providerDebugLoggers=providerDebugNamespaces.map(name=>debuglog(name));
+
+export function providerDebugLoggingEnabled(env=process.env) {
+  if(providerDebugLoggers.some(logger=>logger.enabled))return true;
+  return [env.NODE_DEBUG,env.NODE_DEBUG_NATIVE].some(value=>
+    typeof value==='string'&&value.toLowerCase().split(/[\s,]+/).some(namespace=>
+      namespace==='*'||namespace==='all'||providerDebugNamespaces.includes(namespace)));
+}
 export function assertYouTubeKeyTransportSafe() {
-  if(httpDebug.enabled||httpsDebug.enabled){
+  if(providerDebugLoggingEnabled()){
     throw new ReaderError('invalid_configuration','YouTube search is disabled while HTTP debug logging is enabled.');
   }
 }
@@ -269,7 +276,7 @@ async function requestBytes(url,{signal,accept,readBadRequest=false,decompress=f
 export async function getBytes(url, {signal, accept, readBadRequest=false, decompress=false,
   userAgent='ResearchHubMCP/0.1 (public content reader)',bearerToken} = {}) {
   if(bearerToken!==undefined){
-    if(debuglog('http').enabled||debuglog('https').enabled){
+    if(providerDebugLoggingEnabled()){
       throw new ReaderError('invalid_configuration','Authenticated requests are disabled while Node HTTP debug logging is enabled.');
     }
     if(!isAllowedV2exBearerTarget(url)){
@@ -312,7 +319,7 @@ export async function getYouTubeSearchData({query,limit=5,order='relevance',page
 
 export async function getYouTubeCaptionBytes({videoId,trackId,signal},token=process.env.RESEARCH_HUB_YOUTUBE_CAPTIONS_ACCESS_TOKEN) {
   if (!token) throw new ReaderError('not_configured','An authorized YouTube captions OAuth access token is required.');
-  if (!/^[A-Za-z0-9._~+/-]{1,2048}={0,2}$/.test(token) || debuglog('http').enabled || debuglog('https').enabled) {
+  if (!/^[A-Za-z0-9._~+/-]{1,2048}={0,2}$/.test(token) || providerDebugLoggingEnabled()) {
     throw new ReaderError('invalid_configuration','Configure a valid caption token and disable Node HTTP debug logging.');
   }
   if (!/^[A-Za-z0-9_-]{11}$/.test(videoId) || (trackId!==undefined && !/^[A-Za-z0-9_-]{1,160}$/.test(trackId))) {
@@ -346,10 +353,7 @@ export function decodeJsonResponse(body, contentType, source='The source') {
 
 export async function getXRecentSearchPage(endpoint,token) {
   if(endpoint.origin!=='https://api.x.com'||endpoint.pathname!=='/2/tweets/search/recent')throw unsafe();
-  const debugNamespaces=['http','https','fetch','undici'];
-  const nativeDebug=(process.env.NODE_DEBUG_NATIVE??'').toLowerCase().split(/[\s,]+/);
-  if(debugNamespaces.some(name=>debuglog(name).enabled)||
-      [...debugNamespaces,'*','all'].some(name=>nativeDebug.includes(name))){
+  if(providerDebugLoggingEnabled()){
     throw new ReaderError('unsafe_configuration','Disable Node HTTP, HTTPS, fetch and Undici debug logging before using X credentials.');
   }
   const response=await requestBytes(endpoint,{bearerToken:token,decompress:true});

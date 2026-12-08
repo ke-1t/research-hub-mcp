@@ -10,7 +10,7 @@ test('stdio registers all public tools with bounded schemas', async () => {
   const transport = new StdioClientTransport({
     command:process.execPath,
     args:[fileURLToPath(new URL('../server.mjs',import.meta.url))],
-    env:{...process.env,RESEARCH_HUB_OSS_YOUTUBE_API_KEY:'',RESEARCH_HUB_YOUTUBE_API_KEY:''},
+    env:{},
   });
   try {
     await client.connect(transport,{timeout:5000});
@@ -82,9 +82,18 @@ test('stdio registers all public tools with bounded schemas', async () => {
     assert.deepEqual(youtubeSearch.order.enum,['relevance','date']);
     assert.equal(youtubeSearch.order.default,'relevance');
 
-    const notConfigured=await client.callTool({name:'search_youtube',arguments:{query:'fixture only'}});
-    assert.equal(notConfigured.isError,true);
-    assert.equal(notConfigured.structuredContent.error.kind,'not_configured');
+    for(const [name,args] of [
+      ['search_youtube',{query:'fixture only'}],
+      ['read_youtube_authorized_captions',{video:'abcdeFGH123'}],
+      ['read_v2ex_node_topics',{node_name:'python'}],
+      ['read_bilibili_authorized_archive',{resource_id:'BV1MW421X7gM'}],
+      ['search_x_recent_post_links',{query:'fixture only'}],
+      ['transcribe_local_audio_sample',{file:'sample.wav'}],
+    ]){
+      const unavailable=await client.callTool({name,arguments:args});
+      assert.equal(unavailable.isError,true,name);
+      assert.equal(unavailable.structuredContent.error.kind,'not_configured',name);
+    }
 
     assert.ok(tools.find(tool=>tool.name==='search_papers').inputSchema.properties.source.enum.includes('openalex'));
 

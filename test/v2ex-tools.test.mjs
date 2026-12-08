@@ -158,12 +158,12 @@ test('authenticated requests stop before DNS when Node HTTP header logging is en
     "try { await getBytes(new URL('https://www.v2ex.com/api/v2/nodes/python/topics?p=1'),{bearerToken:process.env.RESEARCH_HUB_OSS_V2EX_TOKEN}); }",
     "catch(error) { process.stdout.write(error.kind); }",
   ].join(' ');
-  for(const mode of ['http','https']){
+  for(const debug of [{NODE_DEBUG:'http'},{NODE_DEBUG:'https'},{NODE_DEBUG_NATIVE:'http'}]){
     const child=spawnSync(process.execPath,['--input-type=module','-e',script],{
       cwd:fileURLToPath(new URL('..',import.meta.url)),
       encoding:'utf8',
       timeout:5000,
-      env:{PATH:process.env.PATH??'',NODE_DEBUG:mode,RESEARCH_HUB_OSS_V2EX_TOKEN:token},
+      env:{PATH:process.env.PATH??'',...debug,RESEARCH_HUB_OSS_V2EX_TOKEN:token},
     });
     assert.equal(child.status,0,child.error?.message??child.stderr);
     assert.equal(child.stdout,'invalid_configuration');

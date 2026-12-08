@@ -22,12 +22,8 @@ The V2EX API v2 page publishes a default limit of 600 requests per IP per hour. 
 
 A PAT is an account credential, not a documented read-only token. V2EX API v2 also documents authenticated write operations. This tool issues GET only and never creates or changes a token. Do not place a PAT in tool arguments, source control, or results; if it is exposed, revoke it at V2EX. Review current provider terms before storing or redistributing topic text.
 
-## Current status checked 2026-12-08
+## Verification status
 
-The shared v1.16 release-candidate branch subsequently advanced from 6ba35b8 to e14b3af in four commits. The newer head includes unrelated article author and verification changes and extends the existing legacy topic reader deadline from 40 to 75 seconds. This candidate remains pinned to the requested 6ba35b8 base; review and reconcile those later candidate changes before release.
-
-No real PAT was used and no V2EX API v2 live request was made. Fixture results establish local validation behavior only.
-
-GitHub PR #16 was observed as open, draft, unmerged, and reported non-mergeable. Its remote head was codex/v1.1.0-v2ex-read at f38da998, while this local candidate reuses codex/research-hub-cd-20261208 from 1d33f53 and has not been pushed. The existing PR therefore does not yet contain this node-page candidate; its prior topic/replies scope still requires review against the three shipped legacy tools.
+The server contract and simulated API responses are covered by automated tests. An authorized PAT is needed to confirm the live success envelope. Official topic and reply endpoints are separate from this node page's contract. The documented anonymous legacy tools remain available.
 
 Official references: [V2EX API 2.0 Beta](https://www.v2ex.com/help/api) documents the node endpoint, page parameter, Bearer token, and 600-per-IP hourly default. [V2EX Personal Access Tokens](https://www.v2ex.com/help/personal-access-token) explains token handling. [V2EX legacy API fair-use guidance](https://www.v2ex.com/p/7v9TEc53) describes the separate legacy API policy. [GitHub PR #16](https://github.com/ke-1t/research-hub-mcp/pull/16).

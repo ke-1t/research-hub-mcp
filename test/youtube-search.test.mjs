@@ -165,9 +165,9 @@ test('HTTP debug logging blocks the keyed request and leaves anonymous oEmbed in
     "const item=await getYouTubeVideo({video:id},async()=>({type:'video',provider_name:'YouTube',title:'Fixture',html:'<iframe src=\"https://www.youtube.com/embed/'+id+'\"></iframe>'}));",
     'if(item.id!==id)process.exitCode=1;',
   ].join('\n');
-  for(const group of ['http','https']){
+  for(const debug of [{NODE_DEBUG:'http'},{NODE_DEBUG:'https'},{NODE_DEBUG_NATIVE:'http'}]){
     const child=spawnSync(process.execPath,['--input-type=module','-e',script],{
-      env:{PATH:process.env.PATH??'',NODE_DEBUG:group,RESEARCH_HUB_OSS_YOUTUBE_API_KEY:apiKey},encoding:'utf8',
+      env:{PATH:process.env.PATH??'',...debug,RESEARCH_HUB_OSS_YOUTUBE_API_KEY:apiKey},encoding:'utf8',
     });
     assert.equal(child.status,0,child.stderr);
     assert.equal(child.stdout,'invalid_configuration|YouTube search is disabled while HTTP debug logging is enabled.|');

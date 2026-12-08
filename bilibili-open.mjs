@@ -1,10 +1,9 @@
 import { createHash, createHmac, randomUUID } from 'node:crypto';
-import { checkStatus, decodeJsonResponse, ReaderError } from './network.mjs';
+import { checkStatus, decodeJsonResponse, providerDebugLoggingEnabled, ReaderError } from './network.mjs';
 
 const archiveEndpoint = 'https://member.bilibili.com/arcopen/fn/archive/view';
 const maxResponseBytes = 262_144;
 const resourceIdPattern = /^BV[A-Za-z0-9]{10}$/;
-const credentialLoggingNamespaces = new Set(['http','https','undici','fetch']);
 const invalidInput = () => new ReaderError('invalid_input','Supply one Bilibili BV resource ID.');
 const invalidResponse = () => new ReaderError('invalid_upstream_response','Bilibili returned an unexpected archive response.');
 
@@ -18,15 +17,6 @@ function readCredentials(env) {
     throw new ReaderError('not_configured','Configure a dedicated Bilibili Open Platform app and creator-authorized access token.');
   }
   return credentials;
-}
-
-function hasCredentialLogging(env) {
-  return ['NODE_DEBUG','NODE_DEBUG_NATIVE'].some(name=>{
-    const value = env[name];
-    if (typeof value!=='string') return false;
-    return value.split(/[\s,]+/).filter(Boolean).some(namespace=>
-      namespace==='*' || namespace.toLowerCase()==='all' || credentialLoggingNamespaces.has(namespace.toLowerCase()));
-  });
 }
 
 function signedHeaders(credentials, timestamp, nonce) {
@@ -133,7 +123,7 @@ export async function readBilibiliAuthorizedArchive({resource_id}, {
 }={}) {
   if (typeof resource_id!=='string' || !resourceIdPattern.test(resource_id)) throw invalidInput();
   const credentials = readCredentials(env);
-  if (hasCredentialLogging(env)) {
+  if (providerDebugLoggingEnabled(env)) {
     throw new ReaderError('unsafe_configuration','Disable Node HTTP, HTTPS, fetch and Undici debug logging before using Bilibili credentials.');
   }
 
