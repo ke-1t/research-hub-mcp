@@ -58,6 +58,7 @@ test('keeps legitimate challenge-like headlines, separates table cells, and attr
     <meta property="article:author" content="Fixture Three">
     <meta property="article:author" content="https://example.org/authors#fixture-one">
     <meta property="article:author" content="/authors#fixture-two">
+    <meta property="article:author" content="/authors#fixture%2Done">
     <meta property="article:author" content="/redirect#session=fixture">
     </head><article><h1>Security Check: Review</h1>
     <table><tr><th>Year</th><th>Sales</th></tr><tr><td>2025</td><td>100</td></tr></table></article>`;

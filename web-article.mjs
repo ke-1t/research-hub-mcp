@@ -58,7 +58,8 @@ function profileReference(value,pageUrl) {
   const {hash} = new URL(value,pageUrl);
   // Keep document anchors for author identity while excluding parameter-like fragments.
   try {
-    if (/^#[\p{L}\p{N}._:-]{1,96}$/u.test(decodeURIComponent(hash))) return safe+hash;
+    const anchor = decodeURIComponent(hash.slice(1));
+    if (/^[\p{L}\p{N}._:-]{1,96}$/u.test(anchor)) return safe+'#'+encodeURIComponent(anchor);
   } catch { /* An invalid encoding is not an identity anchor. */ }
   return safe;
 }
