@@ -1,3 +1,4 @@
+import { decodeHTMLStrict } from 'entities';
 import { DomUtils, parseDocument } from 'htmlparser2';
 import { assertYouTubeKeyTransportSafe, getJson, getYouTubeSearchData, ReaderError } from './network.mjs';
 
@@ -9,7 +10,10 @@ const bad = () => new ReaderError('invalid_upstream_response','YouTube returned 
 
 const badSearch = () => new ReaderError('invalid_upstream_response','YouTube search returned unexpected video metadata.');
 const invalidSearchInput = () => new ReaderError('invalid_input','Supply a YouTube search phrase, a limit from 1 to 10, an order of relevance or date, and an optional page token from the same search.');
-const text = (value,max) => typeof value==='string'&&value.trim()?value.trim().slice(0,max).toWellFormed():null;
+function searchText(value,max) {
+  if(typeof value!=='string') return null;
+  return decodeHTMLStrict(value).trim().slice(0,max).toWellFormed() || null;
+}
 
 function normalizeSearchInput(input) {
   if(!input||typeof input!=='object'||Array.isArray(input))throw invalidSearchInput();
@@ -74,12 +78,12 @@ export async function searchYouTube(input,{apiKey=process.env.RESEARCH_HUB_OSS_Y
       (data.nextPageToken!==undefined&&(typeof data.nextPageToken!=='string'||!data.nextPageToken.length||data.nextPageToken.length>4096||/[\u0000-\u001f\u007f]/.test(data.nextPageToken))))throw badSearch();
   const videos=data.items.map(item=>{
     const id=item?.id?.videoId;
-    const title=text(item?.snippet?.title,500);
+    const title=searchText(item?.snippet?.title,500);
     if(item?.kind!=='youtube#searchResult'||item?.id?.kind!=='youtube#video'||!videoId.test(id??'')||!title)throw badSearch();
     const source_url=youtube+'/watch?v='+id;
     const published=item.snippet.publishedAt;
     return {id,source_url,source_platform:'YouTube',provider:'YouTube Data API v3',title,
-      channel:text(item.snippet.channelTitle,253),
+      channel:searchText(item.snippet.channelTitle,253),
       published_at:typeof published==='string'&&Number.isFinite(Date.parse(published))?published:null};
   });
   if(new Set(videos.map(video=>video.id)).size!==videos.length)throw badSearch();

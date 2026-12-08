@@ -176,3 +176,9 @@ test('HTTP debug logging blocks the keyed request and leaves anonymous oEmbed in
     assert.equal(child.stderr.includes(apiKey),false);
   }
 });
+
+test('decodes HTML entities once while preserving literal plain-text punctuation',async()=>{
+  const item=resultItem(id,'Editor&#39;s &amp; &amp;lt; <3');
+  const result=await searchYouTube({query:'fixture query'},{apiKey,fetchData:async()=>({...searchResponse,items:[item]})});
+  assert.equal(result.videos[0].title,"Editor's & &lt; <3");
+});
