@@ -35,6 +35,7 @@ Research Hub MCP is a local, read-only stdio server for public feeds, GitHub iss
 | `get_youtube_video` | YouTube title and channel for one embeddable video ID or URL, from the provider's oEmbed response. |
 | `read_bilibili_authorized_archive` | Whitelisted metadata for one creator-authorized Bilibili archive through the official Open Platform API. No media is returned. |
 | `transcribe_local_audio_sample` | Optional CPU transcription of an authorized local WAV sample. |
+| `transcribe_authorized_public_audio` | Optional CPU transcription of a rights-holder-authorized WAV from one operator-configured public HTTPS origin. |
 | `read_youtube_authorized_captions` | Optional YouTube OAuth caption-track discovery and one bounded page per selected track. |
 | `read_webvtt_captions` | Up to 10 timestamped cues from an authorized, direct HTTPS WebVTT file. |
 | `search_papers` | Bounded search in Crossref, Europe PMC, DataCite, OpenAlex, or opt-in arXiv. Defaults to Crossref. |
@@ -50,11 +51,11 @@ The server needs a network connection when a tool runs. It reads the publisher p
 
 ## Install and connect
 
-Use Git, Node.js 24.23.0 or later in the 24.x line, or Node.js 26.x, and the npm bundled with Node.js. This release is tested with Node.js 24.23.0 and 26.14.0 on macOS arm64 and Ubuntu Linux. Clone the [v1.16.0 release](https://github.com/ke-1t/research-hub-mcp/releases/tag/v1.16.0) and install its locked dependencies.
+Use Git, Node.js 24.23.0 or later in the 24.x line, or Node.js 26.x, and the npm bundled with Node.js. This release is tested with Node.js 24.23.0 on macOS arm64 and Ubuntu Linux, and Node.js 26.x on both platforms. Clone the [v1.18.0 release](https://github.com/ke-1t/research-hub-mcp/releases/tag/v1.18.0) and install its locked dependencies.
 
 ```sh
 node -v
-git clone --branch v1.16.0 --depth 1 https://github.com/ke-1t/research-hub-mcp.git
+git clone --branch v1.18.0 --depth 1 https://github.com/ke-1t/research-hub-mcp.git
 cd research-hub-mcp
 npm ci --ignore-scripts
 npm test
@@ -195,6 +196,12 @@ An empty search covers this OSV query. It supplies no safety verdict. Related ad
 ### Other readers
 
 The tool table also includes Bluesky quote pages, Mastodon account feeds and status threads, GitHub tag lineage, Stack Exchange answer/comment pages, ROR organization lookup, YouTube Data API search and oEmbed metadata, and authorized publisher WebVTT captions. Use the exact ID or URL returned by its source, and follow the provider-specific paging and reuse conditions in [provider coverage](docs/providers.md).
+
+### Rights-holder-authorized public audio
+
+`transcribe_authorized_public_audio` is disabled until the operator sets `RESEARCH_HUB_PUBLIC_AUDIO_ORIGIN` to one exact public HTTPS origin, such as `https://media.example.org`, and configures absolute `RESEARCH_HUB_ASR_CLI` and `RESEARCH_HUB_ASR_MODEL` paths. Call it with a direct WAV URL on that origin and `rights_holder_authorized: true`, for example `{"url":"https://media.example.org/audio/sample.wav","rights_holder_authorized":true,"language":"en"}`. The attestation is supplied by the caller; the server does not verify ownership or license terms.
+
+The reader makes one anonymous GET with a 964,096-byte cap and 12-second deadline, rejects redirects and URL query parameters, and sends no cookies or credentials. It fetches no YouTube or Bilibili media. Existing WAV validation limits the sample to 16 kHz mono PCM and 30 seconds; local CPU recognition has a 45-second deadline. Remote downloads and local transcription share one slot per process. Concurrent requests receive `busy`. Temporary files are removed. See [audio provider boundaries](docs/providers.md#optional-local-transcription).
 
 ## Earthquake catalog
 

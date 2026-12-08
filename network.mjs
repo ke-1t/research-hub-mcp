@@ -211,7 +211,10 @@ export function decodeResponseBody(body,contentEncoding) {
 
 
 async function requestBytes(url,{signal,accept,readBadRequest=false,decompress=false,
-  userAgent='ResearchHubMCP/0.1 (public content reader)',jsonBody,returnRedirects=true,youtubeSearchKey,bearerToken}={}) {
+  userAgent='ResearchHubMCP/0.1 (public content reader)',jsonBody,returnRedirects=true,youtubeSearchKey,bearerToken,maxBytes=MAX_BYTES}={}) {
+  if(!Number.isSafeInteger(maxBytes)||maxBytes<1||maxBytes>MAX_BYTES){
+    throw new ReaderError('invalid_input','The response byte limit is invalid.');
+  }
   // Arbitrary destinations have additional provider restrictions in publicUrl.
   url = checkedHttpsUrl(url, nonPublicHosts);
   signal ??= AbortSignal.timeout(15_000);
@@ -244,12 +247,12 @@ async function requestBytes(url,{signal,accept,readBadRequest=false,decompress=f
           const githubDenial=status===403&&url.origin===githubApiOrigin&&!githubRateHeader(res.headers);
           const youtubeDenial=youtubeSearchKey!==undefined&&status===403;
           if(!(readBadRequest&&status===400)&&!githubDenial&&!youtubeDenial)checkStatus(status,res.headers,url.origin);
-          if (Number(res.headers['content-length']) > MAX_BYTES) throw new ReaderError('response_too_large','The source exceeded the response size limit.');
+          if (Number(res.headers['content-length']) > maxBytes) throw new ReaderError('response_too_large','The source exceeded the response size limit.');
           const chunks = [];
           let length = 0;
           for await (const chunk of res) {
             length += chunk.length;
-            if (length > MAX_BYTES) throw new ReaderError('response_too_large','The source exceeded the response size limit.');
+            if (length > maxBytes) throw new ReaderError('response_too_large','The source exceeded the response size limit.');
             chunks.push(chunk);
           }
           const body=Buffer.concat(chunks,length);
@@ -273,7 +276,7 @@ async function requestBytes(url,{signal,accept,readBadRequest=false,decompress=f
   }
 }
 
-export async function getBytes(url, {signal, accept, readBadRequest=false, decompress=false,
+export async function getBytes(url, {signal, accept, readBadRequest=false, decompress=false,maxBytes=MAX_BYTES,
   userAgent='ResearchHubMCP/0.1 (public content reader)',bearerToken} = {}) {
   if(bearerToken!==undefined){
     if(providerDebugLoggingEnabled()){
@@ -286,7 +289,7 @@ export async function getBytes(url, {signal, accept, readBadRequest=false, decom
       throw new ReaderError('invalid_configuration','The V2EX credential is not valid for an HTTP header.');
     }
   }
-  return requestBytes(url,{signal,accept,readBadRequest,decompress,userAgent,bearerToken});
+  return requestBytes(url,{signal,accept,readBadRequest,decompress,userAgent,bearerToken,maxBytes});
 }
 
 export async function getYouTubeSearchData({query,limit=5,order='relevance',page_token},apiKey,send=requestBytes) {
