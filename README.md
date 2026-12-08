@@ -45,11 +45,11 @@ The server needs a network connection when a tool runs. It reads the publisher p
 
 ## Install and connect
 
-Use Git, Node.js 24.23.0 or later in the 24.x line, or Node.js 26.x, and the npm bundled with Node.js. This release is tested with Node.js 24.23.0 and 26.14.0 on macOS arm64 and Ubuntu Linux. Clone the [v1.15.0 release](https://github.com/ke-1t/research-hub-mcp/releases/tag/v1.15.0) and install its locked dependencies.
+Use Git, Node.js 24.23.0 or later in the 24.x line, or Node.js 26.x, and the npm bundled with Node.js. This release is tested with Node.js 24.23.0 and 26.14.0 on macOS arm64 and Ubuntu Linux. Clone the [v1.16.0 release](https://github.com/ke-1t/research-hub-mcp/releases/tag/v1.16.0) and install its locked dependencies.
 
 ```sh
 node -v
-git clone --branch v1.15.0 --depth 1 https://github.com/ke-1t/research-hub-mcp.git
+git clone --branch v1.16.0 --depth 1 https://github.com/ke-1t/research-hub-mcp.git
 cd research-hub-mcp
 npm ci --ignore-scripts
 npm test
