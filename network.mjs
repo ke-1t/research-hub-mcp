@@ -1,6 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { lookup } from 'node:dns/promises';
 import { request } from 'node:https';
+import { debuglog } from 'node:util';
 import { gunzipSync, inflateSync } from 'node:zlib';
 import ipaddr from 'ipaddr.js';
 
@@ -187,7 +188,7 @@ export function decodeResponseBody(body,contentEncoding) {
 
 
 async function requestBytes(url,{signal,accept,readBadRequest=false,decompress=false,
-  userAgent='ResearchHubMCP/0.1 (public content reader)',jsonBody,returnRedirects=true}={}) {
+  userAgent='ResearchHubMCP/0.1 (public content reader)',jsonBody,returnRedirects=true,authorization}={}) {
   // Arbitrary destinations have additional provider restrictions in publicUrl.
   url = checkedHttpsUrl(url, nonPublicHosts);
   signal ??= AbortSignal.timeout(15_000);
@@ -196,6 +197,7 @@ async function requestBytes(url,{signal,accept,readBadRequest=false,decompress=f
     return await new Promise((resolve,reject)=>{
       const headers={Accept:accept ?? 'application/json','Accept-Encoding':decompress?'gzip, deflate':'identity',
         'User-Agent':userAgent,...(url.origin===githubApiOrigin?{'X-GitHub-Api-Version':'2026-03-10'}:{})};
+      if(authorization)headers.Authorization=authorization;
       if(jsonBody!==undefined){
         headers['Content-Type']='application/json';
         headers['Content-Length']=Buffer.byteLength(jsonBody);
@@ -261,6 +263,16 @@ export function decodeJsonResponse(body, contentType, source='The source') {
   } catch {
     throw new ReaderError('invalid_upstream_response',`${source} returned malformed JSON.`);
   }
+}
+
+export async function getXRecentSearchPage(endpoint,token) {
+  if(endpoint.origin!=='https://api.x.com'||endpoint.pathname!=='/2/tweets/search/recent')throw unsafe();
+  if(['http','https','fetch','undici'].some(name=>debuglog(name).enabled)){
+    throw new ReaderError('unsafe_configuration','Disable Node HTTP, HTTPS, fetch and Undici debug logging before using X credentials.');
+  }
+  const response=await requestBytes(endpoint,{authorization:'Bearer '+token,decompress:true});
+  if(response.location)throw new ReaderError('invalid_upstream_response','X redirected the recent-search request.');
+  return decodeJsonResponse(response.body,response.type,'X');
 }
 
 export async function queryOsvVersion(input={}, {signal}={}) {

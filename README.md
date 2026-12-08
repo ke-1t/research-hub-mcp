@@ -1,6 +1,6 @@
 # Research Hub MCP
 
-Research Hub MCP is a local, read-only stdio server for public feeds, GitHub issues and pull requests, Hacker News, Bluesky, Mastodon, Stack Exchange, Wikipedia and Wikidata, YouTube embed metadata, publisher captions, and research discovery. The server itself needs no provider API key, provider account, browser, or database; interactive use follows the model configuration of the MCP client.
+Research Hub MCP is a local, read-only stdio server for public feeds, GitHub issues and pull requests, Hacker News, Bluesky, Mastodon, Stack Exchange, Wikipedia and Wikidata, YouTube embed metadata, publisher captions, and research discovery. The default tools need no provider API key, provider account, browser, or database; interactive use follows the model configuration of the MCP client.
 
 | Tool | What it reads |
 | --- | --- |
@@ -17,6 +17,7 @@ Research Hub MCP is a local, read-only stdio server for public feeds, GitHub iss
 | `read_bluesky_author_feed` | One page of original public posts by a Bluesky handle or DID, with an optional continuation cursor. |
 | `search_bluesky_actors` | Up to 10 public Bluesky account candidates from the AppView search index. |
 | `search_bluesky_posts` | Bounded keyword-matched Bluesky links from one SkySearch RSS response. |
+| `search_x_recent_post_links` | IDs and links from one recent X API page using an approved app-only bearer token. |
 | `list_v2ex_topics` | One bounded anonymous hot or latest topic sample. |
 | `search_v2ex_recent_topics` | Literal matching within one anonymous latest-topic sample. |
 | `read_v2ex_topic` | One V2EX topic and a bounded sample of flat replies. |

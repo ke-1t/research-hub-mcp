@@ -17,7 +17,7 @@ test('stdio registers all public tools with bounded schemas', async () => {
     assert.equal(client.getServerVersion().version,manifest.version);
     const {tools}=await client.listTools();
     assert.deepEqual(tools.map(tool=>tool.name).sort(),
-      ['discover_web_feeds','get_github_issue_metadata','get_github_tag_commit_lineage','get_package_metadata','get_paper','get_youtube_video','list_v2ex_topics','read_bluesky_author_feed','read_bluesky_post','read_bluesky_quotes','read_hacker_news','read_mastodon_account_feed','read_mastodon_status','read_mastodon_tag','read_paper','read_rss_feed','read_software_advisory','read_stack_exchange_question','read_v2ex_topic','read_web_article','read_webvtt_captions','read_wikidata_entity','read_wikimedia_commons_file','read_wikipedia_page','search_bluesky_actors','search_bluesky_posts','search_earthquakes','search_github_issues','search_hacker_news','search_package_advisories','search_papers','search_research_organizations','search_stack_exchange_questions','search_v2ex_recent_topics','search_wikipedia','transcribe_local_audio_sample']);
+      ['discover_web_feeds','get_github_issue_metadata','get_github_tag_commit_lineage','get_package_metadata','get_paper','get_youtube_video','list_v2ex_topics','read_bluesky_author_feed','read_bluesky_post','read_bluesky_quotes','read_hacker_news','read_mastodon_account_feed','read_mastodon_status','read_mastodon_tag','read_paper','read_rss_feed','read_software_advisory','read_stack_exchange_question','read_v2ex_topic','read_web_article','read_webvtt_captions','read_wikidata_entity','read_wikimedia_commons_file','read_wikipedia_page','search_bluesky_actors','search_bluesky_posts','search_earthquakes','search_github_issues','search_hacker_news','search_package_advisories','search_papers','search_research_organizations','search_stack_exchange_questions','search_v2ex_recent_topics','search_wikipedia','search_x_recent_post_links','transcribe_local_audio_sample']);
     const expected={
       get_package_metadata:{required:['ecosystem','name','version'],properties:['ecosystem','include_artifact_metadata','include_npm_publication_time','name','verify_artifact_filename','version']},
       search_package_advisories:{required:['ecosystem','name','version'],properties:['ecosystem','name','page_token','version']},
@@ -52,6 +52,7 @@ test('stdio registers all public tools with bounded schemas', async () => {
       search_stack_exchange_questions:{required:'query',properties:['limit','page','query','site'],limit:[1,10],page:[1,25]},
       read_stack_exchange_question:{required:'question_id',properties:['answer_comment_cursor','answer_comment_limit','answer_limit','answer_page','comment_limit','question_id','site'],
         answer_comment_limit:[1,10]},
+      search_x_recent_post_links:{required:'query',properties:['query']},
       search_wikipedia:{required:'query',properties:['language','limit','query'],limit:[1,10]},
       read_wikidata_entity:{required:'qid',properties:['languages','qid','sites']},
       read_wikimedia_commons_file:{required:'title',properties:['title']},
