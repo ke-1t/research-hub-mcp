@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { MAX_AUDIO_BYTES, transcribeAudioBytes } from '../local-asr.mjs';
+import { MAX_AUDIO_BYTES, transcribeLocalAudio } from '../local-asr.mjs';
 import { transcribeAuthorizedPublicAudio } from '../public-audio.mjs';
 
 function wav() {
@@ -36,7 +36,7 @@ test('downloads an attested WAV from the configured origin into bounded local CP
       assert.equal(options.signal.aborted,false);
       return {status:200,body:wav()};
     },
-    transcribe:(input,configuration)=>transcribeAudioBytes(input,{...configuration,execute:async(command,args,options)=>{
+    execute:async(command,args,options)=>{
       assert.equal(command,cli);
       assert.equal(args[1],model);
       assert.equal(options.timeout,45_000);
@@ -45,7 +45,7 @@ test('downloads an attested WAV from the configured origin into bounded local CP
       assert.deepEqual(await readFile(args[3]),wav());
       working=options.cwd;
       await writeFile(args.at(-1)+'.json',JSON.stringify({transcription:[{offsets:{from:0,to:1200},text:'Authorized words'}]}));
-    }}),
+    },
   });
   assert.equal(result.input_source_method,'authorized_public_https');
   assert.equal(result.source_url,'https://media.example.org/audio/fixture.wav');
@@ -71,7 +71,7 @@ test('rejects other origins, URL credentials, queries, video sites, redirects an
     RESEARCH_HUB_ASR_CLI:'/usr/local/bin/whisper-cli',RESEARCH_HUB_ASR_MODEL:'/models/whisper.bin'};
   let calls=0;
   const fetchBytes=async()=>{calls++;return {body:wav()};};
-  const transcribe=async()=>assert.fail('audio must not reach ASR');
+  const execute=async()=>assert.fail('audio must not reach ASR');
   for(const [url,kind] of [
     ['https://other.example.org/a.wav','origin_not_allowed'],
     ['https://user:secret@media.example.org/a.wav','unsafe_url'],
@@ -81,14 +81,14 @@ test('rejects other origins, URL credentials, queries, video sites, redirects an
     ['https://media.example.org/a.wav#','unsafe_url'],
     ['https://www.youtube.com/a.wav','unsafe_url'],
     ['https://cdn.bilibili.com/a.wav','unsafe_url'],
-  ]) await assert.rejects(transcribeAuthorizedPublicAudio({url,rights_holder_authorized:true},{env,fetchBytes,transcribe}),{kind});
+  ]) await assert.rejects(transcribeAuthorizedPublicAudio({url,rights_holder_authorized:true},{env,fetchBytes,execute}),{kind});
   assert.equal(calls,0);
   await assert.rejects(transcribeAuthorizedPublicAudio({url:'https://media.example.org/a.wav',rights_holder_authorized:true},
-    {env,fetchBytes:async()=>({status:302}),transcribe}),{kind:'upstream_redirect'});
+    {env,fetchBytes:async()=>({status:302}),execute}),{kind:'upstream_redirect'});
   await assert.rejects(transcribeAuthorizedPublicAudio({url:'https://media.example.org/a.wav',rights_holder_authorized:true},
-    {env,fetchBytes:async()=>({status:302,location:'/other.wav'}),transcribe}),{kind:'upstream_redirect'});
+    {env,fetchBytes:async()=>({status:302,location:'/other.wav'}),execute}),{kind:'upstream_redirect'});
   await assert.rejects(transcribeAuthorizedPublicAudio({url:'https://media.example.org/a.wav',rights_holder_authorized:true},
-    {env,fetchBytes:async()=>({status:200,body:Buffer.alloc(MAX_AUDIO_BYTES+1)}),transcribe}),{kind:'invalid_audio'});
+    {env,fetchBytes:async()=>({status:200,body:Buffer.alloc(MAX_AUDIO_BYTES+1)}),execute}),{kind:'invalid_audio'});
 });
 
 test('uses the shared WAV validator for downloaded content',async()=>{
@@ -96,6 +96,32 @@ test('uses the shared WAV validator for downloaded content',async()=>{
     RESEARCH_HUB_ASR_CLI:'/usr/local/bin/whisper-cli',RESEARCH_HUB_ASR_MODEL:'/models/whisper.bin'};
   await assert.rejects(transcribeAuthorizedPublicAudio({url:'https://media.example.org/a.wav',rights_holder_authorized:true},
     {env,fetchBytes:async()=>({status:200,body:Buffer.from('not audio')}),
-      transcribe:(input,configuration)=>transcribeAudioBytes(input,{...configuration,execute:async()=>assert.fail('invalid WAV must be rejected before ASR')})}),
+      execute:async()=>assert.fail('invalid WAV must be rejected before ASR')}),
   {kind:'invalid_audio'});
+});
+
+test('shares one slot across HTTPS download and local ASR and releases it after a failed download',async()=>{
+  const env={RESEARCH_HUB_PUBLIC_AUDIO_ORIGIN:'https://media.example.org',
+    RESEARCH_HUB_ASR_CLI:'/usr/local/bin/whisper-cli',RESEARCH_HUB_ASR_MODEL:'/models/whisper.bin'};
+  const input={url:'https://media.example.org/sample.wav',rights_holder_authorized:true};
+  const waiting=Promise.withResolvers();
+  const entered=Promise.withResolvers();
+  const first=transcribeAuthorizedPublicAudio(input,{env,fetchBytes:()=>{
+    entered.resolve();
+    return waiting.promise;
+  }});
+  const failed=assert.rejects(first,/download failed/);
+  try {
+    await entered.promise;
+    await assert.rejects(transcribeAuthorizedPublicAudio(input,{env,
+      fetchBytes:async()=>assert.fail('busy requests must not open another connection')}),{kind:'busy'});
+    await assert.rejects(transcribeLocalAudio({file:'sample.wav'},{
+      inputDir:tmpdir(),cli:env.RESEARCH_HUB_ASR_CLI,model:env.RESEARCH_HUB_ASR_MODEL,
+    }),{kind:'busy'});
+  } finally {
+    waiting.reject(new Error('download failed'));
+    await failed;
+  }
+  await assert.rejects(transcribeAuthorizedPublicAudio(input,{env,
+    fetchBytes:async()=>({status:302})}),{kind:'upstream_redirect'});
 });

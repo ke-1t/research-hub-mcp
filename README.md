@@ -51,11 +51,11 @@ The server needs a network connection when a tool runs. It reads the publisher p
 
 ## Install and connect
 
-Use Git, Node.js 24.23.0 or later in the 24.x line, or Node.js 26.x, and the npm bundled with Node.js. This release is tested with Node.js 24.23.0 and 26.14.0 on macOS arm64 and Ubuntu Linux. Clone the [v1.16.0 release](https://github.com/ke-1t/research-hub-mcp/releases/tag/v1.16.0) and install its locked dependencies.
+Use Git, Node.js 24.23.0 or later in the 24.x line, or Node.js 26.x, and the npm bundled with Node.js. This release is tested with Node.js 24.23.0 on macOS arm64 and Ubuntu Linux, and Node.js 26.x on both platforms. Clone the [v1.18.0 release](https://github.com/ke-1t/research-hub-mcp/releases/tag/v1.18.0) and install its locked dependencies.
 
 ```sh
 node -v
-git clone --branch v1.16.0 --depth 1 https://github.com/ke-1t/research-hub-mcp.git
+git clone --branch v1.18.0 --depth 1 https://github.com/ke-1t/research-hub-mcp.git
 cd research-hub-mcp
 npm ci --ignore-scripts
 npm test
@@ -201,7 +201,7 @@ The tool table also includes Bluesky quote pages, Mastodon account feeds and sta
 
 `transcribe_authorized_public_audio` is disabled until the operator sets `RESEARCH_HUB_PUBLIC_AUDIO_ORIGIN` to one exact public HTTPS origin, such as `https://media.example.org`, and configures absolute `RESEARCH_HUB_ASR_CLI` and `RESEARCH_HUB_ASR_MODEL` paths. Call it with a direct WAV URL on that origin and `rights_holder_authorized: true`, for example `{"url":"https://media.example.org/audio/sample.wav","rights_holder_authorized":true,"language":"en"}`. The attestation is supplied by the caller; the server does not verify ownership or license terms.
 
-The reader makes one anonymous GET with a 964,096-byte cap and 12-second deadline, rejects redirects and URL query parameters, and sends no cookies or credentials. It fetches no YouTube or Bilibili media. Existing WAV validation limits the sample to 16 kHz mono PCM and 30 seconds; local CPU recognition has a 45-second deadline. Temporary files are removed. See [audio provider boundaries](docs/providers.md#optional-local-transcription).
+The reader makes one anonymous GET with a 964,096-byte cap and 12-second deadline, rejects redirects and URL query parameters, and sends no cookies or credentials. It fetches no YouTube or Bilibili media. Existing WAV validation limits the sample to 16 kHz mono PCM and 30 seconds; local CPU recognition has a 45-second deadline. Remote downloads and local transcription share one slot per process. Concurrent requests receive `busy`. Temporary files are removed. See [audio provider boundaries](docs/providers.md#optional-local-transcription).
 
 ## Earthquake catalog
 

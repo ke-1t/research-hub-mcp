@@ -1,4 +1,4 @@
-import { audioAsrConfiguration, MAX_AUDIO_BYTES, transcribeAudioBytes, validateAsrLanguage } from './local-asr.mjs';
+import { audioAsrConfiguration, MAX_AUDIO_BYTES, transcribeFetchedAudio, validateAsrLanguage } from './local-asr.mjs';
 import { getBytes, publicUrl, ReaderError } from './network.mjs';
 
 const forbiddenHosts=[
@@ -37,16 +37,7 @@ function authorizedSource(value,origin) {
   return url;
 }
 
-export async function transcribeAuthorizedPublicAudio({url,rights_holder_authorized,language='auto'}={}, {
-  env=process.env,fetchBytes=getBytes,transcribe=transcribeAudioBytes,
-}={}) {
-  if (rights_holder_authorized!==true) {
-    throw new ReaderError('authorization_required','Confirm rights-holder authorization for this audio before transcription.');
-  }
-  validateAsrLanguage(language);
-  const origin=configuredOrigin(env.RESEARCH_HUB_PUBLIC_AUDIO_ORIGIN);
-  const asr=audioAsrConfiguration({cli:env.RESEARCH_HUB_ASR_CLI||'',model:env.RESEARCH_HUB_ASR_MODEL||''});
-  const source=authorizedSource(url,origin);
+async function fetchAudioBytes(source,fetchBytes) {
   const response=await fetchBytes(source,{signal:AbortSignal.timeout(12_000),
     accept:'audio/wav, audio/x-wav, audio/wave, audio/vnd.wave, application/octet-stream',
     maxBytes:MAX_AUDIO_BYTES});
@@ -60,7 +51,20 @@ export async function transcribeAuthorizedPublicAudio({url,rights_holder_authori
   if (!Buffer.isBuffer(response?.body) || response.body.length>MAX_AUDIO_BYTES) {
     throw new ReaderError('invalid_audio','The source did not return a WAV sample within the byte limit.');
   }
-  const result=await transcribe({audio:response.body,language},asr);
+  return response.body;
+}
+
+export async function transcribeAuthorizedPublicAudio({url,rights_holder_authorized,language='auto'}={}, {
+  env=process.env,fetchBytes=getBytes,execute,
+}={}) {
+  if (rights_holder_authorized!==true) {
+    throw new ReaderError('authorization_required','Confirm rights-holder authorization for this audio before transcription.');
+  }
+  validateAsrLanguage(language);
+  const origin=configuredOrigin(env.RESEARCH_HUB_PUBLIC_AUDIO_ORIGIN);
+  const asr=audioAsrConfiguration({cli:env.RESEARCH_HUB_ASR_CLI||'',model:env.RESEARCH_HUB_ASR_MODEL||''});
+  const source=authorizedSource(url,origin);
+  const result=await transcribeFetchedAudio(()=>fetchAudioBytes(source,fetchBytes),{...asr,language,execute});
   return {...result,input_source_method:'authorized_public_https',source_url:source.href,
     rights_holder_authorization:'caller_attested'};
 }

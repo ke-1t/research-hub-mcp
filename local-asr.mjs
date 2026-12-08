@@ -141,11 +141,8 @@ async function transcribeBytes(bytes,{language,file},{cli,model,execute=run}) {
   }
 }
 
-export async function transcribeAudioBytes({audio,language='auto'}={},options={}) {
-  validateAsrLanguage(language);
-  const configuration=audioAsrConfiguration(options);
-  const execute=options.execute??run;
-  return exclusively(()=>transcribeBytes(audio,{language}, {...configuration,execute}));
+export async function transcribeFetchedAudio(loadAudio,{language,cli,model,execute=run}) {
+  return exclusively(async()=>transcribeBytes(await loadAudio(),{language},{cli,model,execute}));
 }
 
 export async function transcribeLocalAudio({file,language='auto'},{
