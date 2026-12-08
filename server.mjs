@@ -6,7 +6,7 @@ import { fetchFeed, publicUrl, ReaderError } from './network.mjs';
 import { readFeed } from './providers.mjs';
 import { readWebArticle } from './web-article.mjs';
 import { discoverFeeds } from './feed-discovery.mjs';
-import { discoverCommonCrawlUrls } from './commoncrawl.mjs';
+import { commonCrawlCollectionId, discoverCommonCrawlUrls } from './commoncrawl.mjs';
 import { maxWebVttOffset, readWebVtt } from './webvtt.mjs';
 import { transcribeLocalAudio } from './local-asr.mjs';
 import { searchXRecentPostLinks } from './x-search.mjs';
@@ -213,7 +213,7 @@ const definitions = {
   },
   discover_common_crawl_urls: {
     description:'Opt-in URL discovery from one Common Crawl dataset for one exact host. Returns at most 10 captured URL metadata rows only; captured URLs with any query string are omitted with provenance. It does not search keywords, fetch HTML or WARC content, or infer access or reuse permission. Every call requires acknowledge_common_crawl_terms=true. Review the Common Crawl Terms of Use, including its AI-related indemnity; third-party site terms may also apply. Do not use this tool to collect personal information.',
-    schema:z.strictObject({acknowledge_common_crawl_terms:z.literal(true),collection_id:z.string().regex(/^CC-MAIN-\d{4}-\d{2}$/),
+    schema:z.strictObject({acknowledge_common_crawl_terms:z.literal(true),collection_id:z.string().regex(commonCrawlCollectionId),
       host:z.string().trim().min(1).max(253),limit:z.number().int().min(1).max(10).default(5)}),
     run:discoverCommonCrawlUrls,
   },

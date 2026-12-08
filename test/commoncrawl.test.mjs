@@ -10,14 +10,15 @@ const client=bytes=>createCommonCrawlClient({bytes,interval:0,now:()=>new Date('
 
 test('queries only the selected host and collection and returns attributed metadata, not content',async()=>{
   let calls=0;
-  const result=await client(async(url,{signal,accept,userAgent})=>{
+  const result=await client(async(url,{signal,accept,userAgent,readNotFound})=>{
     calls++;
     assert.equal(url.origin,'https://index.commoncrawl.org');
     assert.equal(url.pathname,'/CC-MAIN-2026-47-index');
     assert.deepEqual(Object.fromEntries(url.searchParams),{
-      url:'example.org',matchType:'host',output:'json',fl:'url,timestamp,status,mime',limit:'3',
+      url:'example.org',matchType:'host',filter:'~url:(?i)^https?://example\\.org(?::(?:80|443))?(?:[/?#]|$)',output:'json',fl:'url,timestamp,status,mime',limit:'3',
     });
     assert.ok(signal instanceof AbortSignal);
+    assert.equal(readNotFound,true);
     assert.match(accept,/application\/json/);
     assert.match(userAgent,/research-hub-mcp/);
     return response([
@@ -114,4 +115,17 @@ test('does not silently accept malformed JSON-lines or an API redirect',async()=
   }]);
   const redirected=client(async()=>({status:302,location:'https://example.org/',body:Buffer.alloc(0),type:'text/plain'}));
   await assert.rejects(redirected.discover(input),{kind:'invalid_upstream_response'});
+});
+
+test('accepts historical collection shapes and distinguishes no captures from unknown collections',async()=>{
+  const empty=await client(async url=>{
+    assert.equal(url.pathname,'/CC-MAIN-2009-2010-index');
+    return {status:404,type:'application/json',body:Buffer.from('{"message":"No Captures found for: example.org"}')};
+  }).discover({...input,collection_id:'CC-MAIN-2009-2010'});
+  assert.equal(empty.status,'empty');
+  assert.equal(empty.records_received,0);
+  await assert.rejects(client(async url=>{
+    assert.equal(url.pathname,'/CC-MAIN-2012-index');
+    return {status:404,type:'text/plain',body:Buffer.from('Collection not found')};
+  }).discover({...input,collection_id:'CC-MAIN-2012'}),{kind:'not_found',upstreamStatus:404});
 });

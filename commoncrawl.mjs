@@ -4,6 +4,7 @@ import { getBytes, pace, ReaderError } from './network.mjs';
 
 const endpoint = 'https://index.commoncrawl.org';
 const pageLimit = 10;
+export const commonCrawlCollectionId = /^CC-MAIN-[0-9]{4}(?:-(?:[0-9]{2}|[0-9]{4}))?$/;
 const invalidInput = () => new ReaderError('invalid_input',
   'Supply one exact public host, a CC-MAIN collection ID, a limit from 1 to 10, and acknowledge the Common Crawl Terms of Use.');
 const malformed = () => new ReaderError('invalid_upstream_response',
@@ -14,7 +15,7 @@ function normalizeInput(input) {
   const {host,collection_id,limit=5,acknowledge_common_crawl_terms} = input;
   if (acknowledge_common_crawl_terms !== true || typeof host !== 'string' ||
       host.length > 253 || !host || host !== host.trim() || /[\s\\/:?#@\u0000-\u001f\u007f]/.test(host) ||
-      typeof collection_id !== 'string' || !/^CC-MAIN-\d{4}-\d{2}$/.test(collection_id) ||
+      typeof collection_id !== 'string' || !commonCrawlCollectionId.test(collection_id) ||
       !Number.isInteger(limit) || limit < 1 || limit > pageLimit) throw invalidInput();
   const asciiHost = domainToASCII(host);
   if (!asciiHost || asciiHost.length > 253 || isIP(asciiHost) ||
@@ -58,12 +59,24 @@ function projectRecord(value, host) {
 }
 
 function parseRows(response) {
-  if (!response || response.location || !Buffer.isBuffer(response.body)) throw malformed();
+  if (!response || response.location || !Buffer.isBuffer(response.body) ||
+      ![200,404].includes(response.status)) throw malformed();
   const mediaType = String(response.type ?? '').split(';',1)[0].trim().toLowerCase();
   if (!['text/plain','application/json','application/x-ndjson','application/jsonl'].includes(mediaType)) throw malformed();
   let text;
   try { text = new TextDecoder('utf-8',{fatal:true}).decode(response.body); }
   catch { throw malformed(); }
+  if (response.status===404) {
+    let message=text.trim();
+    if (mediaType==='application/json') {
+      try { message=JSON.parse(message)?.message; }
+      catch { message=undefined; }
+    }
+    if (typeof message==='string' && /^No Captures found for:/i.test(message)) {
+      return {rows:[],invalidLines:[]};
+    }
+    throw new ReaderError('not_found','The Common Crawl collection or index route was not found.',404);
+  }
   if (!text) return {rows:[],invalidLines:[]};
   const lines = text.split(/\r?\n/);
   const rows = [];
@@ -84,12 +97,15 @@ export function createCommonCrawlClient({bytes=getBytes,interval=1000,now=()=>ne
       const apiUrl = new URL(`/${collection_id}-index`,endpoint);
       apiUrl.searchParams.set('url',host);
       apiUrl.searchParams.set('matchType','host');
+      const exactHost=host.replaceAll('.', '\\.');
+      apiUrl.searchParams.set('filter',`~url:(?i)^https?://${exactHost}(?::(?:80|443))?(?:[/?#]|$)`);
       apiUrl.searchParams.set('output','json');
       apiUrl.searchParams.set('fl','url,timestamp,status,mime');
       apiUrl.searchParams.set('limit',String(limit+1));
       const signal = AbortSignal.timeout(12_000);
       const response = await schedule(signal,()=>bytes(apiUrl,{
         signal,
+        readNotFound:true,
         accept:'application/json, application/x-ndjson, text/plain',
         userAgent:'ResearchHubMCP/1.17 (+https://github.com/ke-1t/research-hub-mcp)',
       }));
