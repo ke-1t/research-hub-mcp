@@ -354,14 +354,28 @@ export function decodeJsonResponse(body, contentType, source='The source') {
   }
 }
 
-export async function getXRecentSearchPage(endpoint,token) {
-  if(endpoint.origin!=='https://api.x.com'||endpoint.pathname!=='/2/tweets/search/recent')throw unsafe();
+const xApiOrigin='https://api.x.com';
+export const xPostLookupParams=Object.freeze({'post.fields':'withheld',expansions:'author_id,referenced_posts'});
+
+async function getXApiJson(endpoint,token,allowedPath,purpose) {
+  if(!(endpoint instanceof URL)||endpoint.origin!==xApiOrigin||endpoint.username||endpoint.password||endpoint.hash||
+      !allowedPath(endpoint))throw unsafe();
   if(providerDebugLoggingEnabled()){
     throw new ReaderError('unsafe_configuration','Disable Node HTTP, HTTPS, fetch and Undici debug logging before using X credentials.');
   }
   const response=await requestBytes(endpoint,{bearerToken:token,decompress:true});
-  if(response.location)throw new ReaderError('invalid_upstream_response','X redirected the recent-search request.');
+  if(response.location)throw new ReaderError('invalid_upstream_response','X redirected the '+purpose+' request.');
   return decodeJsonResponse(response.body,response.type,'X');
+}
+
+export async function getXRecentSearchPage(endpoint,token) {
+  return getXApiJson(endpoint,token,url=>url.pathname==='/2/tweets/search/recent','recent-search');
+}
+
+export async function getXPostLookup(endpoint,token) {
+  return getXApiJson(endpoint,token,url=>/^\/2\/tweets\/[1-9][0-9]{0,18}$/.test(url.pathname)&&
+    url.searchParams.size===2&&Object.entries(xPostLookupParams).every(([key,value])=>url.searchParams.get(key)===value),
+    'post-lookup');
 }
 
 export async function queryOsvVersion(input={}, {signal}={}) {

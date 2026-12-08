@@ -10,6 +10,7 @@ import { maxWebVttOffset, readWebVtt } from './webvtt.mjs';
 import { transcribeLocalAudio } from './local-asr.mjs';
 import { transcribeAuthorizedPublicAudio } from './public-audio.mjs';
 import { searchXRecentPostLinks } from './x-search.mjs';
+import { lookupXPostIds, xPostIdPattern } from './x-post-lookup.mjs';
 import { readBilibiliAuthorizedArchive } from './bilibili-open.mjs';
 import { getYouTubeVideo, searchYouTube } from './youtube.mjs';
 import { maxTrackOffset, readYouTubeAuthorizedCaptions, youtubeCaptionId } from './youtube-authorized-captions.mjs';
@@ -93,6 +94,10 @@ const definitions = {
   search_x_recent_post_links: {
     description:'Find post IDs and links from one page of the X API’s last seven days. Requires an app-only bearer token authorized for this use. The API may charge for the read. Returns links for opening on X.',
     schema:z.strictObject({query:communityQuery}),run:searchXRecentPostLinks,
+  },
+  lookup_x_post_ids: {
+    description:'Look up one exact X post ID through the official API. X-derived output is limited to Post IDs and the author User ID, with up to 10 direct references; no post text, relationship types or media. Requires an app-only bearer token approved for this exact use. The API may charge for the read.',
+    schema:z.strictObject({post_id:z.string().min(1).max(19).regex(xPostIdPattern)}),run:lookupXPostIds,
   },
   list_v2ex_topics: {
     description:'List a bounded sample of the V2EX hot or latest topic feed from its anonymous JSON API.',
