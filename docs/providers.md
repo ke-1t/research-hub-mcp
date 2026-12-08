@@ -24,6 +24,8 @@ Use this server for individual, authorized lookups. Public access does not grant
 
 The reader extracts text from one static HTML article body. It reports publisher-declared title, author, publication and modification values where unambiguous, and clips the text to `max_chars`. Coverage is partial even when the text is within that limit. Declared access restrictions and challenges are errors. Ambiguous article markup or missing text is an explicit extraction error. Publisher and author rights apply to the text. Cite the final URL and check the publisher's terms before storing or sharing an excerpt.
 
+Publisher-declared author names and profile links have separate fields. The article reader does not request profile links.
+
 ## Publisher feed discovery
 
 `discover_web_feeds` reads one publisher page with a 1 MiB response cap, at most three validated HTTPS redirects, and a shared 12-second deadline. Use publisher pages available for automated reading. The tool reports links declared with `rel="alternate"` and an RSS or Atom media type in the page head. Candidates include their advertised format and optional title. The page URL and retrieval time identify where the links were found.

@@ -1,5 +1,5 @@
 import { parseDocument } from 'htmlparser2';
-import { ReaderError } from './network.mjs';
+import { ReaderError, safeUrl } from './network.mjs';
 import { fetchPublicHtml } from './public-html.mjs';
 
 const excluded = new Set(['aside','button','dialog','footer','form','head','iframe','nav','noscript','script','style','template']);
@@ -52,7 +52,7 @@ function observedDate(values) {
   return distinct.size===1 ? [...distinct][0] : null;
 }
 
-function articleMetadata(document) {
+function articleMetadata(document,pageUrl) {
   const head = document.children.find(node=>node.name==='html')?.children.find(node=>node.name==='head') ??
     document.children.find(node=>node.name==='head');
   const metadata = new Map();
@@ -73,7 +73,10 @@ function articleMetadata(document) {
       get('robots').some(value=>/(?:^|[\s,])(?:nosnippet|max-snippet:\s*0)(?:$|[\s,])/i.test(value))) {
     throw new ReaderError('upstream_denied','The publisher identifies restricted article content.');
   }
-  const declaredAuthors = [...new Set([...get('author'),...get('article:author')])];
+  const declared = [...get('author'),...get('article:author')];
+  const isReference = value => /^(?:[a-z][a-z0-9+.-]*:|\/)/i.test(value);
+  const declaredAuthors = [...new Set(declared.filter(value=>!isReference(value)))];
+  const authorUrls = [...new Set(declared.filter(isReference).map(value=>safeUrl(value,pageUrl)).filter(Boolean))];
   const retainedAuthors = declaredAuthors.slice(0,10);
   const authors = retainedAuthors.map(name=>clip(name,300));
   return {
@@ -81,6 +84,8 @@ function articleMetadata(document) {
     title:clip(get('og:title')[0] ?? title,300),
     author:authors[0] ?? null,
     authors,
+    author_urls:authorUrls.slice(0,10),
+    author_urls_truncated:authorUrls.length>10,
     authors_truncated:declaredAuthors.length>authors.length || retainedAuthors.some(name=>name.length>300),
     published_at:observedDate([...get('article:published_time'),...get('datepublished')]),
     updated_at:observedDate([...get('article:modified_time'),...get('datemodified')]),
@@ -100,7 +105,7 @@ export async function readWebArticle({url,max_chars=6000}, fetchBytes, signal) {
       throw new ReaderError('upstream_denied','The publisher identifies restricted article content.');
     }
   }
-  const {page_type,...metadata} = articleMetadata(document);
+  const {page_type,...metadata} = articleMetadata(document,pageUrl);
   const articles = [];
   const bodies = [];
   const mains = [];
