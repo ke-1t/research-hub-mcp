@@ -74,7 +74,11 @@ export async function readWebVtt({url,limit=10,offset=0,track_revision},{bytes=g
     source=destination;
   }
   if(!body)throw new ReaderError('redirect_limit','The caption track exceeded the redirect limit.');
-  const revision=createHash('sha256').update(source.href).update('\0').update(body).digest('hex');
+  return pageWebVtt({sourceUrl:source.href,body,limit,offset,track_revision});
+}
+
+export function pageWebVtt({sourceUrl,body,limit,offset,track_revision}) {
+  const revision=createHash('sha256').update(sourceUrl).update('\0').update(body).digest('hex');
   if(track_revision&&track_revision!==revision){
     throw new ReaderError('track_changed','The caption track changed. Start again without a continuation.');
   }
@@ -84,7 +88,7 @@ export async function readWebVtt({url,limit=10,offset=0,track_revision},{bytes=g
   const next=offset+page.length;
   return {
     status:skipped||page.some(cue=>cue.text_truncated)?'partial':page.length?'ok':'empty',
-    source:'publisher_webvtt',source_url:source.href,retrieved_at:new Date().toISOString(),
+    source:'publisher_webvtt',source_url:sourceUrl,retrieved_at:new Date().toISOString(),
     coverage:'one_page_of_observed_cues',track_revision:revision,offset,
     cues_observed:cues.length,skipped_blocks:skipped,next_offset:next<cues.length?next:null,cues:page,
   };
