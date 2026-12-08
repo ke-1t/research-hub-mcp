@@ -21,10 +21,9 @@ export async function searchXRecentPostLinks({query},{
   endpoint.search=new URLSearchParams({query:query.trim(),max_results:String(pageSize),'tweet.fields':'withheld'}).toString();
   const page=await getPage(endpoint,token);
 
-  if(page?.errors!==undefined && (!Array.isArray(page.errors)||page.errors.length)){
-    throw new ReaderError('upstream_error','X reported errors for the recent-search request.');
-  }
-  const count=page?.meta?.result_count;
+  if(page?.errors!==undefined&&!Array.isArray(page.errors))throw invalidResponse();
+  const hasErrors=Boolean(page?.errors?.length);
+  const count=page?.meta?.result_count??(hasErrors?0:undefined);
   const rows=page?.data??[];
   if(!Number.isInteger(count)||count<0||count>pageSize||!Array.isArray(rows)||rows.length!==count)throw invalidResponse();
 
@@ -36,8 +35,9 @@ export async function searchXRecentPostLinks({query},{
     if(row.withheld!==undefined)continue;
     posts.push({id:row.id,source_url:'https://x.com/i/web/status/'+row.id});
   }
+  if(hasErrors&&!posts.length)throw new ReaderError('upstream_error','X reported errors for the recent-search request.');
   return {
-    source:'X API v2',coverage:'one_recent_page',status:posts.length?'ok':'empty',
+    source:'X API v2',coverage:'one_recent_page',status:hasErrors?'partial':posts.length?'ok':'empty',
     returned:posts.length,posts,retrieved_at:new Date().toISOString(),
   };
 }

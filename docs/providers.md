@@ -21,7 +21,7 @@ Use this server for individual, authorized lookups. Public access does not grant
 
 ## X recent post links
 
-`search_x_recent_post_links` makes one request to `https://api.x.com/2/tweets/search/recent` and returns up to 10 public post IDs and links to open on X. Withheld posts are omitted. The tool keeps no cache, discards post text and other response fields, and does not request Article data, media, or another page. An empty result describes only that page's visible IDs.
+`search_x_recent_post_links` makes one request to `https://api.x.com/2/tweets/search/recent` and returns up to 10 public post IDs and links to open on X. Withheld posts are omitted. The tool keeps no cache, discards post text and other response fields, and does not request Article data, media, or another page. If X reports errors alongside usable links, the result is marked partial. An empty result describes only that page's visible IDs.
 
 Set `RESEARCH_HUB_OSS_X_APP_BEARER_TOKEN` in the server environment to the app-only bearer token from your approved X project. Use a project whose approved use includes this client and whose API access and credits cover recent search. The query is sent to X. The token is sent only in the HTTPS Authorization header to the fixed API endpoint, and redirects are never followed. The X Developer Policy sets downstream ID redistribution limits and requires separate permission for other uses. This tool is intended for individual discovery within the approved use. [Recent Search](https://docs.x.com/x-api/posts/search-recent-posts) · [X Developer Policy](https://docs.x.com/developer-terms/policy) · [Developer Agreement](https://docs.x.com/developer-terms/agreement)
 

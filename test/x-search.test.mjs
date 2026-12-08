@@ -60,3 +60,11 @@ test('credentialed transport rejects another destination and unsafe Node debug c
     assert.doesNotMatch(child.stderr,/fixture-app-bearer/);
   }
 });
+
+test('keeps verified links with an explicit partial status when other results have provider errors',async()=>{
+  const getPage=async()=>({meta:{result_count:1},data:[{id:'123'}],errors:[{detail:'omit upstream text'}]});
+  const result=await searchXRecentPostLinks(input,{token,getPage});
+  assert.equal(result.status,'partial');
+  assert.deepEqual(result.posts,[{id:'123',source_url:'https://x.com/i/web/status/123'}]);
+  assert.doesNotMatch(JSON.stringify(result),/omit upstream text/);
+});
