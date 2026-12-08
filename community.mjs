@@ -411,6 +411,50 @@ export async function readBlueskyAuthorFeed({actor,limit=5,cursor},fetch=getJson
   next_cursor,has_more:next_cursor!==null,coverage:'single_author_feed_page',sort:'appview_order'};
 }
 
+export const blueskySearchCursor=/^[^\u0000-\u001f\u007f]{1,4096}$/;
+
+export async function searchBlueskyPosts({query,limit=5,sort='latest',cursor},fetch=getJson){
+ const q=typeof query==='string'?query.trim():'';
+ if(!q||q.length>200||/[\u0000-\u001f\u007f]/.test(q)||
+    !Number.isInteger(limit)||limit<1||limit>10||
+    !['latest','top'].includes(sort)||
+    (cursor!==undefined&&(typeof cursor!=='string'||!blueskySearchCursor.test(cursor)))){
+  throw new ReaderError('invalid_input','Use a non-empty query, a limit from 1 to 10, and a supported sort or Bluesky cursor.');
+ }
+ const params={q,limit:String(limit),sort,...(cursor===undefined?{}:{cursor})};
+ const data=await fetch(href(api,'/xrpc/app.bsky.feed.searchPosts',params),{signal:AbortSignal.timeout(12_000)});
+ if(!Array.isArray(data?.posts)||data.posts.length>limit||
+    (data.cursor!==undefined&&(typeof data.cursor!=='string'||!blueskySearchCursor.test(data.cursor)||data.cursor===cursor))||
+    (data.hitsTotal!==undefined&&(!Number.isSafeInteger(data.hitsTotal)||data.hitsTotal<0))){
+  throw malformed();
+ }
+ const results=[],seen=new Set();
+ const excluded={unavailable:0,invalid:0};
+ for(const post of data.posts){
+  const uri=typeof post?.uri==='string'?atRx.exec(post.uri):null;
+  if(!uri||!actorDid.test(uri[1])||!actorDid.test(post.author?.did)||uri[1]!==post.author.did||
+     (post.author.handle!==undefined&&post.author.handle!==null&&post.author.handle!==invalidHandle&&
+      (typeof post.author.handle!=='string'||!actorHandle.test(post.author.handle)))||
+     typeof post.record?.text!=='string'||seen.has(post.uri)){
+   excluded.invalid++;
+   continue;
+  }
+  seen.add(post.uri);
+  if(bskyAnonymousHidden(post.labels)||bskyAnonymousHidden(post.author.labels)){
+   excluded.unavailable++;
+   continue;
+  }
+  const item=bskyPost(post,null,0);
+  if(item.author===invalidHandle)item.author=null;
+  results.push(item);
+ }
+ const next_cursor=data.cursor??null;
+ return {...mk('bluesky','https://bsky.app/search'),status:excluded.invalid||excluded.unavailable?'partial':results.length?'ok':'empty',
+  query:q,limit,sort,results,candidates_returned:data.posts.length,results_returned:results.length,excluded,
+  hits_total:data.hitsTotal??null,next_cursor,has_more:next_cursor!==null,
+  coverage:'single_public_search_page'};
+}
+
 export async function searchBlueskyActors({query,limit=5},fetch=getJson){
  const url=href(api,'/xrpc/app.bsky.actor.searchActors',{q:query,limit:String(limit)});
  const data=await fetch(url,{signal:AbortSignal.timeout(12_000)});

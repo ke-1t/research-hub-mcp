@@ -1,6 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { lookup } from 'node:dns/promises';
 import { request } from 'node:https';
+import { debuglog } from 'node:util';
 import { gunzipSync, inflateSync } from 'node:zlib';
 import ipaddr from 'ipaddr.js';
 
@@ -151,6 +152,19 @@ export function checkStatus(status, headers={}, origin, body) {
 }
 
 const MAX_BYTES = 1_048_576;
+const v2exNodePath=/^\/api\/v2\/nodes\/[A-Za-z0-9_-]{1,64}$/;
+const v2exNodeTopicsPath=/^\/api\/v2\/nodes\/[A-Za-z0-9_-]{1,64}\/topics$/;
+const v2exTopicPath=/^\/api\/v2\/topics\/[1-9]\d{0,14}$/;
+const v2exRepliesPath=/^\/api\/v2\/topics\/[1-9]\d{0,14}\/replies$/;
+
+function allowedV2exBearerTarget(url) {
+  if(!(url instanceof URL)||url.protocol!=='https:'||url.hostname!=='www.v2ex.com'||url.port||
+      url.username||url.password||url.hash)return false;
+  if(v2exNodePath.test(url.pathname)||v2exTopicPath.test(url.pathname))return url.search==='';
+  if(!v2exNodeTopicsPath.test(url.pathname)&&!v2exRepliesPath.test(url.pathname))return false;
+  const entries=[...url.searchParams.entries()];
+  return entries.length===1&&entries[0][0]==='p'&&/^[1-9]\d{0,3}$/.test(entries[0][1])&&Number(entries[0][1])<=1000;
+}
 
 export const osvQueryUrl='https://api.osv.dev/v1/querybatch';
 const osvEcosystems={npm:'npm',pypi:'PyPI','crates.io':'crates.io'};
@@ -187,7 +201,7 @@ export function decodeResponseBody(body,contentEncoding) {
 
 
 async function requestBytes(url,{signal,accept,readBadRequest=false,decompress=false,
-  userAgent='ResearchHubMCP/0.1 (public content reader)',jsonBody,returnRedirects=true}={}) {
+  userAgent='ResearchHubMCP/0.1 (public content reader)',jsonBody,returnRedirects=true,bearerToken}={}) {
   // Arbitrary destinations have additional provider restrictions in publicUrl.
   url = checkedHttpsUrl(url, nonPublicHosts);
   signal ??= AbortSignal.timeout(15_000);
@@ -195,7 +209,8 @@ async function requestBytes(url,{signal,accept,readBadRequest=false,decompress=f
     const ip = await publicDns(url,signal);
     return await new Promise((resolve,reject)=>{
       const headers={Accept:accept ?? 'application/json','Accept-Encoding':decompress?'gzip, deflate':'identity',
-        'User-Agent':userAgent,...(url.origin===githubApiOrigin?{'X-GitHub-Api-Version':'2026-03-10'}:{})};
+        'User-Agent':userAgent,...(url.origin===githubApiOrigin?{'X-GitHub-Api-Version':'2026-03-10'}:{}),
+        ...(bearerToken===undefined?{}:{Authorization:'Bearer '+bearerToken})};
       if(jsonBody!==undefined){
         headers['Content-Type']='application/json';
         headers['Content-Length']=Buffer.byteLength(jsonBody);
@@ -247,8 +262,19 @@ async function requestBytes(url,{signal,accept,readBadRequest=false,decompress=f
 }
 
 export async function getBytes(url, {signal, accept, readBadRequest=false, decompress=false,
-  userAgent='ResearchHubMCP/0.1 (public content reader)'} = {}) {
-  return requestBytes(url,{signal,accept,readBadRequest,decompress,userAgent});
+  userAgent='ResearchHubMCP/0.1 (public content reader)',bearerToken} = {}) {
+  if(bearerToken!==undefined){
+    if(debuglog('http').enabled||debuglog('https').enabled){
+      throw new ReaderError('invalid_configuration','Authenticated requests are disabled while Node HTTP debug logging is enabled.');
+    }
+    if(!allowedV2exBearerTarget(url)){
+      throw new ReaderError('unsafe_url','Authenticated requests are restricted to documented V2EX read endpoints.');
+    }
+    if(typeof bearerToken!=='string'||!/^[\x21-\x7e]{1,512}$/.test(bearerToken)){
+      throw new ReaderError('invalid_configuration','The V2EX credential is not valid for an HTTP header.');
+    }
+  }
+  return requestBytes(url,{signal,accept,readBadRequest,decompress,userAgent,bearerToken});
 }
 
 export function decodeJsonResponse(body, contentType, source='The source') {
