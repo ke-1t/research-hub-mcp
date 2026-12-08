@@ -57,9 +57,10 @@ export async function readWebVtt({url,limit=10,offset=0,track_revision},{bytes=g
   let source=publicUrl(url);
   let body;
   for(let i=0;i<=3;i++){
-    const response=await bytes(source,{signal,accept:'text/vtt'});
+    const response=await bytes(source,{signal,accept:'text/vtt, text/plain;q=0.8'});
     if(response.body){
-      if(!/^text\/vtt(?:\s*;|$)/i.test(response.type))throw invalid();
+      const mediaType=String(response.type??'').split(';',1)[0].trim().toLowerCase();
+      if(mediaType!=='text/vtt'&&!(mediaType==='text/plain'&&/\.vtt$/i.test(source.pathname)))throw invalid();
       body=response.body;
       break;
     }
