@@ -1,6 +1,6 @@
 # Research Hub MCP
 
-Research Hub MCP is a local, read-only stdio server for public feeds, GitHub issues and pull requests, Hacker News, Bluesky, Mastodon, Stack Exchange, Wikipedia and Wikidata, YouTube embed metadata, publisher captions, and research discovery. The server itself needs no provider API key, provider account, browser, or database; interactive use follows the model configuration of the MCP client.
+Research Hub MCP is a local, read-only stdio server for public feeds, GitHub issues and pull requests, Hacker News, Bluesky, Mastodon, Stack Exchange, Wikipedia and Wikidata, YouTube metadata, publisher captions, and research discovery. Default tools need no provider account, browser, or database. Optional tools use the operator's own approved provider credentials. See [provider coverage and conditions](docs/providers.md) before enabling them.
 
 | Tool | What it reads |
 | --- | --- |
@@ -17,8 +17,10 @@ Research Hub MCP is a local, read-only stdio server for public feeds, GitHub iss
 | `read_bluesky_author_feed` | One page of original public posts by a Bluesky handle or DID, with an optional continuation cursor. |
 | `search_bluesky_actors` | Up to 10 public Bluesky account candidates from the AppView search index. |
 | `search_bluesky_posts` | Bounded keyword-matched Bluesky links from one SkySearch RSS response. |
+| `search_x_recent_post_links` | IDs and links from one recent X API page using an approved app-only bearer token. |
 | `list_v2ex_topics` | One bounded anonymous hot or latest topic sample. |
 | `search_v2ex_recent_topics` | Literal matching within one anonymous latest-topic sample. |
+| `read_v2ex_node_topics` | One paginated V2EX node-topic page; requires an optional server-environment PAT. |
 | `read_v2ex_topic` | One V2EX topic and a bounded sample of flat replies. |
 | `read_mastodon_status` | One public Mastodon post and, optionally, a bounded public reply sample. |
 | `read_mastodon_account_feed` | One bounded page of public posts for an exact home account, with a local continuation cursor when provided. |
@@ -29,8 +31,11 @@ Research Hub MCP is a local, read-only stdio server for public feeds, GitHub iss
 | `read_wikipedia_page` | Page identity, latest revision and license, with optional attributed lead excerpt and verified current Wikidata linkage. |
 | `read_wikidata_entity` | Labels, descriptions, sitelinks and revision metadata for one exact Wikidata QID. |
 | `read_wikimedia_commons_file` | File identity, timestamps, and file-specific license and attribution metadata for one Commons file. |
+| `search_youtube` | Up to 10 public video results from one official API page; choose relevance or date and continue with its page token. Requires a Public Research Hub authorized key. |
 | `get_youtube_video` | YouTube title and channel for one embeddable video ID or URL, from the provider's oEmbed response. |
+| `read_bilibili_authorized_archive` | Whitelisted metadata for one creator-authorized Bilibili archive through the official Open Platform API. No media is returned. |
 | `transcribe_local_audio_sample` | Optional CPU transcription of an authorized local WAV sample. |
+| `read_youtube_authorized_captions` | Optional YouTube OAuth caption-track discovery and one bounded page per selected track. |
 | `read_webvtt_captions` | Up to 10 timestamped cues from an authorized, direct HTTPS WebVTT file. |
 | `search_papers` | Bounded search in Crossref, Europe PMC, DataCite, OpenAlex, or opt-in arXiv. Defaults to Crossref. |
 | `get_paper` | Metadata by DOI, PMID, PMCID, OpenAlex work ID, or opt-in arXiv ID, with explicit index selection where supported. |
@@ -189,7 +194,7 @@ An empty search covers this OSV query. It supplies no safety verdict. Related ad
 
 ### Other readers
 
-The tool table also includes Bluesky quote pages, Mastodon account feeds and status threads, GitHub tag lineage, Stack Exchange answer/comment pages, ROR organization lookup, YouTube embed metadata, and authorized publisher WebVTT captions. Use the exact ID or URL returned by its source, and follow the provider-specific paging and reuse conditions in [provider coverage](docs/providers.md).
+The tool table also includes Bluesky quote pages, Mastodon account feeds and status threads, GitHub tag lineage, Stack Exchange answer/comment pages, ROR organization lookup, YouTube Data API search and oEmbed metadata, and authorized publisher WebVTT captions. Use the exact ID or URL returned by its source, and follow the provider-specific paging and reuse conditions in [provider coverage](docs/providers.md).
 
 ## Earthquake catalog
 
