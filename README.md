@@ -16,6 +16,10 @@ Research Hub MCP is a local, read-only stdio server for public feeds, GitHub iss
 | `read_bluesky_quotes` | One page of public posts that quote a known Bluesky post, with a continuation cursor when available. |
 | `read_bluesky_author_feed` | One page of original public posts by a Bluesky handle or DID, with an optional continuation cursor. |
 | `search_bluesky_actors` | Up to 10 public Bluesky account candidates from the AppView search index. |
+| `search_bluesky_posts` | Bounded keyword-matched Bluesky links from one SkySearch RSS response. |
+| `list_v2ex_topics` | One bounded anonymous hot or latest topic sample. |
+| `search_v2ex_recent_topics` | Literal matching within one anonymous latest-topic sample. |
+| `read_v2ex_topic` | One V2EX topic and a bounded sample of flat replies. |
 | `read_mastodon_status` | One public Mastodon post and, optionally, a bounded public reply sample. |
 | `read_mastodon_account_feed` | One bounded page of public posts for an exact home account, with a local continuation cursor when provided. |
 | `read_mastodon_tag` | Up to 10 local public posts tagged on one specified Mastodon instance. |

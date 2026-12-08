@@ -19,7 +19,8 @@ import { readWikimediaCommonsFile } from './commons.mjs';
 import { searchResearchOrganizations } from './ror.mjs';
 import { searchEarthquakes } from './earthquakes.mjs';
 import { getGithubIssueMetadata, getGithubTagCommitLineage, searchGithubIssues } from './github.mjs';
-import { readHackerNews, searchHackerNews, readBluesky, readBlueskyAuthorFeed, searchBlueskyActors, readBlueskyQuotes, blueskyCursorLength, blueskyQuoteCursor } from './community.mjs';
+import { readHackerNews, searchHackerNews, readBluesky, readBlueskyAuthorFeed, searchBlueskyActors, searchBlueskyRss, readBlueskyQuotes, blueskyCursorLength, blueskyQuoteCursor } from './community.mjs';
+import { readV2exLegacyTopic, listV2exTopics, searchV2exRecentTopics } from './v2ex-legacy.mjs';
 import { searchPapers, getPaper, readPaper, maxArxivStart } from './papers.mjs';
 import { maxCitationPage } from './europe-pmc-relations.mjs';
 import manifest from './package.json' with { type: 'json' };
@@ -79,6 +80,22 @@ const definitions = {
   search_bluesky_actors: {
     description:'Find public Bluesky account candidates using AppView search. Identity is unverified. Use the DID for a subsequent author lookup, especially if the handle is null. One bounded result page.',
     schema:z.strictObject({query:communityQuery,limit}),run:searchBlueskyActors,
+  },
+  search_bluesky_posts: {
+    description:'Find public Bluesky post link candidates in one SkySearch keyword RSS response. Use read_bluesky_post for a current AppView read. Search index coverage is non-exhaustive.',
+    schema:z.strictObject({query:communityQuery,limit}),run:searchBlueskyRss,
+  },
+  list_v2ex_topics: {
+    description:'List a bounded sample of the V2EX hot or latest topic feed from its anonymous JSON API.',
+    schema:z.strictObject({feed:z.enum(['hot','latest']).default('hot'),limit}),run:listV2exTopics,
+  },
+  search_v2ex_recent_topics: {
+    description:'Find literal keyword matches in the titles and bodies of a single anonymous V2EX latest-topic feed. A zero count applies only to this feed.',
+    schema:z.strictObject({query:communityQuery,limit}),run:searchV2exRecentTopics,
+  },
+  read_v2ex_topic: {
+    description:'Read one public V2EX topic and a bounded sample of flat replies by ID or HTTPS topic link. A reply retrieval failure preserves the topic as partial.',
+    schema:z.strictObject({topic:url,limit}),run:readV2exLegacyTopic,
   },
   read_mastodon_status: {
     description:'Read a canonical public Mastodon status and a bounded sample of public replies from its instance. Set limit=0 for just the status.',
