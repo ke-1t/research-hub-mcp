@@ -32,6 +32,7 @@ test('downloads an attested WAV from the configured origin into bounded local CP
       assert.equal(options.maxBytes,MAX_AUDIO_BYTES);
       assert.equal(Object.hasOwn(options,'returnRedirects'),false);
       assert.match(options.accept,/audio\/wav/);
+      assert.ok(options.accept.split(', ').includes('audio/vnd.wave'));
       assert.equal(options.signal.aborted,false);
       return {status:200,body:wav()};
     },

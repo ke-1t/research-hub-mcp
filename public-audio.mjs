@@ -48,7 +48,7 @@ export async function transcribeAuthorizedPublicAudio({url,rights_holder_authori
   const asr=audioAsrConfiguration({cli:env.RESEARCH_HUB_ASR_CLI||'',model:env.RESEARCH_HUB_ASR_MODEL||''});
   const source=authorizedSource(url,origin);
   const response=await fetchBytes(source,{signal:AbortSignal.timeout(12_000),
-    accept:'audio/wav, audio/x-wav, audio/wave, application/octet-stream',
+    accept:'audio/wav, audio/x-wav, audio/wave, audio/vnd.wave, application/octet-stream',
     maxBytes:MAX_AUDIO_BYTES});
   const status=response?.status;
   if (response?.location || (status>=300&&status<400)) {
