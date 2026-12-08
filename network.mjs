@@ -2,7 +2,6 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { debuglog } from 'node:util';
 import { lookup } from 'node:dns/promises';
 import { request } from 'node:https';
-import { debuglog } from 'node:util';
 import { gunzipSync, inflateSync } from 'node:zlib';
 import ipaddr from 'ipaddr.js';
 
@@ -343,6 +342,19 @@ export function decodeJsonResponse(body, contentType, source='The source') {
   } catch {
     throw new ReaderError('invalid_upstream_response',`${source} returned malformed JSON.`);
   }
+}
+
+export async function getXRecentSearchPage(endpoint,token) {
+  if(endpoint.origin!=='https://api.x.com'||endpoint.pathname!=='/2/tweets/search/recent')throw unsafe();
+  const debugNamespaces=['http','https','fetch','undici'];
+  const nativeDebug=(process.env.NODE_DEBUG_NATIVE??'').toLowerCase().split(/[\s,]+/);
+  if(debugNamespaces.some(name=>debuglog(name).enabled)||
+      [...debugNamespaces,'*','all'].some(name=>nativeDebug.includes(name))){
+    throw new ReaderError('unsafe_configuration','Disable Node HTTP, HTTPS, fetch and Undici debug logging before using X credentials.');
+  }
+  const response=await requestBytes(endpoint,{bearerToken:token,decompress:true});
+  if(response.location)throw new ReaderError('invalid_upstream_response','X redirected the recent-search request.');
+  return decodeJsonResponse(response.body,response.type,'X');
 }
 
 export async function queryOsvVersion(input={}, {signal}={}) {

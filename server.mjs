@@ -8,6 +8,7 @@ import { readWebArticle } from './web-article.mjs';
 import { discoverFeeds } from './feed-discovery.mjs';
 import { maxWebVttOffset, readWebVtt } from './webvtt.mjs';
 import { transcribeLocalAudio } from './local-asr.mjs';
+import { searchXRecentPostLinks } from './x-search.mjs';
 import { readBilibiliAuthorizedArchive } from './bilibili-open.mjs';
 import { getYouTubeVideo, searchYouTube } from './youtube.mjs';
 import { maxTrackOffset, readYouTubeAuthorizedCaptions, youtubeCaptionId } from './youtube-authorized-captions.mjs';
@@ -87,6 +88,10 @@ const definitions = {
   search_bluesky_posts: {
     description:'Find public Bluesky post link candidates in one SkySearch keyword RSS response. Use read_bluesky_post for a current AppView read. Search index coverage is non-exhaustive.',
     schema:z.strictObject({query:communityQuery,limit}),run:searchBlueskyRss,
+  },
+  search_x_recent_post_links: {
+    description:'Find post IDs and links from one page of the X API’s last seven days. Requires an app-only bearer token authorized for this use. The API may charge for the read. Returns links for opening on X.',
+    schema:z.strictObject({query:communityQuery}),run:searchXRecentPostLinks,
   },
   list_v2ex_topics: {
     description:'List a bounded sample of the V2EX hot or latest topic feed from its anonymous JSON API.',
