@@ -29,7 +29,7 @@ function normalizeSearchInput(input) {
   return {query,limit,order,...(page_token===undefined?{}:{page_token})};
 }
 
-function parseVideoId(value) {
+export function parseVideoId(value) {
   if(videoId.test(value))return value;
   let url;
   try{url=new URL(value);}catch{throw invalid();}
