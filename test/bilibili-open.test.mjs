@@ -129,3 +129,14 @@ test('does not expose upstream error text or mismatched archive data',async()=>{
     fetchImpl:async()=>response({...fixture,data:{...fixture.data,resource_id:'BV0000000000'}}),
   }),{kind:'identity_mismatch'});
 });
+
+test('recognizes the documented Bilibili cover host and account denial code',async()=>{
+  const read=payload=>readBilibiliAuthorizedArchive({resource_id:'BV1MW421X7gM'},{
+    env:testEnvironment,fetchImpl:async()=>response(payload),
+  });
+  await assert.rejects(read({code:123001,data:null}),{kind:'upstream_denied'});
+  const payload={...fixture,data:{...fixture.data,cover:'https://archive.biliimg.com/bfs/archive/fixture.jpg?ignored=1'}};
+  assert.equal((await read(payload)).cover_url,'https://archive.biliimg.com/bfs/archive/fixture.jpg');
+  payload.data.cover='https://archive.biliimg.com:8443/bfs/archive/fixture.jpg';
+  assert.equal((await read(payload)).cover_url,null);
+});

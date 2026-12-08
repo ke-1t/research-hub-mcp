@@ -100,7 +100,9 @@ function coverUrl(value) {
   if (typeof value!=='string' || value.length>2048) return null;
   try {
     const url = new URL(value);
-    if (url.protocol!=='https:' || url.username || url.password || !url.hostname.toLowerCase().endsWith('.hdslb.com')) return null;
+    const host = url.hostname;
+    if (url.protocol!=='https:' || url.username || url.password || url.port ||
+        !(host.endsWith('.hdslb.com') || host==='archive.biliimg.com')) return null;
     return `${url.origin}${url.pathname}`;
   } catch {
     return null;
@@ -115,7 +117,7 @@ function observedTime(value) {
 
 function apiFailure(code) {
   if (code===123004 || code===123005) throw new ReaderError('not_found','Bilibili did not find an available archive.');
-  if ([127001,127002,127003,127004,127005,127006,127007,127008,127010,127011,127304,127305].includes(code)) {
+  if ([123001,127001,127002,127003,127004,127005,127006,127007,127008,127010,127011,127304,127305].includes(code)) {
     throw new ReaderError('upstream_denied','Bilibili rejected the authorized archive request.');
   }
   if (code===127009 || code===127306) throw new ReaderError('rate_limited','Bilibili limited this archive request.');
