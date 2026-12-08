@@ -30,7 +30,7 @@ test('stdio registers all public tools with bounded schemas', async () => {
       read_bluesky_quotes:{required:'post',properties:['cursor','limit','post','sort'],limit:[1,10]},
       read_bluesky_post:{required:'post',properties:['depth','limit','post'],limit:[0,20],depth:[1,3]},
       read_hacker_news:{required:'item',properties:['depth','item','limit'],limit:[0,20],depth:[1,3]},
-      read_youtube_authorized_captions:{required:'video',properties:['limit','offset','track_id','track_revision','video'],limit:[1,10],offset:[0,50000]},
+      read_youtube_authorized_captions:{required:'video',properties:['limit','offset','track_id','track_offset','track_revision','video'],limit:[1,10],offset:[0,50000]},
       read_webvtt_captions:{required:'url',properties:['limit','offset','track_revision','url'],limit:[1,10],offset:[0,50000]},
       search_bluesky_posts:{required:'query',properties:['limit','query'],limit:[1,10]},
       list_v2ex_topics:{properties:['feed','limit'],limit:[1,10]},

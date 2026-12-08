@@ -9,7 +9,7 @@ import { discoverFeeds } from './feed-discovery.mjs';
 import { maxWebVttOffset, readWebVtt } from './webvtt.mjs';
 import { transcribeLocalAudio } from './local-asr.mjs';
 import { getYouTubeVideo } from './youtube.mjs';
-import { readYouTubeAuthorizedCaptions, youtubeCaptionId } from './youtube-authorized-captions.mjs';
+import { maxTrackOffset, readYouTubeAuthorizedCaptions, youtubeCaptionId } from './youtube-authorized-captions.mjs';
 import { readSoftwareAdvisory, searchPackageAdvisories } from './osv.mjs';
 import { getPackageMetadata } from './packages.mjs';
 import { readMastodonAccountFeed, readMastodonStatus, readMastodonTag } from './mastodon.mjs';
@@ -117,8 +117,8 @@ const definitions = {
     schema:z.strictObject({video:url}),run:getYouTubeVideo,
   },
   read_youtube_authorized_captions: {
-    description:'List caption tracks using an operator-authorized YouTube OAuth token. Pass an exact track ID to read a bounded page. The account needs the applicable YouTube permissions.',
-    schema:z.strictObject({video:url,track_id:z.string().regex(youtubeCaptionId).optional(),limit,
+    description:'List caption tracks using an operator-authorized YouTube OAuth token. Pass next_track_offset as track_offset for the next group, or an exact track ID to read a bounded cue page. The account needs the applicable YouTube permissions.',
+    schema:z.strictObject({video:url,track_id:z.string().regex(youtubeCaptionId).optional(),limit,track_offset:z.number().int().min(0).max(maxTrackOffset).default(0),
       offset:z.number().int().min(0).max(maxWebVttOffset).default(0),
       track_revision:z.string().regex(/^[0-9a-f]{64}$/).optional()}),run:readYouTubeAuthorizedCaptions,
   },

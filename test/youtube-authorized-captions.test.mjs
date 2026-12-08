@@ -47,3 +47,19 @@ test('requires authorization and refuses cross-video metadata or an unlisted tra
     return fixture([track('track_1')]);
   }),{kind:'not_found'});
 });
+
+test('caption-track discovery can list a serving track beyond the first ten',async()=>{
+  const tracks=Array.from({length:12},(_,i)=>track('track_'+String(i).padStart(2,'0')));
+  const fetch=async()=>fixture(tracks);
+  const first=await readYouTubeAuthorizedCaptions({video,limit:10},fetch);
+  assert.equal(first.next_track_offset,10);
+  const next=await readYouTubeAuthorizedCaptions({video,limit:10,track_offset:first.next_track_offset},fetch);
+  assert.deepEqual(next.tracks.map(item=>item.id),['track_10','track_11']);
+  assert.equal(next.next_track_offset,undefined);
+});
+
+test('keeps discovery offsets separate from caption cue offsets',async()=>{
+  await assert.rejects(readYouTubeAuthorizedCaptions({video,track_id:'track_1',track_offset:1},async()=>{
+    assert.fail('invalid call must not reach YouTube');
+  }),{kind:'invalid_input'});
+});
