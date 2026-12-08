@@ -85,7 +85,7 @@ This configuration was verified with Codex CLI 0.171.0. Add the entry to the Cod
 [mcp_servers.research-hub]
 command = "/path/to/node"
 args = ["/path/to/research-hub/server.mjs"]
-tool_timeout_sec = 50
+tool_timeout_sec = 85
 ```
 
 ### OpenCode
@@ -99,7 +99,7 @@ This OpenCode 1.x configuration was verified with 1.18.21. Add the server under 
       "type": "local",
       "command": ["/path/to/node", "/path/to/research-hub/server.mjs"],
       "enabled": true,
-      "timeout": 50000
+      "timeout": 85000
     }
   }
 }
@@ -107,7 +107,7 @@ This OpenCode 1.x configuration was verified with 1.18.21. Add the server under 
 
 Run `opencode mcp list` from the project containing the configuration. OpenCode prefixes exposed tool names with the server name, such as `research-hub_read_rss_feed`.
 
-The MCP connection itself needs only the local Node executable and server path; it calls no hosted model and needs no provider credentials. Interactive use continues to follow the model and account configuration of Codex or OpenCode. These examples give the MCP client 50 seconds to wait for a tool result (`tool_timeout_sec` uses seconds and OpenCode 1.x `timeout` uses milliseconds). This leaves room for the server to report its own 40-second deadline for a licensed excerpt.
+The MCP connection itself needs only the local Node executable and server path; it calls no hosted model and needs no provider credentials. Interactive use continues to follow the model and account configuration of Codex or OpenCode. These examples give the MCP client 85 seconds to wait for a tool result (`tool_timeout_sec` uses seconds and OpenCode 1.x `timeout` uses milliseconds). This covers the 75-second deadline for a paced V2EX topic and replies lookup.
 
 ### Troubleshooting
 

@@ -417,7 +417,7 @@ const scheduleSkySearch = pace(30_000);
 
 export async function searchBlueskyRss({query,limit=5}, fetch=getBytes) {
  const endpoint = href(skySearch,'/rss',{q:query});
- const signal = AbortSignal.timeout(12_000);
+ const signal = AbortSignal.timeout(45_000);
  const options = {signal,accept:'application/rss+xml, application/atom+xml, application/xml, text/xml'};
  const request = () => fetch(endpoint,options);
  const response = await (fetch===getBytes ? scheduleSkySearch(signal,request) : request());

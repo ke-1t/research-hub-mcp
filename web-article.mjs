@@ -31,9 +31,10 @@ function hidden(node) {
 
 function textOf(root) {
   const parts = [];
-  for (const {node} of visibleNodes(root,hidden)) {
+  for (const {node,closing} of visibleNodes(root,hidden)) {
     if (node.type==='text') parts.push(node.data);
     else if (blocks.has(node.name)) parts.push('\n');
+    else if (closing && (node.name==='td' || node.name==='th')) parts.push(' ');
   }
   return parts.join('').replace(/[^\S\n]+/g,' ').replace(/ *\n[ \n]*/g,'\n').trim();
 }
@@ -72,10 +73,15 @@ function articleMetadata(document) {
       get('robots').some(value=>/(?:^|[\s,])(?:nosnippet|max-snippet:\s*0)(?:$|[\s,])/i.test(value))) {
     throw new ReaderError('upstream_denied','The publisher identifies restricted article content.');
   }
+  const declaredAuthors = [...new Set([...get('author'),...get('article:author')])];
+  const retainedAuthors = declaredAuthors.slice(0,10);
+  const authors = retainedAuthors.map(name=>clip(name,300));
   return {
     page_type:get('og:type')[0]?.toLowerCase(),
     title:clip(get('og:title')[0] ?? title,300),
-    author:clip(get('author')[0] ?? get('article:author')[0],300),
+    author:authors[0] ?? null,
+    authors,
+    authors_truncated:declaredAuthors.length>authors.length || retainedAuthors.some(name=>name.length>300),
     published_at:observedDate([...get('article:published_time'),...get('datepublished')]),
     updated_at:observedDate([...get('article:modified_time'),...get('datemodified')]),
   };

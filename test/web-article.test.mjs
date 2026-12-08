@@ -50,6 +50,21 @@ test('uses a single main region only when the publisher declares an article page
   assert.equal(out.body,'Article\nText');
 });
 
+test('keeps legitimate challenge-like headlines, separates table cells, and attributes each declared coauthor',async()=>{
+  const html = `<head><title>Access Denied: A Retrospective</title>
+    <meta name="author" content="Fixture One">
+    <meta name="author" content="Fixture Two">
+    <meta property="article:author" content="Fixture One">
+    <meta property="article:author" content="Fixture Three">
+    </head><article><h1>Security Check: Review</h1>
+    <table><tr><th>Year</th><th>Sales</th></tr><tr><td>2025</td><td>100</td></tr></table></article>`;
+  const out = await readWebArticle({url},async()=>source(html));
+  assert.equal(out.body,'Security Check: Review\nYear Sales\n2025 100');
+  assert.equal(out.author,'Fixture One');
+  assert.deepEqual(out.authors,['Fixture One','Fixture Two','Fixture Three']);
+  assert.equal(out.authors_truncated,false);
+});
+
 test('rejects ambiguous, restricted, redirected-home and verification pages', async () => {
   for (const [fixture,kind] of [
     [source('<article>A</article><article>B</article>'),'empty_upstream_content'],
