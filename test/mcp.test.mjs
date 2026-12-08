@@ -17,7 +17,7 @@ test('stdio registers all public tools with bounded schemas', async () => {
     assert.equal(client.getServerVersion().version,manifest.version);
     const {tools}=await client.listTools();
     assert.deepEqual(tools.map(tool=>tool.name).sort(),
-      ['discover_web_feeds','get_github_issue_metadata','get_github_tag_commit_lineage','get_package_metadata','get_paper','get_youtube_video','list_v2ex_topics','read_bluesky_author_feed','read_bluesky_post','read_bluesky_quotes','read_hacker_news','read_mastodon_account_feed','read_mastodon_status','read_mastodon_tag','read_paper','read_rss_feed','read_software_advisory','read_stack_exchange_question','read_v2ex_topic','read_web_article','read_webvtt_captions','read_wikidata_entity','read_wikimedia_commons_file','read_wikipedia_page','search_bluesky_actors','search_bluesky_posts','search_earthquakes','search_github_issues','search_hacker_news','search_package_advisories','search_papers','search_research_organizations','search_stack_exchange_questions','search_v2ex_recent_topics','search_wikipedia','transcribe_local_audio_sample']);
+      ['discover_web_feeds','get_github_issue_metadata','get_github_tag_commit_lineage','get_package_metadata','get_paper','get_youtube_video','list_v2ex_topics','read_bilibili_authorized_archive','read_bluesky_author_feed','read_bluesky_post','read_bluesky_quotes','read_hacker_news','read_mastodon_account_feed','read_mastodon_status','read_mastodon_tag','read_paper','read_rss_feed','read_software_advisory','read_stack_exchange_question','read_v2ex_topic','read_web_article','read_webvtt_captions','read_wikidata_entity','read_wikimedia_commons_file','read_wikipedia_page','search_bluesky_actors','search_bluesky_posts','search_earthquakes','search_github_issues','search_hacker_news','search_package_advisories','search_papers','search_research_organizations','search_stack_exchange_questions','search_v2ex_recent_topics','search_wikipedia','transcribe_local_audio_sample']);
     const expected={
       get_package_metadata:{required:['ecosystem','name','version'],properties:['ecosystem','include_artifact_metadata','include_npm_publication_time','name','verify_artifact_filename','version']},
       search_package_advisories:{required:['ecosystem','name','version'],properties:['ecosystem','name','page_token','version']},
@@ -45,6 +45,7 @@ test('stdio registers all public tools with bounded schemas', async () => {
       search_github_issues:{required:'repository',properties:['kind','limit','page','query','repository','state'],limit:[1,10],page:[1,100]},
       get_github_issue_metadata:{required:['repository','issue_number'],properties:['include_merge_details','issue_number','reference_page','repository'],issue_number:[1,2147483647]},
       get_github_tag_commit_lineage:{required:['repository','tag','commit_sha'],properties:['commit_sha','include_release_metadata','repository','tag']},
+      read_bilibili_authorized_archive:{required:'resource_id',properties:['resource_id']},
       get_paper:{required:'id',properties:['citation_limit','citation_page','cross_check_status','id','include_citations','include_deposited_references','include_europe_pmc_status','include_references','include_related_identifiers','source'],
         citation_limit:[1,8],citation_page:[1,1000]},
       get_youtube_video:{required:'video',properties:['video']},

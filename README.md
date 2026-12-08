@@ -1,6 +1,6 @@
 # Research Hub MCP
 
-Research Hub MCP is a local, read-only stdio server for public feeds, GitHub issues and pull requests, Hacker News, Bluesky, Mastodon, Stack Exchange, Wikipedia and Wikidata, YouTube embed metadata, publisher captions, and research discovery. The server itself needs no provider API key, provider account, browser, or database; interactive use follows the model configuration of the MCP client.
+Research Hub MCP is a local, read-only stdio server for public feeds, GitHub issues and pull requests, Hacker News, Bluesky, Mastodon, Stack Exchange, Wikipedia and Wikidata, YouTube embed metadata, publisher captions, and research discovery. Most tools need no provider credentials. The optional Bilibili archive reader requires a dedicated Open Platform app and an explicitly authorized creator token, configured server-side. Interactive use follows the model configuration of the MCP client.
 
 | Tool | What it reads |
 | --- | --- |
@@ -30,6 +30,7 @@ Research Hub MCP is a local, read-only stdio server for public feeds, GitHub iss
 | `read_wikidata_entity` | Labels, descriptions, sitelinks and revision metadata for one exact Wikidata QID. |
 | `read_wikimedia_commons_file` | File identity, timestamps, and file-specific license and attribution metadata for one Commons file. |
 | `get_youtube_video` | YouTube title and channel for one embeddable video ID or URL, from the provider's oEmbed response. |
+| `read_bilibili_authorized_archive` | Whitelisted metadata for one creator-authorized Bilibili archive through the official Open Platform API. No media is returned. |
 | `transcribe_local_audio_sample` | Optional CPU transcription of an authorized local WAV sample. |
 | `read_webvtt_captions` | Up to 10 timestamped cues from an authorized, direct HTTPS WebVTT file. |
 | `search_papers` | Bounded search in Crossref, Europe PMC, DataCite, OpenAlex, or opt-in arXiv. Defaults to Crossref. |
