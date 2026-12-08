@@ -1,5 +1,6 @@
 import {parseDocument, DomUtils} from 'htmlparser2';
-import {getJson, pace, ReaderError, safeUrl} from './network.mjs';
+import {getBytes, getJson, pace, ReaderError, safeUrl} from './network.mjs';
+import { readFeed } from './providers.mjs';
 
 const invalid=()=>new ReaderError('invalid_input','Use a valid source ID or URL from the named platform.');
 const malformed=()=>new ReaderError('invalid_upstream_response','The source returned unexpected data.');
@@ -411,48 +412,35 @@ export async function readBlueskyAuthorFeed({actor,limit=5,cursor},fetch=getJson
   next_cursor,has_more:next_cursor!==null,coverage:'single_author_feed_page',sort:'appview_order'};
 }
 
-export const blueskySearchCursor=/^[^\u0000-\u001f\u007f]{1,4096}$/;
+const skySearch = 'https://bskysearch.com';
+const scheduleSkySearch = pace(30_000);
 
-export async function searchBlueskyPosts({query,limit=5,sort='latest',cursor},fetch=getJson){
- const q=typeof query==='string'?query.trim():'';
- if(!q||q.length>200||/[\u0000-\u001f\u007f]/.test(q)||
-    !Number.isInteger(limit)||limit<1||limit>10||
-    !['latest','top'].includes(sort)||
-    (cursor!==undefined&&(typeof cursor!=='string'||!blueskySearchCursor.test(cursor)))){
-  throw new ReaderError('invalid_input','Use a non-empty query, a limit from 1 to 10, and a supported sort or Bluesky cursor.');
+export async function searchBlueskyRss({query,limit=5}, fetch=getBytes) {
+ const endpoint = href(skySearch,'/rss',{q:query});
+ const signal = AbortSignal.timeout(12_000);
+ const options = {signal,accept:'application/rss+xml, application/atom+xml, application/xml, text/xml'};
+ const request = () => fetch(endpoint,options);
+ const response = await (fetch===getBytes ? scheduleSkySearch(signal,request) : request());
+ if (response.location || !response.body || !/^(?:application\/(?:rss\+xml|atom\+xml|xml)|text\/xml)(?:\s*;|$)/i.test(response.type)) {
+  throw new ReaderError('invalid_upstream_response','SkySearch did not return an XML keyword feed.');
  }
- const params={q,limit:String(limit),sort,...(cursor===undefined?{}:{cursor})};
- const data=await fetch(href(api,'/xrpc/app.bsky.feed.searchPosts',params),{signal:AbortSignal.timeout(12_000)});
- if(!Array.isArray(data?.posts)||data.posts.length>limit||
-    (data.cursor!==undefined&&(typeof data.cursor!=='string'||!blueskySearchCursor.test(data.cursor)||data.cursor===cursor))||
-    (data.hitsTotal!==undefined&&(!Number.isSafeInteger(data.hitsTotal)||data.hitsTotal<0))){
-  throw malformed();
+ let xml;
+ try { xml = new TextDecoder('utf-8',{fatal:true}).decode(response.body); } catch { throw malformed(); }
+ const feed = readFeed(xml,endpoint,limit);
+ const seen = new Set();
+ const results = [];
+ for (const entry of feed.items) {
+  let uri;
+  try { uri = bskyInput(entry.source_url); } catch { continue; }
+  const match = atRx.exec(uri);
+  if ((!actorDid.test(match[1]) && !actorHandle.test(match[1])) || match[1]===invalidHandle || seen.has(uri)) continue;
+  seen.add(uri);
+  results.push({source_id:uri,source_url:postUrl(uri),published_at:entry.published_at});
  }
- const results=[],seen=new Set();
- const excluded={unavailable:0,invalid:0};
- for(const post of data.posts){
-  const uri=typeof post?.uri==='string'?atRx.exec(post.uri):null;
-  if(!uri||!actorDid.test(uri[1])||!actorDid.test(post.author?.did)||uri[1]!==post.author.did||
-     (post.author.handle!==undefined&&post.author.handle!==null&&post.author.handle!==invalidHandle&&
-      (typeof post.author.handle!=='string'||!actorHandle.test(post.author.handle)))||
-     typeof post.record?.text!=='string'||seen.has(post.uri)){
-   excluded.invalid++;
-   continue;
-  }
-  seen.add(post.uri);
-  if(bskyAnonymousHidden(post.labels)||bskyAnonymousHidden(post.author.labels)){
-   excluded.unavailable++;
-   continue;
-  }
-  const item=bskyPost(post,null,0);
-  if(item.author===invalidHandle)item.author=null;
-  results.push(item);
- }
- const next_cursor=data.cursor??null;
- return {...mk('bluesky','https://bsky.app/search'),status:excluded.invalid||excluded.unavailable?'partial':results.length?'ok':'empty',
-  query:q,limit,sort,results,candidates_returned:data.posts.length,results_returned:results.length,excluded,
-  hits_total:data.hitsTotal??null,next_cursor,has_more:next_cursor!==null,
-  coverage:'single_public_search_page'};
+ const omitted_count = feed.items.length-results.length;
+ return {...mk('bluesky',endpoint.href),provider:'SkySearch RSS',query,limit,results,
+  retrieved_at:feed.retrieved_at,coverage:'one_third_party_keyword_feed',status:feed.truncated||omitted_count?'partial':results.length?'ok':'empty',
+  index_entries_observed:feed.items.length,omitted_count,truncated:feed.truncated,next_cursor:null};
 }
 
 export async function searchBlueskyActors({query,limit=5},fetch=getJson){

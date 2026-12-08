@@ -1,9 +1,10 @@
 # Research Hub MCP
 
-Research Hub MCP is a local, read-only stdio server for public feeds, GitHub issues and pull requests, Hacker News, Bluesky, Mastodon, Stack Exchange, Wikipedia and Wikidata, YouTube embed metadata, publisher captions, and research discovery. The server itself needs no provider API key, provider account, browser, or database; interactive use follows the model configuration of the MCP client.
+Research Hub MCP is a local, read-only stdio server for public feeds, GitHub issues and pull requests, Hacker News, Bluesky, Mastodon, Stack Exchange, Wikipedia and Wikidata, YouTube embed metadata, publisher captions, and research discovery. The server needs no provider API key for its public tools. The optional V2EX API v2 node reader uses a PAT from RESEARCH_HUB_OSS_V2EX_TOKEN. Interactive use follows the model configuration of the MCP client.
 
 | Tool | What it reads |
 | --- | --- |
+| `read_web_article` | Bounded plain text and publisher-declared metadata from an authorized HTTPS article page. |
 | `discover_web_feeds` | Up to 5 RSS or Atom feed links declared by an authorized publisher page. |
 | `read_rss_feed` | Up to 10 entries from one authorized public HTTPS RSS 1.0, RSS 2.0, or Atom feed, optionally filtered by a literal keyword. |
 | `read_hacker_news` | One item and a bounded reply tree from the official Hacker News API. |
@@ -15,6 +16,11 @@ Research Hub MCP is a local, read-only stdio server for public feeds, GitHub iss
 | `read_bluesky_quotes` | One page of public posts that quote a known Bluesky post, with a continuation cursor when available. |
 | `read_bluesky_author_feed` | One page of original public posts by a Bluesky handle or DID, with an optional continuation cursor. |
 | `search_bluesky_actors` | Up to 10 public Bluesky account candidates from the AppView search index. |
+| `search_bluesky_posts` | Bounded keyword-matched Bluesky links from one SkySearch RSS response. |
+| `list_v2ex_topics` | One bounded anonymous hot or latest topic sample. |
+| `search_v2ex_recent_topics` | Literal matching within one anonymous latest-topic sample. |
+| `read_v2ex_node_topics` | One paginated V2EX node-topic page; requires an optional server-environment PAT. |
+| `read_v2ex_topic` | One V2EX topic and a bounded sample of flat replies. |
 | `read_mastodon_status` | One public Mastodon post and, optionally, a bounded public reply sample. |
 | `read_mastodon_account_feed` | One bounded page of public posts for an exact home account, with a local continuation cursor when provided. |
 | `read_mastodon_tag` | Up to 10 local public posts tagged on one specified Mastodon instance. |
@@ -25,6 +31,7 @@ Research Hub MCP is a local, read-only stdio server for public feeds, GitHub iss
 | `read_wikidata_entity` | Labels, descriptions, sitelinks and revision metadata for one exact Wikidata QID. |
 | `read_wikimedia_commons_file` | File identity, timestamps, and file-specific license and attribution metadata for one Commons file. |
 | `get_youtube_video` | YouTube title and channel for one embeddable video ID or URL, from the provider's oEmbed response. |
+| `transcribe_local_audio_sample` | Optional CPU transcription of an authorized local WAV sample. |
 | `read_webvtt_captions` | Up to 10 timestamped cues from an authorized, direct HTTPS WebVTT file. |
 | `search_papers` | Bounded search in Crossref, Europe PMC, DataCite, OpenAlex, or opt-in arXiv. Defaults to Crossref. |
 | `get_paper` | Metadata by DOI, PMID, PMCID, OpenAlex work ID, or opt-in arXiv ID, with explicit index selection where supported. |
@@ -39,11 +46,11 @@ The server needs a network connection when a tool runs. It reads the publisher p
 
 ## Install and connect
 
-Use Git, Node.js 24.23.0 or later in the 24.x line, or Node.js 26.x, and the npm bundled with Node.js. This release is tested with Node.js 24.23.0 and 26.14.0 on macOS arm64 and Ubuntu Linux. Clone the [v1.15.0 release](https://github.com/ke-1t/research-hub-mcp/releases/tag/v1.15.0) and install its locked dependencies.
+Use Git, Node.js 24.23.0 or later in the 24.x line, or Node.js 26.x, and the npm bundled with Node.js. This release is tested with Node.js 24.23.0 and 26.14.0 on macOS arm64 and Ubuntu Linux. Clone the [v1.16.0 release](https://github.com/ke-1t/research-hub-mcp/releases/tag/v1.16.0) and install its locked dependencies.
 
 ```sh
 node -v
-git clone --branch v1.15.0 --depth 1 https://github.com/ke-1t/research-hub-mcp.git
+git clone --branch v1.16.0 --depth 1 https://github.com/ke-1t/research-hub-mcp.git
 cd research-hub-mcp
 npm ci --ignore-scripts
 npm test

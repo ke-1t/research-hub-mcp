@@ -6,7 +6,7 @@ Use this server for individual, authorized lookups. Public access does not grant
 | --- | --- | --- |
 | Publisher page with feed declarations | The client provides one authorized HTTPS HTML page URL. Research Hub retrieves the page directly and reads its active head for feed links. | At most five RSS or Atom candidates, preserving declaration order. The tool returns links and available titles. |
 | Publisher's RSS or Atom feed | The client provides an authorized public HTTPS feed URL. Research Hub requests it directly with no account. | Up to 10 observed entries, up to 1,200 characters of plain text per entry, and up to three validated redirects. The optional literal filter scans only that sample, including only its retained text. Feed syndication and downstream use depend on the publisher's terms. |
-| V2EX | Official latest and node Atom feeds or [popular-topic RSS](https://www.v2ex.com/feed/tab/hot.xml) through `read_rss_feed`. | Recent or dated popular-feed sample only. Full-site search, direct topics and replies are outside the feed scope. The documented V2 API uses a personal access token. [Official feeds](https://www.v2ex.com/planet/blog.v2ex.com/83F9D05A-BD28-49F1-8106-FFF63920C532) · [V2EX API](https://www.v2ex.com/help/api) |
+| V2EX | The anonymous legacy JSON API supports hot, latest, exact-topic and flat-reply reads. Official latest and node Atom feeds and the popular feed remain available through `read_rss_feed`. An optional API v2 tool reads one paginated node-topic page with a server-environment PAT. | Recent and feed matching cover only their observed response or page. Direct topic results may have partial replies. The API v2 tool sends GET only, paces requests per process, and does not establish that a PAT is read-only. [Legacy provider documentation](https://www.v2ex.com/p/7v9TEc53) · [Official feeds](https://www.v2ex.com/planet/blog.v2ex.com/83F9D05A-BD28-49F1-8106-FFF63920C532) · [API v2 conditions](v2ex-api-v2.md) |
 | YouTube | One explicit video ID sent to YouTube's oEmbed endpoint. | Returns video ID, title, channel and YouTube link. Description and publication date are unknown. The reader verifies the embed ID without loading the embed. Attribute this metadata to YouTube. An unavailable embed does not establish that a video was deleted. [oEmbed provider](https://oembed.org/providers/youtube) · [YouTube developer policies](https://developers.google.com/youtube/terms/developer-policies) |
 | Publisher caption track | The client provides an authorized direct HTTPS `text/vtt` URL. The server contacts the publisher directly. | Up to 10 observed timestamped cues per page with a continuation tied to the track revision. Publisher reuse terms apply. |
 | Hacker News | Item ID sent to the official public Firebase API. | Up to 20 replies and depth 3. Deleted and dead rows omit text. A story that links off-site does not fetch that page. [Official Hacker News API](https://github.com/HackerNews/API) |
@@ -17,6 +17,12 @@ Use this server for individual, authorized lookups. Public access does not grant
 | GitHub | A repository-qualified search query or issue/PR number sent anonymously to the official REST API. | One page of up to 10 issue/PR metadata records or one exact metadata lookup; no body or comment text in tool output. |
 | Wikimedia | Wikipedia REST/Action API, the Wikidata API and the Wikimedia Commons Action API, with an identified User-Agent. | Wikipedia pages and excerpts, Wikidata labels and sitelinks, and the claimed rights metadata for one exact Commons file. |
 | Wikidata | Exact QID and bounded language and site selectors sent to the official Wikidata Action API. | Structured labels, descriptions and sitelink titles with version provenance and CC0 metadata. |
+
+## Publisher articles
+
+`read_web_article` sends the supplied authorized HTTPS URL directly to its publisher. It uses the same bounded, DNS-validated transport and redirect checks as feed discovery, with no account, scripts, cookies, third-party extractor or subresource requests. Supply a feed item's `source_url` to read its page if the publisher authorizes automated access. The final fetched URL identifies the result.
+
+The reader extracts text from one static HTML article body. It reports publisher-declared title, author, publication and modification values where unambiguous, and clips the text to `max_chars`. Coverage is partial even when the text is within that limit. Declared access restrictions and challenges are errors. Ambiguous article markup or missing text is an explicit extraction error. Publisher and author rights apply to the text. Cite the final URL and check the publisher's terms before storing or sharing an excerpt.
 
 ## Publisher feed discovery
 
@@ -52,6 +58,16 @@ Supply a canonical Bluesky post URL or AT URI. The reader resolves a handle when
 
 Use `next_cursor` with the same post and order. Results reflect AppView's index and visibility rules. An empty page covers only that response. If AppView does not supply the target, the reader returns `not_found` without determining whether it was deleted. The same visibility, attribution and rate-limit guidance applies as for the author feed. [AppView quote API](https://github.com/bluesky-social/bsky/blob/main/lexicons/app/bsky/feed/getQuotes.json)
 
+## Bluesky keyword discovery
+
+`search_bluesky_posts` sends query text to SkySearch's publisher-documented keyword RSS endpoint and returns candidate Bluesky post links and feed timestamps. The results describe one index observation. Use `read_bluesky_post` for current anonymous AppView visibility, text and reply coverage. Keep the link and timestamp provenance with each candidate. Anonymous AppView keyword access can be denied. The SkySearch tool returns provider denial or throttling as an error and sends one request per call, spaced at least 30 seconds apart within one process. Use it for occasional keyword lookups and follow the provider’s restrictions on bulk automated requests. [SkySearch guide](https://bskysearch.com/en/guide) · [SkySearch terms](https://bskysearch.com/en/terms) · [AppView API](https://docs.bsky.app/docs/api/app-bsky-feed-search-posts)
+
+## V2EX public topics
+
+The three legacy tools keep their existing anonymous scope: `list_v2ex_topics` samples hot or latest, `search_v2ex_recent_topics` filters one latest response, and `read_v2ex_topic` reads one exact topic with a bounded flat-reply sample. Official latest and node Atom feeds remain available through `read_rss_feed`. The separate `read_v2ex_node_topics` tool uses the documented API v2 node endpoint to read one page at a time; it requires `RESEARCH_HUB_OSS_V2EX_TOKEN` and an empty page describes that page only. Details and current verification status are in [V2EX API v2 node pages](v2ex-api-v2.md).
+
+The three legacy readers use anonymous V2EX JSON endpoints and keep their existing scopes. The legacy API page publishes a separate 120-request-per-IP hourly default; the legacy reader spaces its requests at least 30 seconds per process, includes queue time in its 40-second deadline, and stops on throttling. Do not send bulk concurrent requests across processes. Posts retain their authors' rights. The optional API v2 node-page route and its separate published limit are described in [V2EX API v2 node pages](v2ex-api-v2.md). [Legacy API limits and topic feeds](https://www.v2ex.com/p/7v9TEc53) · [Provider topic endpoint](https://v2ex.com/t/2241)
+
 ## Mastodon
 
 The status reader requests a canonical public permalink's ID from its own instance and checks the returned identity and visibility. It optionally reads the official context, up to 20 replies whose public parent chain can be verified from the observed context. The reader can omit replies with unavailable parents. It labels when a remote permalink’s ID differs from the ID used by the requested instance. IDs are paired with their instance. A missing status or reply cannot establish deletion. A failed context request retains the verified status as `partial`.
@@ -85,6 +101,12 @@ The client identifies itself with a project contact URL, spaces requests per pro
 ### Wikimedia Commons
 
 `read_wikimedia_commons_file` looks up one exact File: title on the Commons Action API without authentication. It checks the file page title and namespace and reports the observed page revision, file upload time, MIME type and size. The page revision and upload identify different things. These fields do not pin the license metadata to a historical file revision. File-specific metadata from Commons may include a license URL, attribution instructions and other restrictions, and may be incomplete or contain more than one license. `partial` includes `missing_fields` and `truncated_fields` so you can locate the unavailable or clipped metadata. Preserve the source and attribution, and check the file page and any applicable restrictions before reuse. The tool omits file descriptions, media URLs and file bytes. [Commons licensing](https://commons.wikimedia.org/wiki/Commons:Licensing) · [CommonsMetadata API fields](https://www.mediawiki.org/wiki/Extension:CommonsMetadata/en) · [Wikimedia User-Agent policy](https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_User-Agent_Policy)
+
+## Optional local transcription
+
+`transcribe_local_audio_sample` takes a WAV basename from an operator-selected directory. Set `RESEARCH_HUB_ASR_INPUT_DIR`, `RESEARCH_HUB_ASR_CLI` and `RESEARCH_HUB_ASR_MODEL` to absolute paths. Install a compatible `whisper-cli` and weights separately. Only place audio in that directory when every connected client is authorized to transcribe it. On shared or remotely exposed installations, give each deployment its own input directory.
+
+The input must be 16 kHz mono 16-bit PCM WAV, up to 30 seconds. The recognizer runs locally on CPU with a 45-second deadline. The result contains approximate timings and text and discloses the observed input duration. The tool returns `not_configured` when configuration is absent. It contains no website or video download logic. Review important words and timestamps against the authorized audio. [whisper.cpp](https://github.com/ggml-org/whisper.cpp) · [Published model files](https://huggingface.co/ggerganov/whisper.cpp)
 
 ## Publisher captions
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {createHackerNewsFetch, readHackerNews, searchHackerNews, readBluesky, readBlueskyAuthorFeed, searchBlueskyActors, searchBlueskyPosts, readBlueskyQuotes} from '../community.mjs';
+import {createHackerNewsFetch, readHackerNews, searchHackerNews, readBluesky, readBlueskyAuthorFeed, searchBlueskyActors, readBlueskyQuotes} from '../community.mjs';
 import {ReaderError} from '../network.mjs';
 
 test('HN retains real parent IDs, distinguishes deleted nodes and bounds traversal',async()=>{
@@ -154,62 +154,6 @@ test('Bluesky account search keeps bounded, unverified candidates and honors vis
  assert.equal(byDid.posts_returned,1);
  await assert.rejects(searchBlueskyActors({query},async()=>{throw new ReaderError('upstream_denied','Access denied',403);}),
   {kind:'upstream_denied',upstreamStatus:403});
-});
-
-const searchPost=(id,record={})=>({
- uri:'at://did:plc:search/app.bsky.feed.post/'+id,
- author:{did:'did:plc:search',handle:'search.example.org'},
- record:{text:'Synthetic Bluesky search result',createdAt:'2026-12-01T00:00:00.000Z',...record},
- replyCount:2,labels:[],
-});
-
-test('Bluesky post search uses one bounded public AppView page and preserves its cursor',async()=>{
- const cursor='eyJwYWdlIjoyfQ==';
- const result=await searchBlueskyPosts({query:'  OpenAI research ',limit:2,sort:'latest',cursor:'first'},async(url,{signal})=>{
-  assert.equal(url.origin,'https://public.api.bsky.app');
-  assert.equal(url.pathname,'/xrpc/app.bsky.feed.searchPosts');
-  assert.deepEqual(Object.fromEntries(url.searchParams),{q:'OpenAI research',limit:'2',sort:'latest',cursor:'first'});
-  assert.ok(signal instanceof AbortSignal);
-  return {posts:[searchPost('one'),searchPost('two',{text:'A second post'})],cursor,hitsTotal:42};
- });
- assert.equal(result.status,'ok');
- assert.equal(result.query,'OpenAI research');
- assert.equal(result.candidates_returned,2);
- assert.equal(result.results_returned,2);
- assert.equal(result.hits_total,42);
- assert.equal(result.next_cursor,cursor);
- assert.equal(result.has_more,true);
- assert.deepEqual(result.results.map(post=>[post.source_id,post.author,post.source_url]),[
-  ['at://did:plc:search/app.bsky.feed.post/one','search.example.org','https://bsky.app/profile/did:plc:search/post/one'],
-  ['at://did:plc:search/app.bsky.feed.post/two','search.example.org','https://bsky.app/profile/did:plc:search/post/two'],
- ]);
-});
-
-test('Bluesky post search omits hidden and malformed candidates as partial evidence',async()=>{
- const hidden={...searchPost('hidden'),labels:[{val:'!no-unauthenticated'}]};
- const malformed={...searchPost('bad'),author:{did:'did:plc:other',handle:'other.example.org'}};
- const result=await searchBlueskyPosts({query:'topic'},async()=>({posts:[searchPost('visible'),hidden,malformed]}));
- assert.equal(result.status,'partial');
- assert.equal(result.candidates_returned,3);
- assert.equal(result.results_returned,1);
- assert.deepEqual(result.excluded,{unavailable:1,invalid:1});
- assert.deepEqual(result.results.map(post=>post.source_id),[searchPost('visible').uri]);
-});
-
-test('Bluesky post search rejects invalid inputs and non-advancing provider cursors',async()=>{
- let calls=0;
- const fetch=async()=>{calls++;return {posts:[]};};
- for(const input of [
-  {query:'   '},
-  {query:'OpenAI',limit:11},
-  {query:'OpenAI',sort:'relevance'},
-  {query:'OpenAI',cursor:'bad\nvalue'},
- ]){
-  await assert.rejects(searchBlueskyPosts(input,fetch),{kind:'invalid_input'});
- }
- await assert.rejects(searchBlueskyPosts({query:'OpenAI',cursor:'same'},async()=>({posts:[],cursor:'same'})),
-  {kind:'invalid_upstream_response'});
- assert.equal(calls,0);
 });
 
 test('Bluesky author feed differentiates empty, hidden, missing, mismatched and throttled requests',async()=>{

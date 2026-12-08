@@ -152,16 +152,11 @@ export function checkStatus(status, headers={}, origin, body) {
 }
 
 const MAX_BYTES = 1_048_576;
-const v2exNodePath=/^\/api\/v2\/nodes\/[A-Za-z0-9_-]{1,64}$/;
 const v2exNodeTopicsPath=/^\/api\/v2\/nodes\/[A-Za-z0-9_-]{1,64}\/topics$/;
-const v2exTopicPath=/^\/api\/v2\/topics\/[1-9]\d{0,14}$/;
-const v2exRepliesPath=/^\/api\/v2\/topics\/[1-9]\d{0,14}\/replies$/;
 
-function allowedV2exBearerTarget(url) {
+export function isAllowedV2exBearerTarget(url) {
   if(!(url instanceof URL)||url.protocol!=='https:'||url.hostname!=='www.v2ex.com'||url.port||
-      url.username||url.password||url.hash)return false;
-  if(v2exNodePath.test(url.pathname)||v2exTopicPath.test(url.pathname))return url.search==='';
-  if(!v2exNodeTopicsPath.test(url.pathname)&&!v2exRepliesPath.test(url.pathname))return false;
+      url.username||url.password||url.hash||!v2exNodeTopicsPath.test(url.pathname))return false;
   const entries=[...url.searchParams.entries()];
   return entries.length===1&&entries[0][0]==='p'&&/^[1-9]\d{0,3}$/.test(entries[0][1])&&Number(entries[0][1])<=1000;
 }
@@ -267,8 +262,8 @@ export async function getBytes(url, {signal, accept, readBadRequest=false, decom
     if(debuglog('http').enabled||debuglog('https').enabled){
       throw new ReaderError('invalid_configuration','Authenticated requests are disabled while Node HTTP debug logging is enabled.');
     }
-    if(!allowedV2exBearerTarget(url)){
-      throw new ReaderError('unsafe_url','Authenticated requests are restricted to documented V2EX read endpoints.');
+    if(!isAllowedV2exBearerTarget(url)){
+      throw new ReaderError('unsafe_url','Authenticated requests are restricted to the documented V2EX node-topic page route.');
     }
     if(typeof bearerToken!=='string'||!/^[\x21-\x7e]{1,512}$/.test(bearerToken)){
       throw new ReaderError('invalid_configuration','The V2EX credential is not valid for an HTTP header.');
