@@ -76,11 +76,28 @@ const crossmarkAdditionalKinds = new Map([
 ]);
 const noticePriority = [['retraction','retracted'],['withdrawal','withdrawn'],['removal','removed'],
   ['partial_retraction','partially_retracted'],['expression_of_concern','expression_of_concern'],['correction','corrected']];
-function editorial(notices, publicationTypes=[]) {
-  const applied=notices.filter(entry=>entry.direction==='about_record');
+function editorial(notices, publicationTypes=[], statusNotices=notices) {
+  const applied=statusNotices.filter(entry=>entry.direction==='about_record');
   const status=publicationTypes.some(type=>refType(type)==='retractedpublication')?'retracted':
     noticePriority.find(([kind])=>applied.some(entry=>entry.kind===kind))?.[1]??'unknown';
   return {status,notices:notices.slice(0,20),notices_truncated:notices.length>20,publication_types:publicationTypes};
+}
+
+function crossrefEditorial(notices, publicationTypes, doi, title) {
+  const outgoingRetractions = new Set(notices
+    .filter(notice => notice.direction === 'issued_by_record' && notice.kind === 'retraction')
+    .map(notice => notice.doi));
+  const markedRetracted = /^RETRACTED:\s+\S/.test(title ?? '');
+  const statusNotices = notices.filter(notice => {
+    if (notice.direction !== 'about_record' || notice.kind !== 'retraction') return true;
+    return notice.doi && notice.doi !== doi &&
+      (!outgoingRetractions.has(notice.doi) || markedRetracted);
+  });
+  const result = editorial(notices, publicationTypes, statusNotices);
+  if (result.status !== 'retracted' && statusNotices.length < notices.length) {
+    result.status = 'unknown';
+  }
+  return result;
 }
 
 function crossrefRecord(item,{includeUpdateSource=false}={}) {
@@ -108,11 +125,12 @@ function crossrefRecord(item,{includeUpdateSource=false}={}) {
       publication_dates.push({kind:key,parts:parts.slice()});
     }
   }
+  const title=clean(list(item.title)[0]);
   return record({
     source:'crossref',source_url:'https://doi.org/'+encodedDoi(doi),ids:{doi,pmid:null},
-    title:clean(list(item.title)[0]),journal:clean(list(item['container-title'])[0]),
+    title,journal:clean(list(item['container-title'])[0]),
     authors:list(item.author).map(a=>clip(a?.name||[a?.given,a?.family].filter(v=>typeof v==='string').join(' '),150)).filter(Boolean),
-    publication_dates,editorial:editorial(notices,clip(item.type,80)?[clip(item.type,80)]:[]),
+    publication_dates,editorial:crossrefEditorial(notices,clip(item.type,80)?[clip(item.type,80)]:[],doi,title),
     ...(includeUpdateSource?{metadata_deposited_date:crossrefDate(item.deposited,'deposited')}:{})
   });
 }

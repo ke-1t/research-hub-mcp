@@ -763,3 +763,59 @@ test('Crossref reference absence and malformed data differ from reported zero',a
   assert.equal((await wrong.getPaper({id:doi,source:'datacite',include_deposited_references:true})).error.kind,'invalid_input');
   assert.equal((await wrong.getPaper({id:doi,cross_check_status:true,include_deposited_references:true})).error.kind,'invalid_input');
 });
+
+test('uses only supported Crossref retractions and retains both directions of a disputed pair',async()=>{
+  const article='10.1234/article';
+  const notice='10.1234/notice';
+  const separate='10.1234/second-notice';
+  const retraction=(DOI,source='publisher')=>({DOI,type:'retraction',source});
+  const correction={DOI:separate,type:'correction',source:'publisher'};
+  const cases=[
+    ['ordinary notice',notice,'Retraction of an article',[],[retraction(article)],'unknown'],
+    ['retracted notice',notice,'Retraction of an article',[retraction(separate)],[retraction(article)],'retracted'],
+    ['publisher retraction',article,'An article',[retraction(notice)],[],'retracted'],
+    ['Retraction Watch retraction',article,'An article',[retraction(notice,'retraction-watch')],[],'retracted'],
+    ['mirrored publisher evidence',notice,'Retraction of an article',[retraction(article)],[retraction(article)],'unknown'],
+    ['mirrored Retraction Watch evidence',article,'An article',[retraction(notice,'retraction-watch')],[retraction(notice)],'unknown'],
+    ['mirrored disclosures and lower-priority correction',article,'An article',[retraction(notice),correction],[retraction(notice)],'unknown'],
+    ['mirrored DOI and publisher title marker',article,'RETRACTED: An article',[retraction(notice,'retraction-watch')],[retraction(notice.toUpperCase())],'retracted'],
+    ['outgoing notice with mirrored DOI and independent incoming DOI',notice,'Retraction of an article',[retraction(article),retraction(separate)],[retraction(article)],'retracted'],
+    ['publisher title marker without relationship',article,'RETRACTED: An article',[],[],'unknown'],
+    ['missing DOI with publisher title marker',article,'RETRACTED: An article',[retraction(undefined)],[],'unknown'],
+    ['malformed DOI',article,'An article',[retraction('bad-doi')],[],'unknown'],
+    ['self DOI',article,'An article',[retraction(article.toUpperCase())],[],'unknown'],
+    ['ordinary correction',article,'An article',[correction],[],'corrected'],
+  ];
+  for(const [name,id,title,incoming,outgoing,expected] of cases){
+    const c=statusReader(async url=>{
+      if(url.hostname==='api.openalex.org'){
+        return {id:'https://openalex.org/W123',doi:'https://doi.org/'+id,is_retracted:false};
+      }
+      return {status:'ok',message:{DOI:id,title:[title],'updated-by':incoming,'update-to':outgoing}};
+    });
+    const ordinary=(await c.getPaper({id})).record.editorial;
+    const checked=(await c.getPaper({id,cross_check_status:true})).sources;
+    assert.equal(ordinary.status,expected,name);
+    assert.equal(checked[0].editorial.status,expected,name);
+    assert.equal(checked[1].editorial.status,'unknown',name);
+    assert.equal(checked[1].is_retracted,false,name);
+    assert.deepEqual(checked[0].editorial.notices.map(({direction,doi,source})=>[direction,doi,source]),[
+      ...incoming.map(row=>['about_record',row.DOI?.startsWith('10.')?row.DOI.toLowerCase():null,row.source]),
+      ...outgoing.map(row=>['issued_by_record',row.DOI.toLowerCase(),row.source]),
+    ],name);
+  }
+});
+
+test('an independent OpenAlex flag does not turn a disputed Crossref pair into a confirmed claim',async()=>{
+  const retraction={type:'retraction',DOI:'10.1234/other',source:'publisher'};
+  const c=statusReader(async url=>{
+    if(url.hostname==='api.openalex.org'){
+      return {id:'https://openalex.org/W123',doi:'https://doi.org/'+doi,is_retracted:true};
+    }
+    return {status:'ok',message:{DOI:doi,'updated-by':[retraction],'update-to':[retraction]}};
+  });
+  const result=await c.getPaper({id:doi,cross_check_status:true});
+  assert.deepEqual(result.sources.map(s=>[s.source,s.editorial.status]),[
+    ['crossref','unknown'],['openalex','retracted'],
+  ]);
+});
