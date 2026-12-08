@@ -763,3 +763,28 @@ test('Crossref reference absence and malformed data differ from reported zero',a
   assert.equal((await wrong.getPaper({id:doi,source:'datacite',include_deposited_references:true})).error.kind,'invalid_input');
   assert.equal((await wrong.getPaper({id:doi,cross_check_status:true,include_deposited_references:true})).error.kind,'invalid_input');
 });
+
+test('reconciles contradictory Crossref retraction directions without hiding the assertions',async()=>{
+  const articleDoi='10.1234/article';
+  const noticeDoi='10.1234/notice';
+  const entry=(DOI,source)=>({DOI,type:'retraction',source});
+  const fixtures=[
+    {id:noticeDoi,target:articleDoi,incoming:'publisher',outgoing:'retraction-watch',expected:'unknown'},
+    {id:articleDoi,target:noticeDoi,incoming:'retraction-watch',outgoing:'publisher',expected:'retracted'},
+    {id:noticeDoi,target:articleDoi,incoming:'publisher',outgoing:'publisher',expected:'unknown'},
+    {id:noticeDoi,target:articleDoi,incoming:'retraction-watch',outgoing:'retraction-watch',expected:'unknown'},
+  ];
+  for(const {id,target,incoming,outgoing,expected} of fixtures){
+    const c=statusReader(async url=>{
+      if(url.hostname==='api.openalex.org')throw new ReaderError('not_found','Fixture has no OpenAlex record.');
+      return {status:'ok',message:{DOI:id,'updated-by':[entry(target,incoming)],'update-to':[entry(target,outgoing)]}};
+    });
+    const ordinary=(await c.getPaper({id})).record.editorial;
+    const checked=(await c.getPaper({id,cross_check_status:true})).sources[0].editorial;
+    assert.equal(ordinary.status,expected);
+    assert.equal(checked.status,expected);
+    assert.deepEqual(checked.notices.map(({direction,doi,source})=>[direction,doi,source]),[
+      ['about_record',target,incoming],['issued_by_record',target,outgoing],
+    ]);
+  }
+});

@@ -76,11 +76,25 @@ const crossmarkAdditionalKinds = new Map([
 ]);
 const noticePriority = [['retraction','retracted'],['withdrawal','withdrawn'],['removal','removed'],
   ['partial_retraction','partially_retracted'],['expression_of_concern','expression_of_concern'],['correction','corrected']];
-function editorial(notices, publicationTypes=[]) {
-  const applied=notices.filter(entry=>entry.direction==='about_record');
+function editorial(notices, publicationTypes=[], statusNotices=notices) {
+  const applied=statusNotices.filter(entry=>entry.direction==='about_record');
   const status=publicationTypes.some(type=>refType(type)==='retractedpublication')?'retracted':
     noticePriority.find(([kind])=>applied.some(entry=>entry.kind===kind))?.[1]??'unknown';
   return {status,notices:notices.slice(0,20),notices_truncated:notices.length>20,publication_types:publicationTypes};
+}
+
+function crossrefStatusNotices(notices) {
+  const outgoingRetractions=new Set();
+  const outgoingFromRetractionWatch=new Set();
+  for(const notice of notices){
+    if(notice.direction!=='issued_by_record'||notice.kind!=='retraction'||!notice.doi) continue;
+    outgoingRetractions.add(notice.doi);
+    if(notice.source==='retraction-watch') outgoingFromRetractionWatch.add(notice.doi);
+  }
+  // Preserve both assertions in the result. Only a one-sided Retraction Watch report resolves a mirrored pair.
+  return notices.filter(notice=>notice.direction!=='about_record'||notice.kind!=='retraction'||
+    !outgoingRetractions.has(notice.doi)||
+    (notice.source==='retraction-watch'&&!outgoingFromRetractionWatch.has(notice.doi)));
 }
 
 function crossrefRecord(item,{includeUpdateSource=false}={}) {
@@ -93,8 +107,8 @@ function crossrefRecord(item,{includeUpdateSource=false}={}) {
       const normalized=refType(type);
       const kind=noticeKinds.get(normalized)??(includeUpdateSource?crossmarkAdditionalKinds.get(normalized):null);
       if(kind)notices.push({kind,type,direction,doi:canonicalDoi(update?.DOI??update?.doi),pmid:null,
+        source:['publisher','retraction-watch'].includes(update?.source)?update.source:null,
         ...(includeUpdateSource?{
-          source:['publisher','retraction-watch'].includes(update?.source)?update.source:null,
           notice_date:crossrefDate(update?.updated,'published'),
         }:{})});
     }
@@ -112,7 +126,11 @@ function crossrefRecord(item,{includeUpdateSource=false}={}) {
     source:'crossref',source_url:'https://doi.org/'+encodedDoi(doi),ids:{doi,pmid:null},
     title:clean(list(item.title)[0]),journal:clean(list(item['container-title'])[0]),
     authors:list(item.author).map(a=>clip(a?.name||[a?.given,a?.family].filter(v=>typeof v==='string').join(' '),150)).filter(Boolean),
-    publication_dates,editorial:editorial(notices,clip(item.type,80)?[clip(item.type,80)]:[]),
+    publication_dates,editorial:editorial(
+      includeUpdateSource?notices:notices.map(({source,...notice})=>notice),
+      clip(item.type,80)?[clip(item.type,80)]:[],
+      crossrefStatusNotices(notices),
+    ),
     ...(includeUpdateSource?{metadata_deposited_date:crossrefDate(item.deposited,'deposited')}:{})
   });
 }
