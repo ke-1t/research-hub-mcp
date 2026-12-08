@@ -57,7 +57,7 @@ export async function listV2exTopics({feed='hot',limit=5}, fetch=getJson) {
   const endpoint = feed==='latest' ? 'latest' : 'hot';
   const topics = await rows('topics/'+endpoint,null,fetch,AbortSignal.timeout(40_000));
   const results = topics.slice(0,limit).map(topicRecord);
-  return {...observation(origin+'/'),feed,coverage:'topic_feed_sample',next_cursor:null,
+  return {...observation(origin+'/api/topics/'+endpoint+'.json'),feed,coverage:'topic_feed_sample',next_cursor:null,
     truncated:topics.length>limit,results};
 }
 

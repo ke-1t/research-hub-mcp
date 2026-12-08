@@ -413,7 +413,7 @@ export async function readBlueskyAuthorFeed({actor,limit=5,cursor},fetch=getJson
 }
 
 const skySearch = 'https://bskysearch.com';
-const scheduleSkySearch = pace(2000);
+const scheduleSkySearch = pace(30_000);
 
 export async function searchBlueskyRss({query,limit=5}, fetch=getBytes) {
  const endpoint = href(skySearch,'/rss',{q:query});

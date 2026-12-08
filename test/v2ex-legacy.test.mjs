@@ -10,6 +10,7 @@ test('V2EX hot and recent scope is one public response',async()=>{
     assert.equal(url.href,'https://www.v2ex.com/api/topics/hot.json');
     return [topic,{...topic,id:43}];
   });
+  assert.equal(listed.source_url,'https://www.v2ex.com/api/topics/hot.json');
   assert.equal(listed.results[0].source_url,'https://www.v2ex.com/t/42');
   assert.equal(listed.truncated,true);
   const matched=await searchV2exRecentTopics({query:'FIXTURE',limit:1},async url=>{
