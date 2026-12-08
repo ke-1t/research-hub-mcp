@@ -32,6 +32,7 @@ Research Hub MCP is a local, read-only stdio server for public feeds, GitHub iss
 | `read_wikimedia_commons_file` | File identity, timestamps, and file-specific license and attribution metadata for one Commons file. |
 | `search_youtube` | Up to 10 public video results from one official API page; choose relevance or date and continue with its page token. Requires a Public Research Hub authorized key. |
 | `get_youtube_video` | YouTube title and channel for one embeddable video ID or URL, from the provider's oEmbed response. |
+| `read_bilibili_authorized_archive` | Whitelisted metadata for one creator-authorized Bilibili archive through the official Open Platform API. No media is returned. |
 | `transcribe_local_audio_sample` | Optional CPU transcription of an authorized local WAV sample. |
 | `read_youtube_authorized_captions` | Optional YouTube OAuth caption-track discovery and one bounded page per selected track. |
 | `read_webvtt_captions` | Up to 10 timestamped cues from an authorized, direct HTTPS WebVTT file. |
