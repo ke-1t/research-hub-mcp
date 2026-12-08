@@ -4,6 +4,7 @@ Research Hub MCP is a local, read-only stdio server for public feeds, GitHub iss
 
 | Tool | What it reads |
 | --- | --- |
+| `discover_common_crawl_urls` | Up to 10 URL capture metadata rows for one explicitly selected host and Common Crawl dataset. URLs with any query string are omitted with provenance. Requires per-call acknowledgement of Common Crawl terms; never fetches page content. |
 | `read_web_article` | Bounded plain text and publisher-declared metadata from an authorized HTTPS article page. |
 | `discover_web_feeds` | Up to 5 RSS or Atom feed links declared by an authorized publisher page. |
 | `read_rss_feed` | Up to 10 entries from one authorized public HTTPS RSS 1.0, RSS 2.0, or Atom feed, optionally filtered by a literal keyword. |
