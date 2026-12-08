@@ -66,10 +66,6 @@ function articleMetadata(document) {
         metadata.get(key).push(content.trim());
       }
     }
-    if (node.name==='script' && node.attribs.type?.split(';',1)[0].trim().toLowerCase()==='application/ld+json' &&
-        node.children.some(child=>/"isAccessibleForFree"\s*:\s*(?:false\b|"false")/i.test(child.data ?? ''))) {
-      throw new ReaderError('upstream_denied','The publisher identifies restricted article content.');
-    }
   }
   const get = key => metadata.get(key) ?? [];
   if (get('isaccessibleforfree').some(value=>/^(?:false|0)$/i.test(value)) ||
@@ -91,6 +87,13 @@ export async function readWebArticle({url,max_chars=6000}, fetchBytes, signal) {
     throw new ReaderError('article_identity_mismatch','The requested article redirected to a site home page.');
   }
   const document = parseDocument(html);
+  for (const {node,closing} of visibleNodes(document)) {
+    if (!closing && node.name==='script' &&
+        node.attribs.type?.split(';',1)[0].trim().toLowerCase()==='application/ld+json' &&
+        node.children.some(child=>/"isAccessibleForFree"\s*:\s*(?:false\b|"false")/i.test(child.data ?? ''))) {
+      throw new ReaderError('upstream_denied','The publisher identifies restricted article content.');
+    }
+  }
   const {page_type,...metadata} = articleMetadata(document);
   const articles = [];
   const bodies = [];

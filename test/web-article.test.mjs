@@ -12,6 +12,7 @@ test('reads only the identifiable static article, with observed metadata and bou
     <meta name="author" content="Fixture author">
     <meta property="article:published_time" content="2026-01-02T03:00:00+09:00">
     <meta property="article:modified_time" content="2026-02-30">
+    <meta property="article:modified_time" content="2026-01-02T03:00:00">
     </head><body><nav>Outside</nav><article>
     <p>Before <em>inline</em> text</p>
     <script>script text</script><div aria-hidden="true">hidden text</div>
@@ -55,6 +56,7 @@ test('rejects ambiguous, restricted, redirected-home and verification pages', as
     [source('<main>Unclassified text</main>'),'empty_upstream_content'],
     [source('<head><meta name="robots" content="index, nosnippet"></head><article>Restricted</article>'),'upstream_denied'],
     [source('<head><script type="application/ld+json">{"isAccessibleForFree":false,"text":"Restricted"}</script></head><article>Preview</article>'),'upstream_denied'],
+    [source('<body><article>Preview<script type="application/ld+json">{"isAccessibleForFree":false}</script></article></body>'),'upstream_denied'],
     [source('<title>Just a moment...</title>',202),'verification_required'],
     [source('',404),'not_found'],
     [source('',403),'upstream_denied'],
