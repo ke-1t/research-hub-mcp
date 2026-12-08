@@ -22,6 +22,7 @@ import { searchEarthquakes } from './earthquakes.mjs';
 import { getGithubIssueMetadata, getGithubTagCommitLineage, searchGithubIssues } from './github.mjs';
 import { readHackerNews, searchHackerNews, readBluesky, readBlueskyAuthorFeed, searchBlueskyActors, searchBlueskyRss, readBlueskyQuotes, blueskyCursorLength, blueskyQuoteCursor } from './community.mjs';
 import { readV2exLegacyTopic, listV2exTopics, searchV2exRecentTopics } from './v2ex-legacy.mjs';
+import { readV2exNodeTopics } from './v2ex.mjs';
 import { searchPapers, getPaper, readPaper, maxArxivStart } from './papers.mjs';
 import { maxCitationPage } from './europe-pmc-relations.mjs';
 import manifest from './package.json' with { type: 'json' };
@@ -97,6 +98,11 @@ const definitions = {
   read_v2ex_topic: {
     description:'Read one public V2EX topic and a bounded sample of flat replies by ID or HTTPS topic link. A reply retrieval failure preserves the topic as partial.',
     schema:z.strictObject({topic:url,limit}),run:readV2exLegacyTopic,
+  },
+  read_v2ex_node_topics: {
+    description:'Read one paginated node-topic page through the official V2EX API v2. Requires RESEARCH_HUB_OSS_V2EX_TOKEN in the server environment; sends one GET request and returns at most 10 topics.',
+    schema:z.strictObject({node_name:z.string().trim().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/),
+      page:z.number().int().min(1).max(1000).default(1),limit}),run:readV2exNodeTopics,
   },
   read_mastodon_status: {
     description:'Read a canonical public Mastodon status and a bounded sample of public replies from its instance. Set limit=0 for just the status.',

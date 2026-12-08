@@ -18,7 +18,7 @@ test('stdio registers all public tools with bounded schemas', async () => {
     assert.equal(client.getServerVersion().version,manifest.version);
     const {tools}=await client.listTools();
     assert.deepEqual(tools.map(tool=>tool.name).sort(),
-      ['discover_web_feeds','get_github_issue_metadata','get_github_tag_commit_lineage','get_package_metadata','get_paper','get_youtube_video','list_v2ex_topics','read_bluesky_author_feed','read_bluesky_post','read_bluesky_quotes','read_hacker_news','read_mastodon_account_feed','read_mastodon_status','read_mastodon_tag','read_paper','read_rss_feed','read_software_advisory','read_stack_exchange_question','read_v2ex_topic','read_web_article','read_webvtt_captions','read_wikidata_entity','read_wikimedia_commons_file','read_wikipedia_page','read_youtube_authorized_captions','search_bluesky_actors','search_bluesky_posts','search_earthquakes','search_github_issues','search_hacker_news','search_package_advisories','search_papers','search_research_organizations','search_stack_exchange_questions','search_v2ex_recent_topics','search_wikipedia','search_youtube','transcribe_local_audio_sample']);
+      ['discover_web_feeds','get_github_issue_metadata','get_github_tag_commit_lineage','get_package_metadata','get_paper','get_youtube_video','list_v2ex_topics','read_bluesky_author_feed','read_bluesky_post','read_bluesky_quotes','read_hacker_news','read_mastodon_account_feed','read_mastodon_status','read_mastodon_tag','read_paper','read_rss_feed','read_software_advisory','read_stack_exchange_question','read_v2ex_node_topics','read_v2ex_topic','read_web_article','read_webvtt_captions','read_wikidata_entity','read_wikimedia_commons_file','read_wikipedia_page','read_youtube_authorized_captions','search_bluesky_actors','search_bluesky_posts','search_earthquakes','search_github_issues','search_hacker_news','search_package_advisories','search_papers','search_research_organizations','search_stack_exchange_questions','search_v2ex_recent_topics','search_wikipedia','search_youtube','transcribe_local_audio_sample']);
     const expected={
       get_package_metadata:{required:['ecosystem','name','version'],properties:['ecosystem','include_artifact_metadata','include_npm_publication_time','name','verify_artifact_filename','version']},
       search_package_advisories:{required:['ecosystem','name','version'],properties:['ecosystem','name','page_token','version']},
@@ -36,6 +36,7 @@ test('stdio registers all public tools with bounded schemas', async () => {
       search_bluesky_posts:{required:'query',properties:['limit','query'],limit:[1,10]},
       list_v2ex_topics:{properties:['feed','limit'],limit:[1,10]},
       search_v2ex_recent_topics:{required:'query',properties:['limit','query'],limit:[1,10]},
+      read_v2ex_node_topics:{required:'node_name',properties:['limit','node_name','page'],limit:[1,10],page:[1,1000]},
       read_v2ex_topic:{required:'topic',properties:['limit','topic'],limit:[1,10]},
       read_mastodon_status:{required:'url',properties:['limit','url'],limit:[0,20]},
       read_mastodon_account_feed:{properties:['acct','cursor','exclude_replies','instance_url','limit','profile_url'],limit:[1,10]},
@@ -97,6 +98,8 @@ test('stdio registers all public tools with bounded schemas', async () => {
       ['read_bluesky_author_feed',{actor:'fixture.example.org',cursor:'invalid'}],
       ['search_bluesky_actors',{query:'   '}],
       ['read_bluesky_post',{post:'https://example.org/profile/example/post/42'}],
+      ['read_v2ex_node_topics',{node_name:'../python'}],
+      ['read_v2ex_node_topics',{node_name:'python',page:1001}],
       ['read_v2ex_topic',{topic:'https://example.org/t/42'}],
       ['search_bluesky_posts',{query:' ',limit:1}],
       ['read_bluesky_quotes',{post:'https://example.org/profile/example/post/42'}],
