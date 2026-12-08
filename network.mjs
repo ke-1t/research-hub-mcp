@@ -267,7 +267,10 @@ export function decodeJsonResponse(body, contentType, source='The source') {
 
 export async function getXRecentSearchPage(endpoint,token) {
   if(endpoint.origin!=='https://api.x.com'||endpoint.pathname!=='/2/tweets/search/recent')throw unsafe();
-  if(['http','https','fetch','undici'].some(name=>debuglog(name).enabled)){
+  const debugNamespaces=['http','https','fetch','undici'];
+  const nativeDebug=(process.env.NODE_DEBUG_NATIVE??'').toLowerCase().split(/[\s,]+/);
+  if(debugNamespaces.some(name=>debuglog(name).enabled)||
+      [...debugNamespaces,'*','all'].some(name=>nativeDebug.includes(name))){
     throw new ReaderError('unsafe_configuration','Disable Node HTTP, HTTPS, fetch and Undici debug logging before using X credentials.');
   }
   const response=await requestBytes(endpoint,{authorization:'Bearer '+token,decompress:true});

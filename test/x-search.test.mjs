@@ -48,11 +48,15 @@ test('distinguishes empty pages from malformed results and upstream errors',asyn
 test('credentialed transport rejects another destination and unsafe Node debug configuration',async()=>{
   await assert.rejects(getXRecentSearchPage(new URL('https://example.org/2/tweets/search/recent'),token),{kind:'unsafe_url'});
   const moduleUrl=new URL('../network.mjs',import.meta.url).href;
-  const child=spawnSync(process.execPath,['--input-type=module','-e',[
-    `import { getXRecentSearchPage } from ${JSON.stringify(moduleUrl)};`,
+  const script=[`import { getXRecentSearchPage } from ${JSON.stringify(moduleUrl)};`,
     "try { await getXRecentSearchPage(new URL('https://api.x.com/2/tweets/search/recent'),'fixture-app-bearer'); } catch(error) { process.stdout.write(error.kind); }",
-  ].join('\n')],{encoding:'utf8',env:{...process.env,NODE_DEBUG:'http'}});
-  assert.equal(child.status,0);
-  assert.equal(child.stdout,'unsafe_configuration');
-  assert.doesNotMatch(child.stderr,/fixture-app-bearer/);
+  ].join('\n');
+  for(const variable of ['NODE_DEBUG','NODE_DEBUG_NATIVE']){
+    const child=spawnSync(process.execPath,['--input-type=module','-e',script],{
+      encoding:'utf8',env:{...process.env,[variable]:'http'},
+    });
+    assert.equal(child.status,0);
+    assert.equal(child.stdout,'unsafe_configuration');
+    assert.doesNotMatch(child.stderr,/fixture-app-bearer/);
+  }
 });
