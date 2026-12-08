@@ -8,6 +8,7 @@ import { readWebArticle } from './web-article.mjs';
 import { discoverFeeds } from './feed-discovery.mjs';
 import { maxWebVttOffset, readWebVtt } from './webvtt.mjs';
 import { transcribeLocalAudio } from './local-asr.mjs';
+import { transcribeAuthorizedPublicAudio } from './public-audio.mjs';
 import { getYouTubeVideo } from './youtube.mjs';
 import { readSoftwareAdvisory, searchPackageAdvisories } from './osv.mjs';
 import { getPackageMetadata } from './packages.mjs';
@@ -187,6 +188,12 @@ const definitions = {
     schema:z.strictObject({file:z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,118}\.wav$/i),
       language:z.string().regex(/^(?:auto|[a-z]{2,3})$/).optional()}),
     run:transcribeLocalAudio,
+  },
+  transcribe_authorized_public_audio: {
+    description:'Fetch one rights-holder-authorized WAV by anonymous HTTPS from the exact origin configured in RESEARCH_HUB_PUBLIC_AUDIO_ORIGIN, then run local CPU Whisper. The caller must set rights_holder_authorized=true. No redirects, cookies, credentials, login bypass, YouTube or Bilibili; response is capped at 964096 bytes and 12 seconds, and WAV audio at 30 seconds.',
+    schema:z.strictObject({url,rights_holder_authorized:z.literal(true),
+      language:z.string().regex(/^(?:auto|[a-z]{2,3})$/).optional()}),
+    run:transcribeAuthorizedPublicAudio,
   },
   discover_web_feeds: {
     description:'Find up to five publisher-declared RSS or Atom feed URLs in the head of one authorized HTTPS page. Pass a returned URL to read_rss_feed to read entries.',

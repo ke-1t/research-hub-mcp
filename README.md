@@ -31,6 +31,7 @@ Research Hub MCP is a local, read-only stdio server for public feeds, GitHub iss
 | `read_wikimedia_commons_file` | File identity, timestamps, and file-specific license and attribution metadata for one Commons file. |
 | `get_youtube_video` | YouTube title and channel for one embeddable video ID or URL, from the provider's oEmbed response. |
 | `transcribe_local_audio_sample` | Optional CPU transcription of an authorized local WAV sample. |
+| `transcribe_authorized_public_audio` | Optional CPU transcription of a rights-holder-authorized WAV from one operator-configured public HTTPS origin. |
 | `read_webvtt_captions` | Up to 10 timestamped cues from an authorized, direct HTTPS WebVTT file. |
 | `search_papers` | Bounded search in Crossref, Europe PMC, DataCite, OpenAlex, or opt-in arXiv. Defaults to Crossref. |
 | `get_paper` | Metadata by DOI, PMID, PMCID, OpenAlex work ID, or opt-in arXiv ID, with explicit index selection where supported. |
@@ -190,6 +191,12 @@ An empty search covers this OSV query. It supplies no safety verdict. Related ad
 ### Other readers
 
 The tool table also includes Bluesky quote pages, Mastodon account feeds and status threads, GitHub tag lineage, Stack Exchange answer/comment pages, ROR organization lookup, YouTube embed metadata, and authorized publisher WebVTT captions. Use the exact ID or URL returned by its source, and follow the provider-specific paging and reuse conditions in [provider coverage](docs/providers.md).
+
+### Rights-holder-authorized public audio
+
+`transcribe_authorized_public_audio` is disabled until the operator sets `RESEARCH_HUB_PUBLIC_AUDIO_ORIGIN` to one exact public HTTPS origin, such as `https://media.example.org`, and configures absolute `RESEARCH_HUB_ASR_CLI` and `RESEARCH_HUB_ASR_MODEL` paths. Call it with a direct WAV URL on that origin and `rights_holder_authorized: true`, for example `{"url":"https://media.example.org/audio/sample.wav","rights_holder_authorized":true,"language":"en"}`. The attestation is supplied by the caller; the server does not verify ownership or license terms.
+
+The reader makes one anonymous GET with a 964,096-byte cap and 12-second deadline, rejects redirects and URL query parameters, and sends no cookies or credentials. It fetches no YouTube or Bilibili media. Existing WAV validation limits the sample to 16 kHz mono PCM and 30 seconds; local CPU recognition has a 45-second deadline. Temporary files are removed. See [audio provider boundaries](docs/providers.md#optional-local-transcription).
 
 ## Earthquake catalog
 

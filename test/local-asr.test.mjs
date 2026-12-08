@@ -48,7 +48,10 @@ test('rejects unconfigured, traversing, malformed and symlink input before execu
   await writeFile(join(root,'malformed.wav'),'not audio');
   await writeFile(join(root,'target.wav'),wav());
   await symlink(join(root,'target.wav'),join(root,'link.wav'));
-  await assert.rejects(transcribeLocalAudio({file:'fixture.wav'},{inputDir:'',cli:'',model:''}),{kind:'not_configured'});
+  await assert.rejects(transcribeLocalAudio({file:'fixture.wav'},{inputDir:'',cli:'',model:''}),{
+    kind:'not_configured',message:'Configure the ASR input directory, whisper-cli and model paths to use this tool.'});
+  await assert.rejects(transcribeLocalAudio({file:'fixture.wav'},{inputDir:root,cli:'',model:''}),{
+    kind:'not_configured',message:'Configure the ASR input directory, whisper-cli and model paths to use this tool.'});
   for (const [file,kind] of [
     ['../outside.wav','invalid_input'],['malformed.wav','invalid_audio'],['link.wav','local_input_denied'],['missing.wav','not_found'],
   ]) await assert.rejects(transcribeLocalAudio({file},settings),{kind});

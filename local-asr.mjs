@@ -8,7 +8,7 @@ import { ReaderError } from './network.mjs';
 
 const run = promisify(execFile);
 const bytesPerSecond = 32_000;
-const maxAudioBytes = 30*bytesPerSecond+4096;
+export const MAX_AUDIO_BYTES = 30*bytesPerSecond+4096;
 let asrRunning = false;
 const fileName = /^[A-Za-z0-9][A-Za-z0-9._-]{0,118}\.wav$/i;
 const invalidAudio = () => new ReaderError('invalid_audio','Supply a 16 kHz mono PCM WAV sample of at most 30 seconds.');
@@ -28,7 +28,7 @@ async function boundedFile(path,maxBytes) {
 }
 
 function checkedWav(bytes) {
-  if (!bytes || bytes.length<44 || bytes.toString('ascii',0,4)!=='RIFF' ||
+  if (!bytes || bytes.length<44 || bytes.length>MAX_AUDIO_BYTES || bytes.toString('ascii',0,4)!=='RIFF' ||
       bytes.toString('ascii',8,12)!=='WAVE' || bytes.readUInt32LE(4)!==bytes.length-8) throw invalidAudio();
   let pcm = false;
   let pcmBytes;
@@ -88,31 +88,33 @@ function parseSegments(bytes,duration) {
   return segments;
 }
 
-export async function transcribeLocalAudio({file,language='auto'},{
-  inputDir=process.env.RESEARCH_HUB_ASR_INPUT_DIR,
-  cli=process.env.RESEARCH_HUB_ASR_CLI,
-  model=process.env.RESEARCH_HUB_ASR_MODEL,
-  execute=run,
-}={}) {
-  if (!fileName.test(file) || !/^(?:auto|[a-z]{2,3})$/.test(language)) {
-    throw new ReaderError('invalid_input','Supply a WAV basename and a supported language code.');
+export function validateAsrLanguage(language) {
+  if (typeof language!=='string' || !/^(?:auto|[a-z]{2,3})$/.test(language)) {
+    throw new ReaderError('invalid_input','Supply a supported language code.');
   }
-  if (!inputDir || !cli || !model) {
-    throw new ReaderError('not_configured','Configure the ASR input directory, whisper-cli and model paths to use this tool.');
+  return language;
+}
+
+export function audioAsrConfiguration({cli=process.env.RESEARCH_HUB_ASR_CLI,model=process.env.RESEARCH_HUB_ASR_MODEL}={}) {
+  if (!cli || !model) {
+    throw new ReaderError('not_configured','Configure the whisper-cli and model paths to use this tool.');
   }
-  if (![inputDir,cli,model].every(isAbsolute)) {
+  if (![cli,model].every(isAbsolute)) {
     throw new ReaderError('invalid_configuration','Local ASR requires absolute paths for operator settings.');
   }
+  return {cli,model};
+}
+
+async function exclusively(task) {
   if (asrRunning) throw new ReaderError('busy','One local transcription is already running.');
   asrRunning = true;
+  try { return await task(); }
+  finally { asrRunning = false; }
+}
+
+async function transcribeBytes(bytes,{language,file},{cli,model,execute=run}) {
   let work;
   try {
-    let bytes;
-    try { bytes = await boundedFile(join(inputDir,file),maxAudioBytes); }
-    catch (error) {
-      if (error?.code==='ENOENT') throw new ReaderError('not_found','The authorized WAV sample was not found.');
-      throw new ReaderError('local_input_denied','The authorized WAV sample could not be opened safely.');
-    }
     const {audio,duration} = checkedWav(bytes);
     work = await mkdtemp(join(tmpdir(),'research-hub-asr-'));
     const audioPath = join(work,'sample.wav');
@@ -130,11 +132,48 @@ export async function transcribeLocalAudio({file,language='auto'},{
     catch { throw invalidOutput(); }
     if (!output) throw invalidOutput();
     const segments = parseSegments(output,duration);
-    return {provider:'whisper.cpp',source_method:'local_asr',file,language,
+    return {provider:'whisper.cpp',source_method:'local_asr',...(file?{file}:{}),language,
       retrieved_at:new Date().toISOString(),status:segments.length?'ok':'empty',
-      coverage:'supplied_local_audio_sample',timing:'estimated',audio_end_ms:duration,segments};
+      coverage:file?'supplied_local_audio_sample':'authorized_public_audio_sample',
+      timing:'estimated',audio_end_ms:duration,segments};
   } finally {
-    try { if (work) await rm(work,{recursive:true,force:true}); }
-    finally { asrRunning = false; }
+    if (work) await rm(work,{recursive:true,force:true});
   }
+}
+
+export async function transcribeAudioBytes({audio,language='auto'}={},options={}) {
+  validateAsrLanguage(language);
+  const configuration=audioAsrConfiguration(options);
+  const execute=options.execute??run;
+  return exclusively(()=>transcribeBytes(audio,{language}, {...configuration,execute}));
+}
+
+export async function transcribeLocalAudio({file,language='auto'},{
+  inputDir=process.env.RESEARCH_HUB_ASR_INPUT_DIR,
+  cli=process.env.RESEARCH_HUB_ASR_CLI,
+  model=process.env.RESEARCH_HUB_ASR_MODEL,
+  execute=run,
+}={}) {
+  if (typeof file!=='string' || !fileName.test(file) || typeof language!=='string' || !/^(?:auto|[a-z]{2,3})$/.test(language)) {
+    throw new ReaderError('invalid_input','Supply a WAV basename and a supported language code.');
+  }
+  if (!inputDir) {
+    throw new ReaderError('not_configured','Configure the ASR input directory, whisper-cli and model paths to use this tool.');
+  }
+  if (!cli || !model) {
+    throw new ReaderError('not_configured','Configure the ASR input directory, whisper-cli and model paths to use this tool.');
+  }
+  if (![inputDir,cli,model].every(isAbsolute)) {
+    throw new ReaderError('invalid_configuration','Local ASR requires absolute paths for operator settings.');
+  }
+  const configuration=audioAsrConfiguration({cli,model});
+  return exclusively(async()=>{
+    let bytes;
+    try { bytes = await boundedFile(join(inputDir,file),MAX_AUDIO_BYTES); }
+    catch (error) {
+      if (error?.code==='ENOENT') throw new ReaderError('not_found','The authorized WAV sample was not found.');
+      throw new ReaderError('local_input_denied','The authorized WAV sample could not be opened safely.');
+    }
+    return transcribeBytes(bytes,{language,file},{...configuration,execute});
+  });
 }
