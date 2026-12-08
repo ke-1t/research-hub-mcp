@@ -52,6 +52,18 @@ function observedDate(values) {
   return distinct.size===1 ? [...distinct][0] : null;
 }
 
+function profileReference(value,pageUrl) {
+  const safe = safeUrl(value,pageUrl);
+  if (!safe) return null;
+  const {hash} = new URL(value,pageUrl);
+  // Keep document anchors for author identity while excluding parameter-like fragments.
+  try {
+    const anchor = decodeURIComponent(hash.slice(1));
+    if (/^[\p{L}\p{N}._:-]{1,96}$/u.test(anchor)) return safe+'#'+encodeURIComponent(anchor);
+  } catch { /* An invalid encoding is not an identity anchor. */ }
+  return safe;
+}
+
 function articleMetadata(document,pageUrl) {
   const head = document.children.find(node=>node.name==='html')?.children.find(node=>node.name==='head') ??
     document.children.find(node=>node.name==='head');
@@ -76,7 +88,7 @@ function articleMetadata(document,pageUrl) {
   const declared = [...get('author'),...get('article:author')];
   const isReference = value => /^(?:[a-z][a-z0-9+.-]*:|\/)/i.test(value);
   const declaredAuthors = [...new Set(declared.filter(value=>!isReference(value)))];
-  const authorUrls = [...new Set(declared.filter(isReference).map(value=>safeUrl(value,pageUrl)).filter(Boolean))];
+  const authorUrls = [...new Set(declared.filter(isReference).map(value=>profileReference(value,pageUrl)).filter(Boolean))];
   const retainedAuthors = declaredAuthors.slice(0,10);
   const authors = retainedAuthors.map(name=>clip(name,300));
   return {
