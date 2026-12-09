@@ -321,47 +321,7 @@ function parseLinkEntry(value){
   return {target,isNext:relationValue?.split(/\s+/).some(value=>value.toLowerCase()==='next')??false};
 }
 
-function accountPagination(link,instance,timelinePath,currentCursor){
-  if(link===null)return {status:'complete'};
-  if(typeof link!=='string'||!link.trim()||link.length>16_384)return {status:'unknown'};
-  const values=splitLinkHeader(link);
-  if(!values||values.some(value=>!value.trim()))return {status:'unknown'};
-  const entries=values.map(parseLinkEntry);
-  if(entries.some(entry=>!entry))return {status:'unknown'};
-  const next=entries.filter(entry=>entry.isNext);
-  if(!next.length)return {status:'complete'};
-  if(next.length!==1)return {status:'invalid'};
-  let url;
-  try{url=publicUrl(next[0].target);}catch{return {status:'invalid'};}
-  if(next[0].target.includes('#')||url.origin!==instance.origin||url.pathname!==timelinePath){
-    return {status:'invalid'};
-  }
-  const cursors=url.searchParams.getAll('max_id');
-  if(cursors.length!==1||!statusIdPattern.test(cursors[0])||cursors[0]===currentCursor){
-    return {status:'invalid'};
-  }
-  return {status:'available',nextCursor:cursors[0]};
-}
-
-function accountTimelinePage(value){
-  if(Array.isArray(value))return {rows:value,linkKnown:false,link:null};
-  if(value&&typeof value==='object'&&!Array.isArray(value)&&Array.isArray(value.data)&&
-     (value.link===null||typeof value.link==='string')){
-    return {rows:value.data,linkKnown:true,link:value.link};
-  }
-  return null;
-}
-
-function relationshipPage(value){
-  if(Array.isArray(value))return {rows:value,linkKnown:false,link:null};
-  if(value&&typeof value==='object'&&!Array.isArray(value)&&Array.isArray(value.data)&&
-     (value.link===null||typeof value.link==='string')){
-    return {rows:value.data,linkKnown:true,link:value.link};
-  }
-  return null;
-}
-
-function relationshipPagination(link,instance,path,currentCursor,limit){
+function accountPagePagination(link,instance,path,currentCursor,cursorPattern,limit){
   if(link===null)return {status:'complete'};
   if(typeof link!=='string'||!link.trim()||link.length>16_384)return {status:'unknown'};
   const values=splitLinkHeader(link);
@@ -376,14 +336,24 @@ function relationshipPagination(link,instance,path,currentCursor,limit){
   if(next[0].target.includes('#')||url.origin!==instance.origin||url.pathname!==path){
     return {status:'invalid'};
   }
-  const params=[...url.searchParams.entries()];
-  const limits=url.searchParams.getAll('limit');
   const cursors=url.searchParams.getAll('max_id');
-  if(params.length!==2||limits.length!==1||limits[0]!==String(limit)||
-     cursors.length!==1||!accountIdPattern.test(cursors[0])||cursors[0]===currentCursor){
+  if(cursors.length!==1||!cursorPattern.test(cursors[0])||cursors[0]===currentCursor){
+    return {status:'invalid'};
+  }
+  if(limit!==undefined&&(Array.from(url.searchParams).length!==2||
+    url.searchParams.getAll('limit').length!==1||url.searchParams.get('limit')!==String(limit))){
     return {status:'invalid'};
   }
   return {status:'available',nextCursor:cursors[0]};
+}
+
+function linkedAccountPage(value){
+  if(Array.isArray(value))return {rows:value,linkKnown:false,link:null};
+  if(value&&typeof value==='object'&&!Array.isArray(value)&&Array.isArray(value.data)&&
+     (value.link===null||typeof value.link==='string')){
+    return {rows:value.data,linkKnown:true,link:value.link};
+  }
+  return null;
 }
 
 function normalizeRelationshipAccount(raw,instance){
@@ -421,11 +391,11 @@ export async function readMastodonAccountFeed(args,fetch=getJson){
   timelineUrl.search=new URLSearchParams({limit:String(limit),exclude_reblogs:'true'}).toString();
   if(cursor!==null)timelineUrl.searchParams.set('max_id',cursor);
   if(excludeReplies)timelineUrl.searchParams.set('exclude_replies','true');
-  const page=accountTimelinePage(await requestJsonWithLink(timelineUrl,fetch,signal));
+  const page=linkedAccountPage(await requestJsonWithLink(timelineUrl,fetch,signal));
   if(!page||page.rows.length>limit)throw malformed();
   const {rows}=page;
   const pagination=page.linkKnown?
-    accountPagination(page.link,instance,timelineUrl.pathname,cursor):{status:'unknown'};
+    accountPagePagination(page.link,instance,timelineUrl.pathname,cursor,statusIdPattern):{status:'unknown'};
 
   const posts=[],seen=new Set(),excluded={non_public:0,reblogs:0,replies:0,invalid:0,duplicates:0};
   for(const raw of rows){
@@ -501,10 +471,10 @@ export async function readMastodonAccountRelationships(args,fetch=getJson){
     }
     throw error;
   }
-  const page=relationshipPage(pageValue);
+  const page=linkedAccountPage(pageValue);
   if(!page||page.rows.length>limit)throw malformed();
   const pagination=page.linkKnown?
-    relationshipPagination(page.link,instance,path,cursor,limit):{status:'unknown'};
+    accountPagePagination(page.link,instance,path,cursor,accountIdPattern,limit):{status:'unknown'};
   const accounts=[],seen=new Set();
   const excluded={invalid:0,unusable_profile:0,duplicates:0};
   for(const raw of page.rows){
@@ -522,8 +492,9 @@ export async function readMastodonAccountRelationships(args,fetch=getJson){
   }
   const omitted_count=Object.values(excluded).reduce((sum,count)=>sum+count,0);
   const relationshipVisibility=accounts.length?'visible':visibility;
-  const status=accounts.length?(omitted_count?'partial':'ok'):
-    omitted_count?'partial':relationshipVisibility==='unknown'?'empty_visibility_unknown':'empty';
+  const incomplete=Boolean(omitted_count)||pagination.status==='invalid'||pagination.status==='unknown';
+  const status=incomplete&&accounts.length?'partial':accounts.length?'ok':
+    omitted_count||pagination.status==='invalid'?'partial':relationshipVisibility==='unknown'?'empty_visibility_unknown':'empty';
   return {
     ...base,status,relationship_visibility:relationshipVisibility,
     candidates_received:page.rows.length,accounts_returned:accounts.length,
