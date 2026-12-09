@@ -71,7 +71,13 @@ export async function readXPublicAccountPage({account_id,view,limit=5,cursor},{
   const signal=AbortSignal.timeout(15_000);
   const endpoint=new URL('/2/users/'+account_id,'https://api.x.com');
   endpoint.searchParams.set('user.fields','protected,withheld');
-  const account=(await getPage(endpoint,token,signal))?.data;
+  const subjectPage=await getPage(endpoint,token,signal);
+  const account=subjectPage?.data;
+  if(!account&&Array.isArray(subjectPage?.errors)&&subjectPage.errors.some(problem=>
+      ['https://api.x.com/2/problems/resource-not-found','https://api.twitter.com/2/problems/resource-not-found'].includes(problem?.type)&&
+      (problem.resource_id===undefined||problem.resource_id===account_id))){
+    throw new ReaderError('not_found','X did not find this account.');
+  }
   if(typeof account?.id!=='string'||!postId.test(account.id))throw badAccountPage();
   if(account.id!==account_id)throw new ReaderError('identity_mismatch','X returned a different subject account.');
   if(account.protected===true||account.withheld!==undefined){

@@ -44,6 +44,9 @@ test('X graph bounds the authorized read, omits protected rows and preserves the
 
 test('X timelines verify identity and omit content for protected or withheld rows',async()=>{
   const posts={...args,view:'posts'};
+  await assert.rejects(x.readXPublicAccountPage(posts,{...config,getPage:async()=>({
+    errors:[{type:'https://api.x.com/2/problems/resource-not-found',resource_id:'123'}],
+  })}),{kind:'not_found'});
   for(const response of [{data:{id:'123',protected:true}},{data:{id:'999',protected:false}}]){
     await assert.rejects(x.readXPublicAccountPage(posts,{...config,getPage:async()=>response}),
       {kind:response.data.protected?'upstream_denied':'identity_mismatch'});
