@@ -44,6 +44,11 @@ test('Bluesky follower pages reject mismatched or hidden subjects and preserve 4
   const reply=output=>async url=>url.pathname.endsWith('getProfile')?subject:output;
   const result=await community.listBlueskyAccountRelationships(args,reply({subject,followers:[target]}));
   assert.equal(result.relationship_type,'followed_by');
+  const renamed=await community.listBlueskyAccountRelationships(args,reply({
+    subject:{...subject,handle:'stale-handle.example'},followers:[target],
+  }));
+  assert.equal(renamed.subject.account_id,subject.did);
+  assert.equal(renamed.subject.handle,subject.handle);
   await assert.rejects(community.listBlueskyAccountRelationships(args,reply({subject:target,followers:[]})),{kind:'identity_mismatch'});
   await assert.rejects(community.listBlueskyAccountRelationships(args,reply({
     subject:{...subject,viewer:{blockedBy:true}},followers:[],

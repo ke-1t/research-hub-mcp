@@ -506,7 +506,7 @@ export async function listBlueskyAccountRelationships({actor,direction,limit=10,
    ...(upstreamCursor===undefined?{}:{cursor:upstreamCursor})});
  const data=await fetch(url,options);
  if(!bskyValidAccount(data?.subject))throw malformed();
- if(data.subject.did!==profile.did||data.subject.handle.toLowerCase()!==profile.handle.toLowerCase()){
+ if(data.subject.did!==profile.did){
   throw new ReaderError('identity_mismatch','AppView returned a different relationship subject.');
  }
  if(bskyAccountUnavailable(data.subject))throw new ReaderError('upstream_denied','This account is unavailable to anonymous readers.');
