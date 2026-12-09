@@ -43,7 +43,7 @@ Set `RESEARCH_HUB_OSS_X_APP_BEARER_TOKEN` in the server environment to the app-o
 
 ## Zhihu question answer links (credential-dependent)
 
-The optional reader sends a canonical public question URL, offset and page size of up to 20 to the official question answers API. It validates returned question and answer IDs and keeps canonical links only. This is one provider-filtered page. The provider may omit answers without a summary. Continue only with the provider's next offset. The reader omits answer text and reported summaries.
+The optional reader sends a canonical public question URL, offset and page size of up to 20 to the official question answers API. It validates returned question and answer IDs and keeps canonical links only. This is one provider-filtered page. The provider may omit answers without a summary. Its `provider_reported_total` may include those filtered rows and does not count readable answers; the field is null if no valid total was reported. Continue only with the provider's next offset. The reader omits answer text and reported summaries.
 
 Supply RESEARCH_HUB_OSS_ZHIHU_ACCESS_SECRET and set RESEARCH_HUB_ZHIHU_QUESTION_READS_ENABLED=1 only when authorized for this use and the client's handling of the data. The request uses HTTPS to the fixed official endpoint, with the secret in a header. The endpoint can bill after the provider's free allowance. Configure the account accordingly. Draft coverage is limited to synthetic and unconfigured stdio checks. [Question answers](https://developer.zhihu.com/docs?key=question_answers) · [Pricing](https://developer.zhihu.com/docs?key=billing_price) · [Service agreement](https://developer.zhihu.com/content/order-agreement)
 
