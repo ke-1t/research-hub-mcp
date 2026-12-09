@@ -14,7 +14,7 @@ Use this server for individual, authorized lookups. Public access does not grant
 | Hacker News | Item ID sent to the official public Firebase API. | Up to 20 replies and depth 3. Deleted and dead rows omit text. A story that links off-site does not fetch that page. [Official Hacker News API](https://github.com/HackerNews/API) |
 | Algolia HN Search | Search query and page sent to the documented public HN Search API. | Up to 10 story candidates or Firebase-verified comments per page. Follow the provider's per-IP limits and stop on a rate-limit response. Content retains its original rights. [HN Search API](https://hn.algolia.com/api) |
 | Bluesky | Post identifier, author handle/DID, quote target, or account search query sent to the official public AppView. | One post with up to 20 replies and depth 3, one author page of up to 10 feed entries, up to 10 quote posts on one page, or up to 10 account candidates. Image and video URLs are references only. [Official API](https://endpoints.bsky.app/) · [Rate limits](https://bsky.network/docs/rate-limits/) · [Bluesky Terms of Service](https://bsky.social/about/support/tos) |
-| X | One query sent to the official recent-search endpoint using an approved app-only bearer token. | Up to 10 post IDs and canonical links from the last seven days. The API may charge per read. [Endpoint](https://docs.x.com/x-api/posts/search-recent-posts) · [Developer Policy](https://docs.x.com/developer-terms/policy) |
+| X | One query sent to the official recent-search endpoint, or one exact post ID sent to the official lookup endpoint, using an app-only bearer token approved for that use. | Recent search returns up to 10 post IDs and links from the last seven days. Exact lookup returns one Post ID, one author User ID when supplied, and up to 10 directly referenced Post IDs. It returns no post text or relationship types. The API may charge per read. [Recent Search](https://docs.x.com/x-api/posts/search-recent-posts) · [Post lookup](https://docs.x.com/x-api/posts/lookup/introduction) · [Developer Policy](https://docs.x.com/developer-terms/policy) |
 | Mastodon | An explicit status/profile URL, or an instance origin and exact account/hashtag. Research Hub uses the named instance's anonymous REST endpoints. | One public status with at most 20 verified replies, one public account page up to 10 posts, or one local tag page up to 10 posts. |
 | Stack Exchange | A title query or question ID, an API site parameter, and page or sample size sent to API v2.3. | Up to 10 title hits, one question with at most 10 answers, at most five optional question comments, and one optional answer-comment page of at most 10 comments across the returned answer IDs. |
 | GitHub | A repository-qualified search query or issue/PR number sent anonymously to the official REST API. | One page of up to 10 issue/PR metadata records or one exact metadata lookup; no body or comment text in tool output. |
@@ -23,7 +23,7 @@ Use this server for individual, authorized lookups. Public access does not grant
 
 ## Optional authenticated readers
 
-The five adapters below ship as source code. Each installation must supply its own credentials and meet the provider's approved use, attribution, retention, and client data-handling conditions. The server keeps these results in memory for the request and sends them to the connected MCP client. Confirm the client's retention and onward use before enabling an adapter.
+The six adapters below ship as source code. Each installation must supply its own credentials and meet the provider's approved use, attribution, retention, and client data-handling conditions. The server keeps these results in memory for the request and sends them to the connected MCP client. Confirm the client's retention and onward use before enabling an adapter.
 
 | Tool | Credential or scope | Verified coverage |
 | --- | --- | --- |
@@ -32,14 +32,21 @@ The five adapters below ship as source code. Each installation must supply its o
 | `read_v2ex_node_topics` | V2EX API v2 PAT | Contract fixtures and a credential-free stdio call |
 | `read_bilibili_authorized_archive` | Dedicated Open Platform app, creator authorization for `ARC_BASE`, and applicable written permission | Contract fixtures and a credential-free stdio call |
 | `search_x_recent_post_links` | Approved X app-only bearer token and API access | Contract fixtures and a credential-free stdio call |
+| `lookup_x_post_ids` | X app-only bearer token approved for exact post lookup and sufficient API access | Contract fixtures and a credential-free stdio call |
 
-Each tool is discoverable in MCP before configuration and reports `not_configured` when credentials are absent. Authenticated live responses for these five adapters have not been verified. The existing anonymous readers use their own routes.
+Each tool is discoverable in MCP before configuration and reports `not_configured` when credentials are absent. Authenticated live responses for these six adapters have not been verified. The existing anonymous readers use their own routes.
 
 ## X recent post links
 
 `search_x_recent_post_links` makes one request to `https://api.x.com/2/tweets/search/recent` and returns up to 10 public post IDs and links to open on X. Withheld posts are omitted. The tool keeps no cache, discards post text and other response fields, and does not request Article data, media, or another page. If X reports errors alongside usable links, the result is marked partial. An empty result describes only that page's visible IDs.
 
 Set `RESEARCH_HUB_OSS_X_APP_BEARER_TOKEN` in the server environment to the app-only bearer token from your approved X project. Use a project whose approved use includes this client and whose API access and credits cover recent search. The query is sent to X. The token is sent only in the HTTPS Authorization header to the fixed API endpoint, and redirects are never followed. The X Developer Policy sets downstream ID redistribution limits and requires separate permission for other uses. This tool is intended for individual discovery within the approved use. [Recent Search](https://docs.x.com/x-api/posts/search-recent-posts) · [X Developer Policy](https://docs.x.com/developer-terms/policy) · [Developer Agreement](https://docs.x.com/developer-terms/agreement)
+
+## X post ID lookup
+
+`lookup_x_post_ids` makes one request to the official `GET /2/tweets/:id` endpoint for the supplied exact post ID. It requests the `author_id` and `referenced_posts` expansions and the `withheld` field. It discards the expanded objects and post text. The result contains the requested Post ID, the author User ID when supplied, and up to 10 directly referenced Post IDs. A withheld response is an access error. An omitted author or reference field remains `not_returned_by_provider`. An explicitly empty reference array is `empty`. The tool does not cache results or make follow-up requests.
+
+Set `RESEARCH_HUB_OSS_X_POST_LOOKUP_BEARER_TOKEN` to an app-only bearer token whose approved use explicitly covers post lookup and whose API access and credits cover the request. The existing recent-search setting enables only recent search. X requires advance approval for substantive changes to an approved use case, and the API may charge per read. If third parties receive the results, ensure their agreement to the applicable X terms and enforce X's cumulative limits on Post ID redistribution. This stateless tool performs individual lookups. [Post lookup](https://docs.x.com/x-api/posts/lookup/introduction) · [Developer Policy](https://docs.x.com/developer-terms/policy) · [Developer Agreement](https://docs.x.com/developer-terms/agreement)
 
 ## Publisher articles
 
