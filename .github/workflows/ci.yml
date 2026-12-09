@@ -10,10 +10,12 @@ permissions:
 
 jobs:
   test:
+    name: ${{ matrix.os == 'ubuntu-latest' && format('test ({0})', matrix.node-version) || format('test ({0}, {1})', matrix.node-version, matrix.os) }}
     strategy:
       matrix:
         node-version: ['24.23.0', '26.14.0']
-    runs-on: ubuntu-latest
+        os: [ubuntu-latest, macos-15]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
