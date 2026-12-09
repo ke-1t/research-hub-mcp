@@ -35,6 +35,16 @@ The five adapters below ship as source code. Each installation must supply its o
 
 Each tool is discoverable in MCP before configuration and reports `not_configured` when credentials are absent. Authenticated live responses for these five adapters have not been verified. The existing anonymous readers use their own routes.
 
+## YouTube channel research
+
+The optional readers reuse the installation's approved RESEARCH_HUB_OSS_YOUTUBE_API_KEY. Subscriptions sends the exact channel ID to subscriptions.list and returns channels visible through that query. Permission refusals and quota failures remain errors. An empty page leaves the subscription visibility and total unknown. No account-specific OAuth is used.
+
+Uploads checks the exact channel via channels.list and then reads one page from its returned uploads playlist using playlistItems.list. A returned item must be public and match both the playlist and uploading channel. The publication timestamp is the video's reported publication time, when supplied. The playlist insertion time is separate and is excluded. Each page contains at most 20 candidates. Continue with the same channel, operation and limit. The key stays in a header sent to the fixed YouTube Data API origin. Redirects are refused. These adapters have deterministic fixtures and credential-free stdio verification. Live authorized rows are unverified.
+
+A configured API key enables these channel reads. Confirm it is approved for both endpoints and that the client has enough quota. At the documented base quota rates, a public subscription page uses one unit and an uploads page uses two units because it resolves the channel before listing the playlist. Quota is set per project. Confirm the applicable refresh or deletion requirements before retaining returned data. [Quota costs](https://developers.google.com/youtube/v3/determine_quota_cost)
+
+Attribute returned metadata to YouTube and check API terms, display, retention, onward use and quota requirements before enabling. [Subscriptions](https://developers.google.com/youtube/data/reference/rest/v3/subscriptions/list) · [Channels](https://developers.google.com/youtube/data/reference/rest/v3/channels/list) · [Playlist items](https://developers.google.com/youtube/data/reference/rest/v3/playlistItems/list) · [YouTube Developer Policies](https://developers.google.com/youtube/terms/developer-policies)
+
 ## X recent post links
 
 `search_x_recent_post_links` makes one request to `https://api.x.com/2/tweets/search/recent` and returns up to 10 public post IDs and links to open on X. Withheld posts are omitted. The tool keeps no cache, discards post text and other response fields, and does not request Article data, media, or another page. If X reports errors alongside usable links, the result is marked partial. An empty result describes only that page's visible IDs.
