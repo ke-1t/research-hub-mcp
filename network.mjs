@@ -364,6 +364,19 @@ export async function getXRecentSearchPage(endpoint,token) {
   return decodeJsonResponse(response.body,response.type,'X');
 }
 
+export async function getXPublicAccountData(endpoint,token,signal) {
+  if(endpoint.origin!=='https://api.x.com'||endpoint.username||endpoint.password||
+     !/^\/2\/users\/[1-9][0-9]{0,18}(?:\/(?:followers|following|tweets))?$/.test(endpoint.pathname))throw unsafe();
+  if(providerDebugLoggingEnabled()||typeof token!=='string'||!/^[\x21-\x7e]{1,2048}$/.test(token)){
+    throw new ReaderError('unsafe_configuration','Use a valid X credential with Node HTTP debug logging disabled.');
+  }
+  const response=await requestBytes(endpoint,{bearerToken:token,signal,decompress:true});
+  if(response.status!==200||response.location){
+    throw new ReaderError('invalid_upstream_response','X did not return a usable public account response.');
+  }
+  return decodeJsonResponse(response.body,response.type,'X');
+}
+
 export async function queryOsvVersion(input={}, {signal}={}) {
   const body=buildOsvQueryBody(input);
   signal??=AbortSignal.timeout(25_000);
