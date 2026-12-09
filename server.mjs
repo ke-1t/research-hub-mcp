@@ -23,7 +23,7 @@ import { readWikimediaCommonsFile } from './commons.mjs';
 import { searchResearchOrganizations } from './ror.mjs';
 import { searchEarthquakes } from './earthquakes.mjs';
 import { getGithubIssueMetadata, getGithubTagCommitLineage, searchGithubIssues } from './github.mjs';
-import { readHackerNews, searchHackerNews, readBluesky, readBlueskyAuthorFeed, searchBlueskyActors, searchBlueskyRss, readBlueskyQuotes, blueskyCursorLength, blueskyQuoteCursor } from './community.mjs';
+import { readHackerNews, searchHackerNews, readBluesky, readBlueskyAuthorFeed, searchBlueskyActors, searchBlueskyRss, readBlueskyQuotes, blueskyCursorLength, blueskyQuoteCursor, blueskyGraphCursor, listBlueskyAccountRelationships, listBlueskyRepostAccounts } from './community.mjs';
 import { readV2exLegacyTopic, listV2exTopics, searchV2exRecentTopics } from './v2ex-legacy.mjs';
 import { readV2exNodeTopics } from './v2ex.mjs';
 import { searchPapers, getPaper, readPaper, maxArxivStart } from './papers.mjs';
@@ -81,6 +81,17 @@ const definitions = {
     description:'Read one bounded page of original public top-level posts by a Bluesky handle or DID. Excludes replies, reposts and pinned placements. Pass next_cursor from the same author to continue one page at a time.',
     schema:z.strictObject({actor:z.string().trim().min(1).max(253),limit,
       cursor:z.string().min(1).max(blueskyCursorLength).optional()}),run:readBlueskyAuthorFeed,
+  },
+  list_bluesky_account_relationships: {
+    description:'Read one anonymous AppView page of accounts a Bluesky account follows or is followed by. Use a returned account_id with read_bluesky_author_feed. Continue with next_cursor and the same account, direction and limit.',
+    schema:z.strictObject({actor:z.string().trim().min(1).max(253),direction:z.enum(['following','followers']),
+      limit:z.number().int().min(1).max(20).default(10),cursor:z.string().regex(blueskyGraphCursor).optional()}),
+    run:listBlueskyAccountRelationships,
+  },
+  list_bluesky_repost_accounts: {
+    description:'Read accounts that reposted one exact public Bluesky post. This returns repost relationships. Use read_bluesky_quotes for quote posts or read_bluesky_post for replies. Continue with next_cursor and the same post and limit.',
+    schema:z.strictObject({post:url,limit:z.number().int().min(1).max(20).default(10),
+      cursor:z.string().regex(blueskyGraphCursor).optional()}),run:listBlueskyRepostAccounts,
   },
   search_bluesky_actors: {
     description:'Find public Bluesky account candidates using AppView search. Identity is unverified. Use the DID for a subsequent author lookup, especially if the handle is null. One bounded result page.',
