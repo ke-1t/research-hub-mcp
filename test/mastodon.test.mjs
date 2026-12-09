@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {readMastodonAccountFeed, readMastodonStatus, readMastodonTag} from '../mastodon.mjs';
+import {readMastodonAccountFeed, readMastodonAccountRelationships, readMastodonStatus, readMastodonTag} from '../mastodon.mjs';
 import {ReaderError} from '../network.mjs';
 
 const url='https://social.example/@alice/100';
@@ -13,6 +13,133 @@ const status=(id,parent=null,options={})=>({
 const account={id:'55',acct:'alice',username:'alice',display_name:'Alice',url:'https://social.example/@alice'};
 const accountRow=(id,{visibility='public',accountId='55',reblog=null,spoiler_text=''}={})=>({
   ...status(id,null,{visibility}),account:{id:String(accountId),acct:'alice'},reblog,spoiler_text,
+});
+const relationshipAccount=(id,acct,url)=>({id,acct,url});
+
+test('Mastodon relationships return scoped IDs and feed selectors accepted by the account feed',async()=>{
+  const calls=[];
+  const result=await readMastodonAccountRelationships({
+    profile_url:'https://social.example/@alice/',relationship:'following',limit:2,
+  },async(request,options)=>{
+    calls.push(request);
+    if(request.pathname==='/api/v1/accounts/lookup')return {...account,hide_collections:false};
+    assert.equal(options.withLink,true);
+    assert.equal(request.origin,'https://social.example');
+    assert.equal(request.pathname,'/api/v1/accounts/55/following');
+    assert.deepEqual(Object.fromEntries(request.searchParams),{limit:'2'});
+    return {data:[
+      relationshipAccount('76','bob@remote.example','https://remote.example/@bob'),
+      relationshipAccount('77','carol@elsewhere.example','https://elsewhere.example/@other'),
+    ],link:'<https://social.example/api/v1/accounts/55/following?limit=2&max_id=74>; rel="next"'};
+  });
+  assert.equal(calls.length,2);
+  assert.equal(result.status,'partial');
+  assert.equal(result.relationship_visibility,'visible');
+  assert.equal(result.federated_coverage,'home_instance_known_accounts_only');
+  assert.deepEqual(result.home_account_id,{instance_url:'https://social.example',id:'55'});
+  assert.equal(result.accounts_returned,1);
+  assert.deepEqual(result.excluded,{invalid:0,unusable_profile:1,duplicates:0});
+  assert.deepEqual(result.accounts[0],{
+    acct:'bob@remote.example',
+    account_id:{instance_url:'https://social.example',id:'76'},
+    profile_url:'https://remote.example/@bob',
+    feed_selector:{profile_url:'https://remote.example/@bob'},
+  });
+  assert.equal(result.pagination_status,'available');
+  assert.equal(result.next_cursor,'74');
+
+  const next=await readMastodonAccountRelationships({
+    profile_url:'https://social.example/@alice/',relationship:'following',limit:2,cursor:result.next_cursor,
+  },async(request,options)=>{
+    if(request.pathname==='/api/v1/accounts/lookup')return {...account,hide_collections:false};
+    assert.equal(options.withLink,true);
+    assert.equal(request.pathname,'/api/v1/accounts/55/following');
+    assert.deepEqual(Object.fromEntries(request.searchParams),{limit:'2',max_id:'74'});
+    return {data:[],link:null};
+  });
+  assert.equal(next.status,'empty');
+  assert.equal(next.pagination_status,'complete');
+  assert.equal('next_cursor' in next,false);
+
+  const post=status(701,null,{host:'remote.example',author:'bob'});
+  post.account.id='88';
+  const feed=await readMastodonAccountFeed(result.accounts[0].feed_selector,async request=>{
+    if(request.pathname==='/api/v1/accounts/lookup'){
+      assert.equal(request.origin,'https://remote.example');
+      assert.equal(request.searchParams.get('acct'),'bob');
+      return {id:'88',acct:'bob',url:'https://remote.example/@bob'};
+    }
+    assert.equal(request.pathname,'/api/v1/accounts/88/statuses');
+    return [post];
+  });
+  assert.equal(feed.status,'ok');
+  assert.equal(feed.posts[0].source_url,'https://remote.example/@bob/701');
+});
+
+test('Mastodon relationship visibility distinguishes hidden, denied and an unknown empty list',async()=>{
+  const read=(accountValue,pageValue)=>readMastodonAccountRelationships({
+    profile_url:'https://social.example/@alice',relationship:'followers',
+  },async request=>{
+    if(request.pathname==='/api/v1/accounts/lookup')return accountValue;
+    if(pageValue instanceof Error)throw pageValue;
+    return pageValue;
+  });
+  const hidden=await read({...account,hide_collections:true},[]);
+  assert.equal(hidden.status,'hidden');
+  assert.equal(hidden.relationship_visibility,'hidden');
+  assert.equal(hidden.pagination_status,'not_requested');
+  const denied=await read({...account,hide_collections:null},
+    new ReaderError('upstream_denied','fixture',403));
+  assert.equal(denied.status,'denied');
+  assert.equal(denied.relationship_visibility,'denied');
+  assert.equal(denied.denial.upstream_status,403);
+  const unknown=await read({...account,hide_collections:null},{data:[],link:null});
+  assert.equal(unknown.status,'empty_visibility_unknown');
+  assert.equal(unknown.relationship_visibility,'unknown');
+  const visible=await read({...account,hide_collections:false},{data:[],link:null});
+  assert.equal(visible.status,'empty');
+  assert.equal(visible.relationship_visibility,'visible');
+});
+
+test('Mastodon relationship pagination accepts only an exact same-origin Link continuation',async()=>{
+  const path='/api/v1/accounts/55/followers';
+  const targets=[
+    'https://elsewhere.example'+path+'?limit=2&max_id=97',
+    'https://social.example/api/v1/accounts/56/followers?limit=2&max_id=97',
+    'https://social.example/api/v1/accounts/55/following?limit=2&max_id=97',
+    'https://social.example'+path+'?limit=3&max_id=97',
+    'https://social.example'+path+'?limit=2&max_id=97&extra=1',
+    'https://social.example'+path+'?limit=2&max_id=97&max_id=96',
+    'https://social.example'+path+'?limit=2&max_id=98',
+    'https://social.example:8443'+path+'?limit=2&max_id=97',
+  ];
+  for(const target of targets){
+    const result=await readMastodonAccountRelationships({
+      profile_url:'https://social.example/@alice',relationship:'followers',limit:2,cursor:'98',
+    },async request=>{
+      if(request.pathname==='/api/v1/accounts/lookup')return {...account,hide_collections:false};
+      return {data:[relationshipAccount('97','bob','https://social.example/@bob')],
+        link:'<'+target+'>; rel="next"'};
+    });
+    assert.equal(result.pagination_status,'invalid',target);
+    assert.equal(result.status,'partial',target);
+    assert.equal('next_cursor' in result,false,target);
+  }
+});
+
+test('Mastodon relationship inputs reject unsafe selectors, relations and cursors before requests',async()=>{
+  let calls=0;
+  for(const args of [
+    {profile_url:'https://social.example/@alice?tab=posts',relationship:'followers'},
+    {profile_url:'https://127.0.0.1/@alice',relationship:'followers'},
+    {profile_url:'https://social.example/@alice',relationship:'blocks'},
+    {instance_url:'https://social.example',acct:'alice',relationship:'followers',cursor:'https://elsewhere.example'},
+    {instance_url:'https://social.example/path',acct:'alice',relationship:'following'},
+    {instance_url:'https://social.example',acct:'../alice',relationship:'followers'},
+  ]){
+    await assert.rejects(readMastodonAccountRelationships(args,async()=>{calls++;assert.fail('Unexpected request');}));
+  }
+  assert.equal(calls,0);
 });
 
 test('Mastodon account feed resolves one exact profile and returns only attributed public posts',async()=>{

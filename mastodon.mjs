@@ -198,6 +198,7 @@ export async function readMastodonStatus({url,limit=10},fetch=getJson){
 const accountIdPattern=/^[A-Za-z0-9_-]{1,100}$/;
 const accountNamePattern=/^[A-Za-z0-9_][A-Za-z0-9._-]{0,252}$/;
 const invalidAccount=()=>new ReaderError('invalid_input','Use a canonical profile URL or a Mastodon instance and account, with a limit from 1 to 10, an optional local status cursor, and a boolean reply filter.');
+const invalidRelationships=()=>new ReaderError('invalid_input','Use a canonical profile URL or a Mastodon instance and account, followers or following, a limit from 1 to 10, and an optional local relationship cursor.');
 
 function accountKey(value){
   if(typeof value!=='string'||!value||value.length>253)return null;
@@ -210,23 +211,23 @@ function accountKey(value){
   return {name:name.toLowerCase(),domain:ascii};
 }
 
-function accountInput(args){
+function accountInput(args,invalid=invalidAccount){
   const hasProfile=typeof args?.profile_url==='string';
   const hasInstance=typeof args?.instance_url==='string';
   const hasAcct=typeof args?.acct==='string';
-  if(hasProfile&&(hasInstance||hasAcct))throw invalidAccount();
+  if(hasProfile&&(hasInstance||hasAcct))throw invalid();
   if(hasProfile){
-    if(args.profile_url.includes('#'))throw invalidAccount();
+    if(args.profile_url.includes('#'))throw invalid();
     const instance=publicUrl(args.profile_url);
     const profile=canonicalAccountUrl(instance.href);
-    if(!profile||profile.key.domain!==null)throw invalidAccount();
+    if(!profile||profile.key.domain!==null)throw invalid();
     return {instance,key:profile.key};
   }
-  if(!hasInstance||!hasAcct||args.instance_url.includes('#'))throw invalidAccount();
+  if(!hasInstance||!hasAcct||args.instance_url.includes('#'))throw invalid();
   const instance=publicUrl(args.instance_url);
-  if(instance.pathname!=='/'||instance.search)throw invalidAccount();
+  if(instance.pathname!=='/'||instance.search)throw invalid();
   const key=accountKey(args.acct);
-  if(!key)throw invalidAccount();
+  if(!key)throw invalid();
   return {instance,key};
 }
 
@@ -245,6 +246,22 @@ function canonicalAccountUrl(value){
 function requestJsonWithLink(url,fetch,signal){
   const get=()=>fetch(url,{signal,withLink:true});
   return fetch===getJson?requests(signal,get):get();
+}
+
+async function resolveHomeAccount(input,fetch,signal){
+  const instance=input.instance;
+  const lookupUrl=new URL('/api/v1/accounts/lookup',instance);
+  lookupUrl.searchParams.set('acct',input.key.domain?input.key.name+'@'+input.key.domain:input.key.name);
+  const account=await requestJson(lookupUrl,fetch,signal);
+  const actual=accountKey(account?.acct);
+  if(typeof account?.id!=='string'||!accountIdPattern.test(account.id)||!actual)throw malformed();
+  if(actual.domain!==null)throw new ReaderError('unsupported_record','Use the Mastodon account\'s own instance and canonical profile URL.');
+  const profile=canonicalAccountUrl(account.url);
+  if(!profile||profile.origin!==instance.origin||profile.key.domain!==null||
+     profile.key.name!==input.key.name||actual.name!==input.key.name){
+    throw new ReaderError('identity_mismatch','Mastodon returned a different account identity.');
+  }
+  return {instance,account,profile};
 }
 
 function splitLinkHeader(value,delimiter=','){
@@ -304,7 +321,7 @@ function parseLinkEntry(value){
   return {target,isNext:relationValue?.split(/\s+/).some(value=>value.toLowerCase()==='next')??false};
 }
 
-function accountPagination(link,instance,timelinePath,currentCursor){
+function accountPagePagination(link,instance,path,currentCursor,cursorPattern,limit){
   if(link===null)return {status:'complete'};
   if(typeof link!=='string'||!link.trim()||link.length>16_384)return {status:'unknown'};
   const values=splitLinkHeader(link);
@@ -316,23 +333,46 @@ function accountPagination(link,instance,timelinePath,currentCursor){
   if(next.length!==1)return {status:'invalid'};
   let url;
   try{url=publicUrl(next[0].target);}catch{return {status:'invalid'};}
-  if(next[0].target.includes('#')||url.origin!==instance.origin||url.pathname!==timelinePath){
+  if(next[0].target.includes('#')||url.origin!==instance.origin||url.pathname!==path){
     return {status:'invalid'};
   }
   const cursors=url.searchParams.getAll('max_id');
-  if(cursors.length!==1||!statusIdPattern.test(cursors[0])||cursors[0]===currentCursor){
+  if(cursors.length!==1||!cursorPattern.test(cursors[0])||cursors[0]===currentCursor){
+    return {status:'invalid'};
+  }
+  if(limit!==undefined&&(Array.from(url.searchParams).length!==2||
+    url.searchParams.getAll('limit').length!==1||url.searchParams.get('limit')!==String(limit))){
     return {status:'invalid'};
   }
   return {status:'available',nextCursor:cursors[0]};
 }
 
-function accountTimelinePage(value){
+function linkedAccountPage(value){
   if(Array.isArray(value))return {rows:value,linkKnown:false,link:null};
   if(value&&typeof value==='object'&&!Array.isArray(value)&&Array.isArray(value.data)&&
      (value.link===null||typeof value.link==='string')){
     return {rows:value.data,linkKnown:true,link:value.link};
   }
   return null;
+}
+
+function normalizeRelationshipAccount(raw,instance){
+  if(!raw||typeof raw!=='object'||Array.isArray(raw)||
+     typeof raw.id!=='string'||!accountIdPattern.test(raw.id))return {kind:'invalid'};
+  const actual=accountKey(raw.acct);
+  if(!actual)return {kind:'invalid'};
+  const profile=canonicalAccountUrl(raw.url);
+  const profileHost=profile?new URL(profile.href).hostname.toLowerCase():null;
+  if(!profile||profile.key.name!==actual.name||
+     (actual.domain===null?profile.origin!==instance.origin:profileHost!==actual.domain)){
+    return {kind:'unusable_profile'};
+  }
+  return {kind:'ok',account:{
+    acct:raw.acct,
+    account_id:{instance_url:instance.origin,id:raw.id},
+    profile_url:profile.href,
+    feed_selector:{profile_url:profile.href},
+  }};
 }
 
 /** Read one bounded page of public posts from a verified account's home instance. */
@@ -344,29 +384,18 @@ export async function readMastodonAccountFeed(args,fetch=getJson){
      (cursor!==null&&(typeof cursor!=='string'||!statusIdPattern.test(cursor)))||
      typeof excludeReplies!=='boolean')throw invalidAccount();
   const input=accountInput(args);
-  const instance=input.instance;
   const signal=AbortSignal.timeout(15_000);
-  const lookupUrl=new URL('/api/v1/accounts/lookup',instance);
-  lookupUrl.searchParams.set('acct',input.key.domain?input.key.name+'@'+input.key.domain:input.key.name);
-  const account=await requestJson(lookupUrl,fetch,signal);
-  const actual=accountKey(account?.acct);
-  if(typeof account?.id!=='string'||!accountIdPattern.test(account.id)||!actual)throw malformed();
-  if(actual.domain!==null)throw new ReaderError('unsupported_record','Use the Mastodon account\'s own instance and canonical profile URL.');
-  const profile=canonicalAccountUrl(account.url);
-  if(!profile||profile.origin!==instance.origin||profile.key.domain!==null||
-     profile.key.name!==input.key.name||actual.name!==input.key.name){
-    throw new ReaderError('identity_mismatch','Mastodon returned a different account identity.');
-  }
+  const {instance,account,profile}=await resolveHomeAccount(input,fetch,signal);
 
   const timelineUrl=new URL(`/api/v1/accounts/${encodeURIComponent(account.id)}/statuses`,instance);
   timelineUrl.search=new URLSearchParams({limit:String(limit),exclude_reblogs:'true'}).toString();
   if(cursor!==null)timelineUrl.searchParams.set('max_id',cursor);
   if(excludeReplies)timelineUrl.searchParams.set('exclude_replies','true');
-  const page=accountTimelinePage(await requestJsonWithLink(timelineUrl,fetch,signal));
+  const page=linkedAccountPage(await requestJsonWithLink(timelineUrl,fetch,signal));
   if(!page||page.rows.length>limit)throw malformed();
   const {rows}=page;
   const pagination=page.linkKnown?
-    accountPagination(page.link,instance,timelineUrl.pathname,cursor):{status:'unknown'};
+    accountPagePagination(page.link,instance,timelineUrl.pathname,cursor,statusIdPattern):{status:'unknown'};
 
   const posts=[],seen=new Set(),excluded={non_public:0,reblogs:0,replies:0,invalid:0,duplicates:0};
   for(const raw of rows){
@@ -401,6 +430,79 @@ export async function readMastodonAccountFeed(args,fetch=getJson){
   };
 }
 
+
+/** Read one public page of followers or following from the account's home instance. */
+export async function readMastodonAccountRelationships(args,fetch=getJson){
+  const limit=args?.limit??5;
+  const cursor=args?.cursor??null;
+  const relationship=args?.relationship;
+  if(!Number.isInteger(limit)||limit<1||limit>10||
+     (cursor!==null&&(typeof cursor!=='string'||!accountIdPattern.test(cursor)))||
+     !['followers','following'].includes(relationship))throw invalidRelationships();
+  const input=accountInput(args,invalidRelationships);
+  const signal=AbortSignal.timeout(15_000);
+  const {instance,account,profile}=await resolveHomeAccount(input,fetch,signal);
+  const base={
+    platform:'mastodon',source_url:profile.href,retrieved_at:new Date().toISOString(),
+    relationship,coverage:'one_home_instance_relationship_page',
+    federated_coverage:'home_instance_known_accounts_only',
+    home_account:{acct:account.acct,profile_url:profile.href},
+    home_account_id:{instance_url:instance.origin,id:account.id},
+    identity_scope:'Account IDs are local to instance_url. Each feed_selector uses the account profile URL on its canonical home instance.',
+    limit,accounts:[],candidates_received:0,accounts_returned:0,omitted_count:0,
+    excluded:{invalid:0,unusable_profile:0,duplicates:0},
+    pagination_status:'not_requested',
+  };
+  if(account.hide_collections===true){
+    return {...base,status:'hidden',relationship_visibility:'hidden'};
+  }
+  const visibility=account.hide_collections===false?'visible':'unknown';
+  const path='/api/v1/accounts/'+encodeURIComponent(account.id)+'/'+relationship;
+  const requestUrl=new URL(path,instance);
+  requestUrl.searchParams.set('limit',String(limit));
+  if(cursor!==null)requestUrl.searchParams.set('max_id',cursor);
+  let pageValue;
+  try{
+    pageValue=await requestJsonWithLink(requestUrl,fetch,signal);
+  }catch(error){
+    if(error instanceof ReaderError&&error.kind==='upstream_denied'){
+      return {...base,status:'denied',relationship_visibility:'denied',
+        denial:{kind:'upstream_denied',...(error.upstreamStatus?{upstream_status:error.upstreamStatus}:{})}};
+    }
+    throw error;
+  }
+  const page=linkedAccountPage(pageValue);
+  if(!page||page.rows.length>limit)throw malformed();
+  const pagination=page.linkKnown?
+    accountPagePagination(page.link,instance,path,cursor,accountIdPattern,limit):{status:'unknown'};
+  const accounts=[],seen=new Set();
+  const excluded={invalid:0,unusable_profile:0,duplicates:0};
+  for(const raw of page.rows){
+    const normalized=normalizeRelationshipAccount(raw,instance);
+    if(normalized.kind!=='ok'){
+      excluded[normalized.kind]++;
+      continue;
+    }
+    if(seen.has(normalized.account.account_id.id)){
+      excluded.duplicates++;
+      continue;
+    }
+    seen.add(normalized.account.account_id.id);
+    accounts.push(normalized.account);
+  }
+  const omitted_count=Object.values(excluded).reduce((sum,count)=>sum+count,0);
+  const relationshipVisibility=accounts.length?'visible':visibility;
+  const incomplete=Boolean(omitted_count)||pagination.status==='invalid'||pagination.status==='unknown';
+  const status=incomplete&&accounts.length?'partial':accounts.length?'ok':
+    omitted_count||pagination.status==='invalid'?'partial':relationshipVisibility==='unknown'?'empty_visibility_unknown':'empty';
+  return {
+    ...base,status,relationship_visibility:relationshipVisibility,
+    candidates_received:page.rows.length,accounts_returned:accounts.length,
+    omitted_count,excluded,accounts,limit_reached:page.rows.length===limit,
+    sort:'provider_relationship_order',pagination_status:pagination.status,
+    ...(pagination.nextCursor?{next_cursor:pagination.nextCursor}:{}),
+  };
+}
 
 function safeTagPage(value){
   try{return publicUrl(value).href;}catch{return null;}
