@@ -9,7 +9,7 @@ import { discoverFeeds } from './feed-discovery.mjs';
 import { maxWebVttOffset, readWebVtt } from './webvtt.mjs';
 import { transcribeLocalAudio } from './local-asr.mjs';
 import { transcribeAuthorizedPublicAudio } from './public-audio.mjs';
-import { searchXRecentPostLinks } from './x-search.mjs';
+import { readXPublicAccountPage, searchXRecentPostLinks, xAccountCursor } from './x-search.mjs';
 import { readBilibiliAuthorizedArchive } from './bilibili-open.mjs';
 import { getYouTubeVideo, searchYouTube } from './youtube.mjs';
 import { maxTrackOffset, readYouTubeAuthorizedCaptions, youtubeCaptionId } from './youtube-authorized-captions.mjs';
@@ -93,6 +93,12 @@ const definitions = {
   search_x_recent_post_links: {
     description:'Find post IDs and links from one page of the X API’s last seven days. Requires an app-only bearer token authorized for this use. The API may charge for the read. Returns links for opening on X.',
     schema:z.strictObject({query:communityQuery}),run:searchXRecentPostLinks,
+  },
+  read_x_public_account_page: {
+    description:'Read one metered X API page of public account follows, followers, or original post IDs. Enable only with an approved X project. Requires an exact account ID and returns links, not post text. Continue with next_cursor and the same inputs.',
+    schema:z.strictObject({account_id:z.string().regex(/^[1-9][0-9]{0,18}$/),view:z.enum(['following','followers','posts']),
+      limit:z.number().int().min(5).max(20).default(5),cursor:z.string().regex(xAccountCursor).optional()}),
+    run:readXPublicAccountPage,
   },
   list_v2ex_topics: {
     description:'List a bounded sample of the V2EX hot or latest topic feed from its anonymous JSON API.',
