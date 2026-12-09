@@ -47,6 +47,8 @@ The optional tool checks the exact account ID and public profile state before re
 
 One call makes one metered user lookup and at most one metered page of 5–20 requested resources. The page size limits an individual call. Configure the spending limit in X's Developer Console to bound aggregate cost. For example, at the documented rates of $0.010 per user lookup and follow resource, a full 20-result following call would cost $0.21 before any applicable pricing changes or X deduplication. No retries or automatic pagination are used. Continue manually with the returned cursor and the same inputs.
 
+Approval for recent search does not establish approval for follower lists or user timelines. Confirm the specific endpoints and recipient model before enabling this reader. X's ordinary redistribution terms restrict third-party sharing of X content to IDs. Keep the current metadata in the approved client and get permission before distributing publication times or other returned metadata outside it.
+
 Use the IDs and links only within your approved project, account-visibility rules, applicable X sharing limits and the MCP client's applicable data-handling terms. The draft was tested without credentials. Authorization, billing and live API coverage remain unverified. [Following](https://docs.x.com/x-api/users/get-following) · [Followers](https://docs.x.com/x-api/users/get-followers) · [Posts](https://docs.x.com/x-api/users/get-posts) · [Pricing](https://docs.x.com/x-api/getting-started/pricing) · [Developer Policy](https://docs.x.com/developer-terms/policy)
 
 ## Publisher articles

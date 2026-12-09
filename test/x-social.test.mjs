@@ -42,6 +42,21 @@ test('X graph bounds the authorized read, omits protected rows and preserves the
   }),{kind:'invalid_cursor'});
 });
 
+test('X followers query returns the inbound relation without fetching extra pages',async()=>{
+  let reads=0;
+  const result=await x.readXPublicAccountPage({...args,view:'followers'},{...config,getPage:async url=>{
+    reads++;
+    if(url.pathname.endsWith('/123'))return identity;
+    assert.equal(url.pathname,'/2/users/123/followers');
+    assert.equal(url.searchParams.get('max_results'),'5');
+    return {meta:{result_count:1},data:[{id:'234',protected:false}]};
+  }});
+  assert.equal(reads,2);
+  assert.equal(result.relationship_type,'followed_by');
+  assert.equal(result.status,'ok');
+  assert.deepEqual(result.items,[{account_id:'234',source_url:'https://x.com/i/user/234'}]);
+});
+
 test('X timelines verify identity and omit content for protected or withheld rows',async()=>{
   const posts={...args,view:'posts'};
   await assert.rejects(x.readXPublicAccountPage(posts,{...config,getPage:async()=>({
