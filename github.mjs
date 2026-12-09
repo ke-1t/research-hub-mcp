@@ -522,7 +522,8 @@ function eventReference(event,repository) {
     const pullApi=repository.identity.apiUrl+'/pulls/'+number;
     const sourceUrl='https://github.com/'+repository.identity.repository+'/'+(isPullRequest?'pull':'issues')+'/'+number;
     if(isPullRequest) {
-      if(!githubUrlEquals(value.html_url,sourceUrl)||
+      const checkEventHtmlUrl=!pullEvent||value.html_url!==undefined;
+      if((checkEventHtmlUrl&&!githubUrlEquals(value.html_url,sourceUrl))||
          !githubUrlEquals(value.url,pullEvent?pullApi:issueApi)||
          (value.issue_url!==undefined&&!githubUrlEquals(value.issue_url,issueApi))||
          (value.pull_request?.url!==undefined&&!githubUrlEquals(value.pull_request.url,pullApi))||

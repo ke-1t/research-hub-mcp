@@ -454,6 +454,10 @@ export async function readMastodonAccountRelationships(args,fetch=getJson){
     excluded:{invalid:0,unusable_profile:0,duplicates:0},
     pagination_status:'not_requested',
   };
+  if(account.suspended===true){
+    return {...base,status:'denied',relationship_visibility:'denied',
+      denial:{kind:'upstream_denied',reason:'suspended'}};
+  }
   if(account.hide_collections===true){
     return {...base,status:'hidden',relationship_visibility:'hidden'};
   }

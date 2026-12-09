@@ -117,6 +117,25 @@ test('Mastodon relationship visibility distinguishes hidden, denied and an unkno
   assert.equal(visible.relationship_visibility,'visible');
 });
 
+test('Mastodon suspended accounts deny relationship access before requesting a page',async()=>{
+  for(const hideCollections of [false,true]){
+    const calls=[];
+    const result=await readMastodonAccountRelationships({
+      profile_url:'https://social.example/@alice',relationship:'followers',
+    },async request=>{
+      calls.push(request.pathname);
+      if(request.pathname==='/api/v1/accounts/lookup')
+        return {...account,suspended:true,hide_collections:hideCollections};
+      return {data:[],link:null};
+    });
+    assert.equal(result.status,'denied');
+    assert.equal(result.relationship_visibility,'denied');
+    assert.deepEqual(result.denial,{kind:'upstream_denied',reason:'suspended'});
+    assert.equal(result.pagination_status,'not_requested');
+    assert.deepEqual(calls,['/api/v1/accounts/lookup']);
+  }
+});
+
 test('Mastodon relationship pagination accepts only an exact same-origin Link continuation',async()=>{
   const path='/api/v1/accounts/55/followers';
   const targets=[
