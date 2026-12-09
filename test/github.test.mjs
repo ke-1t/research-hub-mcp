@@ -502,10 +502,11 @@ test('omits GitHub public events when repository or linked issue IDs disagree',a
  assert.deepEqual(result.events.items,[]);
 });
 
-test('omits a GitHub pull request event when the checked public issue ID differs',async()=>{
+test('omits a GitHub pull request event when the checked public PR ID differs',async()=>{
  const profile={id:583231,login:'octocat',type:'User',url:'https://api.github.com/users/octocat',html_url:'https://github.com/octocat'};
  const actor={id:profile.id,login:profile.login};
- const pr=fixture(43,{kind:'pull_request'});
+ const pr={id:9343,number:43,url:apiRepository+'/pulls/43',issue_url:apiRepository+'/issues/43',
+  html_url:'https://github.com/nodejs/node/pull/43'};
  const repo={id:repoMetadata.id,name:repository,url:apiRepository};
  const event={id:'51',type:'PullRequestEvent',actor,repo,payload:{action:'opened',pull_request:pr},public:true,
    created_at:'2026-12-09T12:00:00Z'};
@@ -514,12 +515,62 @@ test('omits a GitHub pull request event when the checked public issue ID differs
   if(url.pathname==='/users/octocat/followers'||url.pathname==='/users/octocat/following')return {data:[],link:null};
   if(url.pathname==='/users/octocat/events/public')return {data:[event],link:null};
   if(url.pathname==='/repositories/'+repo.id)return repoMetadata;
-  if(url.href===apiRepository+'/issues/43')return {...pr,id:pr.id+1};
+  if(url.href===pr.url)return {...pr,id:pr.id+1};
   assert.fail('Unexpected GitHub request: '+url.href);
  });
  assert.equal(result.events.status,'partial');
  assert.equal(result.events.items.length,0);
  assert.equal(result.events.omitted.identity_mismatch,1);
+});
+
+test('keeps PR and issue ID namespaces distinct for events with the same PR number',async()=>{
+ const profile={id:583231,login:'octocat',type:'User',url:'https://api.github.com/users/octocat',html_url:'https://github.com/octocat'};
+ const repo={id:repoMetadata.id,name:repository,url:apiRepository};
+ const issue=fixture(43,{kind:'pull_request'});
+ const pull={id:9343,number:43,html_url:issue.html_url,url:apiRepository+'/pulls/43',issue_url:issue.url};
+ const event=(id,type,payload)=>({id,type,actor:{id:profile.id,login:profile.login},repo,payload,
+  public:true,created_at:'2026-12-09T12:00:00Z'});
+ const requests=[];
+ const result=await readGithubUserActivity({username:'octocat',limit:3},async url=>{
+  requests.push(url.href);
+  if(url.pathname==='/users/octocat')return profile;
+  if(url.pathname==='/users/octocat/followers'||url.pathname==='/users/octocat/following')return {data:[],link:null};
+  if(url.pathname==='/users/octocat/events/public')return {link:null,data:[
+    event('91','PullRequestReviewEvent',{pull_request:pull}),
+    event('92','IssueCommentEvent',{issue}),
+    event('93','PullRequestEvent',{pull_request:{...pull,id:5555}}),
+  ]};
+  if(url.pathname==='/repositories/'+repo.id)return repoMetadata;
+  if(url.href===pull.url)return pull;
+  if(url.href===issue.url)return issue;
+  assert.fail('Unexpected GitHub request: '+url.href);
+ });
+ assert.deepEqual(result.events.items.map(item=>[item.id,item.reference.id,item.reference.id_kind]),[
+  ['91',pull.id,'pull_request'],['92',issue.id,'issue'],
+ ]);
+ assert.equal(result.events.omitted.identity_mismatch,1);
+ assert.ok(requests.includes(pull.url)&&requests.includes(issue.url));
+});
+
+test('checks each event name against the resolved repository ID in both event orders',async()=>{
+ const profile={id:583231,login:'octocat',type:'User',url:'https://api.github.com/users/octocat',html_url:'https://github.com/octocat'};
+ const event=(id,name)=>({id,type:'PushEvent',actor:{id:profile.id,login:profile.login},payload:{},public:true,
+  repo:{id:repoMetadata.id,name,url:'https://api.github.com/repos/'+name},created_at:'2026-12-09T12:00:00Z'});
+ const stale=event('491','nodejs/old-node');
+ const current=event('492',repository);
+ for(const events of [[stale,current],[current,stale]]){
+  let repoReads=0;
+  const result=await readGithubUserActivity({username:'octocat',limit:2},async url=>{
+   if(url.pathname==='/users/octocat')return profile;
+   if(url.pathname==='/users/octocat/followers'||url.pathname==='/users/octocat/following')return {data:[],link:null};
+   if(url.pathname==='/users/octocat/events/public')return {data:events,link:null};
+   if(url.pathname==='/repositories/'+repoMetadata.id){repoReads++;return repoMetadata;}
+   assert.fail('Unexpected GitHub request: '+url.href);
+  });
+  assert.equal(repoReads,1);
+  assert.deepEqual(result.events.items.map(item=>item.id),['492']);
+  assert.equal(result.events.omitted.identity_mismatch,1);
+ }
 });
 
 test('rejects a mismatched GitHub user identity and bounds activity pages',async()=>{

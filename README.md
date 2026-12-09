@@ -140,9 +140,11 @@ The examples below are input arguments only; they do not promise a hit or a succ
 ### Follow a public Bluesky research lead
 
 1. For an exact handle or DID, call `list_bluesky_account_relationships` with `direction: "following"` and a limit up to 20. Use the resolved subject DID to cite the starting account.
-2. Select up to five accounts from that page using a stated research criterion. Call `read_bluesky_author_feed` with each selected DID and `limit: 3`. State when AppView returns fewer than three eligible posts.
-3. Use `read_bluesky_post` for exact replies, `read_bluesky_quotes` for quote posts, or `list_bluesky_repost_accounts` for reposts. Cite the account or post ID and name the observed relationship.
+2. Select up to five accounts from that page using a stated research criterion. Call `read_bluesky_author_feed` with each selected DID and `limit: 3`. When a page has fewer than three eligible posts, continue only within the call budget using that DID's next cursor. Record any remaining gap and retain the exact post IDs.
+3. Use `read_bluesky_post` for the exact post and replies. For the post alone, pass `limit: 0, depth: 1`. Use `read_bluesky_quotes` for quote posts, or `list_bluesky_repost_accounts` for reposts. Cite the account or post ID and name the observed relationship.
 4. Verify a linked publisher page or paper ID with its reader, or a repository or issue through the official project. Keep link verification, research relevance and account identity separate. Stop at one follow hop and report incomplete pages.
+
+For common follows, compare two bounded first pages by DID and cite both observations. Search for topical statements within the original posts you actually retrieved. For a later check, use the same account, filters and page bounds and compare the observed post IDs. Describe new IDs as newly observed and record gaps when the source page changes.
 
 ### Scholarly metadata: editorial status and citations
 

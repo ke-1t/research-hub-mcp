@@ -76,6 +76,22 @@ test('Mastodon relationships return scoped IDs and feed selectors accepted by th
   assert.equal(feed.posts[0].source_url,'https://remote.example/@bob/701');
 });
 
+test('keeps split-domain remote relationship evidence without claiming a verified feed selector',async()=>{
+ let calls=0;
+ const result=await readMastodonAccountRelationships({
+  profile_url:'https://social.example/@alice',relationship:'following',limit:2,
+ },async url=>{
+  calls++;
+  if(url.pathname==='/api/v1/accounts/lookup')return account;
+  return {data:[relationshipAccount('76','bob@remote.example','https://social.remote.example/@bob')],link:null};
+ });
+ assert.equal(calls,2);
+ assert.deepEqual(result.accounts,[{
+  acct:'bob@remote.example',account_id:{instance_url:'https://social.example',id:'76'},
+  profile_url:'https://social.remote.example/@bob',profile_identity:'unverified_split_domain',feed_selector:null,
+ }]);
+});
+
 test('Mastodon relationship visibility distinguishes hidden, denied and an unknown empty list',async()=>{
   const read=(accountValue,pageValue)=>readMastodonAccountRelationships({
     profile_url:'https://social.example/@alice',relationship:'followers',

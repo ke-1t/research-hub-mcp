@@ -523,7 +523,7 @@ function eventReference(event,repository) {
     const sourceUrl='https://github.com/'+repository.identity.repository+'/'+(isPullRequest?'pull':'issues')+'/'+number;
     if(isPullRequest) {
       if(!githubUrlEquals(value.html_url,sourceUrl)||
-         (value.url!==pullApi&&value.url!==issueApi)||
+         !githubUrlEquals(value.url,pullEvent?pullApi:issueApi)||
          (value.issue_url!==undefined&&!githubUrlEquals(value.issue_url,issueApi))||
          (value.pull_request?.url!==undefined&&!githubUrlEquals(value.pull_request.url,pullApi))||
          (value.repository_url!==undefined&&!githubUrlEquals(value.repository_url,repository.identity.apiUrl)))
@@ -533,7 +533,9 @@ function eventReference(event,repository) {
         !githubUrlEquals(value.repository_url,repository.identity.apiUrl)) {
       throw githubActivityIdentityMismatch();
     }
-    return {kind:isPullRequest?'pull_request':'issue',id:value.id,number,source_url:sourceUrl};
+    return {kind:isPullRequest?'pull_request':'issue',id:value.id,number,source_url:sourceUrl,
+      ...(isPullRequest?{id_kind:pullEvent?'pull_request':'issue'}:{}),
+    };
   }
   if(event.type==='ReleaseEvent') {
     const release=payload.release;
@@ -562,21 +564,24 @@ function eventCandidate(value,profile) {
     throw githubActivityIdentityMismatch();
   const reference=eventReference(value,repository);
   return {id,type:value.type,action:cleanText(value.payload?.action,80),occurred_at:value.created_at,
-    repository_id:repository.id,repository_name:repository.identity.repository,repository,reference};
+    repository,reference};
 }
 
-async function verifyActivityRepository(repository,signal,fetchJson) {
-  const data=await requestJson(new URL(api+'/repositories/'+repository.id),signal,fetchJson);
+async function verifyActivityRepository(id,signal,fetchJson) {
+  const data=await requestJson(new URL(api+'/repositories/'+id),signal,fetchJson);
   if(!data||!Number.isSafeInteger(data.id)||typeof data.full_name!=='string'||
      typeof data.private!=='boolean'||typeof data.url!=='string'||typeof data.html_url!=='string')
     throw githubActivityMalformed();
-  if(data.id!==repository.id||data.full_name.toLowerCase()!==repository.identity.repository.toLowerCase()||
-     !githubUrlEquals(data.url,repository.identity.apiUrl)||
-     !githubUrlEquals(data.html_url,'https://github.com/'+data.full_name))
+  if(data.id!==id)throw githubActivityIdentityMismatch();
+  let identity;
+  try { identity=repositoryIdentity(data.full_name); }
+  catch { throw githubActivityMalformed(); }
+  if(!githubUrlEquals(data.url,identity.apiUrl)||
+     !githubUrlEquals(data.html_url,'https://github.com/'+identity.repository))
     throw githubActivityIdentityMismatch();
   if(data.private||data.visibility&&data.visibility!=='public')
     throw new ReaderError('upstream_denied','The event repository is not public.');
-  return {...repository,identity:{...repository.identity,repository:data.full_name,apiUrl:data.url}};
+  return {id,identity};
 }
 
 async function verifyActivityReference(reference,repository,signal,fetchJson) {
@@ -586,6 +591,15 @@ async function verifyActivityReference(reference,repository,signal,fetchJson) {
     if(!release||release.id!==reference.id||release.tag_name!==reference.tag||
        !githubUrlEquals(release.url,url.href)||
        !releaseHtmlMatches(release.html_url,repository.identity,reference.tag)||release.draft===true)
+      throw githubActivityIdentityMismatch();
+    return;
+  }
+  if(reference.id_kind==='pull_request') {
+    const url=new URL(repository.identity.apiUrl+'/pulls/'+reference.number);
+    const pull=await requestJson(url,signal,fetchJson);
+    if(!pull||pull.id!==reference.id||pull.number!==reference.number||
+       !githubUrlEquals(pull.url,url.href)||!githubUrlEquals(pull.html_url,reference.source_url)||
+       !githubUrlEquals(pull.issue_url,repository.identity.apiUrl+'/issues/'+reference.number))
       throw githubActivityIdentityMismatch();
     return;
   }
@@ -655,27 +669,33 @@ async function githubEventsPage(username,profile,{page,limit,signal,fetchJson}) 
   }
   const repositories=new Map();
   for(const candidate of candidates) {
-    if(repositories.has(candidate.repository_id))continue;
+    const id=candidate.repository.id;
+    if(repositories.has(id))continue;
     try {
-      repositories.set(candidate.repository_id,{repository:await verifyActivityRepository(candidate.repository,signal,fetchJson)});
+      repositories.set(id,{repository:await verifyActivityRepository(id,signal,fetchJson)});
     } catch(error) {
       if(!(error instanceof ReaderError))throw error;
-      repositories.set(candidate.repository_id,{error});
+      repositories.set(id,{error});
     }
   }
   const checkedReferences=new Map();
   const items=[];
   for(const candidate of candidates) {
-    const repositoryCheck=repositories.get(candidate.repository_id);
+    const repositoryCheck=repositories.get(candidate.repository.id);
     if(repositoryCheck?.error) {
       if(repositoryCheck.error.kind==='identity_mismatch')omitted.identity_mismatch++;
       else omitted.verification++;
       continue;
     }
     const repository=repositoryCheck.repository;
+    if(!githubUrlEquals(candidate.repository.identity.repository,repository.identity.repository)||
+       !githubUrlEquals(candidate.repository.identity.apiUrl,repository.identity.apiUrl)) {
+      omitted.identity_mismatch++;
+      continue;
+    }
     if(candidate.reference) {
       const reference=candidate.reference;
-      const key=[reference.kind,repository.id,reference.id,reference.number??reference.tag??''].join(':');
+      const key=[reference.kind,reference.id_kind,repository.id,reference.id,reference.number??reference.tag??''].join(':');
       if(!checkedReferences.has(key)) {
         try {
           await verifyActivityReference(reference,repository,signal,fetchJson);

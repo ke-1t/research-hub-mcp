@@ -362,16 +362,17 @@ function normalizeRelationshipAccount(raw,instance){
   const actual=accountKey(raw.acct);
   if(!actual)return {kind:'invalid'};
   const profile=canonicalAccountUrl(raw.url);
-  const profileHost=profile?new URL(profile.href).hostname.toLowerCase():null;
-  if(!profile||profile.key.name!==actual.name||
-     (actual.domain===null?profile.origin!==instance.origin:profileHost!==actual.domain)){
+  if(!profile||profile.key.name!==actual.name||profile.key.domain!==null||
+     (actual.domain===null&&profile.origin!==instance.origin)){
     return {kind:'unusable_profile'};
   }
+  const splitDomain=actual.domain!==null&&new URL(profile.href).hostname.toLowerCase()!==actual.domain;
   return {kind:'ok',account:{
     acct:raw.acct,
     account_id:{instance_url:instance.origin,id:raw.id},
     profile_url:profile.href,
-    feed_selector:{profile_url:profile.href},
+    ...(splitDomain?{profile_identity:'unverified_split_domain',feed_selector:null}:
+      {feed_selector:{profile_url:profile.href}}),
   }};
 }
 
@@ -448,7 +449,7 @@ export async function readMastodonAccountRelationships(args,fetch=getJson){
     federated_coverage:'home_instance_known_accounts_only',
     home_account:{acct:account.acct,profile_url:profile.href},
     home_account_id:{instance_url:instance.origin,id:account.id},
-    identity_scope:'Account IDs are local to instance_url. Each feed_selector uses the account profile URL on its canonical home instance.',
+    identity_scope:'Account IDs are local to instance_url. Feed selectors use the reported profile URL. Split domains need separate identity verification.',
     limit,accounts:[],candidates_received:0,accounts_returned:0,omitted_count:0,
     excluded:{invalid:0,unusable_profile:0,duplicates:0},
     pagination_status:'not_requested',
