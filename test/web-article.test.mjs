@@ -77,6 +77,33 @@ test('recognizes the self-canonical Node.js Learn main with its matching article
     {kind:'empty_upstream_content'});
 });
 
+test('matches visible inline code in Node.js Learn titles without rewriting output or tolerating mismatches', async () => {
+  const lesson = 'https://nodejs.org/learn/modules/code-heading';
+  const inlineTitle = 'Use `example.run()`';
+  const markup = 'Use <code>example.run()</code>';
+  const page = (title, heading) => source(`<head><meta property="og:type" content="website">
+    <meta property="og:title" content="${title} | Node.js Learn">
+    <link rel="canonical" href="${lesson}"></head>
+    <main><h1>${heading}</h1><p>Stable fixture paragraph.</p></main>`);
+
+  for (const title of [inlineTitle,'Use example.run()']) {
+    const result = await readWebArticle({url:lesson},async()=>page(title,markup));
+    assert.equal(result.title,title+' | Node.js Learn');
+    assert.equal(result.body,'Use example.run()\nStable fixture paragraph.');
+    assert.equal(result.source_url,lesson);
+  }
+  for (const [title,heading] of [
+    ['Use `example.stop()`',markup],
+    ['`Use example.run()`',markup],
+    [inlineTitle,'Use example.run()'],
+    [inlineTitle,'Use <code hidden>quiet()</code>example.run()'],
+    [inlineTitle,'Do not use <code>example.run()</code>'],
+  ]) {
+    await assert.rejects(readWebArticle({url:lesson},async()=>page(title,heading)),
+      {kind:'empty_upstream_content'});
+  }
+});
+
 test('keeps legitimate challenge-like headlines, separates table cells, and attributes each declared coauthor',async()=>{
   const html = `<head><title>Access Denied: A Retrospective</title>
     <meta name="author" content="Fixture One">

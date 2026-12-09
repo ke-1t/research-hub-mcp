@@ -29,10 +29,11 @@ function hidden(node) {
     (node.name==='details' && !Object.hasOwn(attrs,'open'));
 }
 
-function textOf(root) {
+function textOf(root, {quoteInlineCode = false} = {}) {
   const parts = [];
   for (const {node,closing} of visibleNodes(root,hidden)) {
     if (node.type==='text') parts.push(node.data);
+    else if (quoteInlineCode && node.name==='code') parts.push('`');
     else if (blocks.has(node.name)) parts.push('\n');
     else if (closing && (node.name==='td' || node.name==='th')) parts.push(' ');
   }
@@ -119,11 +120,15 @@ function identifiesNodeLearnLesson(requestedUrl,pageUrl,main,canonicalLinks,titl
     if (closing) continue;
     if (node.name==='h1') {
       if (heading!==null) return false;
-      heading=textOf(node);
+      heading=node;
     }
     if (node.name==='p' && !hasParagraph) hasParagraph=Boolean(textOf(node));
   }
-  return Boolean(heading && hasParagraph && title===heading+' | Node.js Learn');
+  if (!heading || !hasParagraph) return false;
+  const plainHeading = textOf(heading);
+  const suffix = ' | Node.js Learn';
+  return Boolean(plainHeading && (title===plainHeading+suffix ||
+    title===textOf(heading,{quoteInlineCode:true})+suffix));
 }
 
 export async function readWebArticle({url,max_chars=6000}, fetchBytes, signal) {
