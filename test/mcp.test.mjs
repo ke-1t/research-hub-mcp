@@ -18,7 +18,8 @@ test('stdio registers all public tools with bounded schemas', async () => {
     assert.equal(client.getServerVersion().version,manifest.version);
     const {tools}=await client.listTools();
     assert.deepEqual(tools.map(tool=>tool.name).sort(),
-      ['discover_web_feeds','get_github_issue_metadata','get_github_tag_commit_lineage','get_package_metadata','get_paper','get_youtube_video','list_v2ex_topics','read_bilibili_authorized_archive','read_bluesky_author_feed','read_bluesky_post','read_bluesky_quotes','read_hacker_news','read_mastodon_account_feed','read_mastodon_status','read_mastodon_tag','read_paper','read_rss_feed','read_software_advisory','read_stack_exchange_question','read_v2ex_node_topics','read_v2ex_topic','read_web_article','read_webvtt_captions','read_wikidata_entity','read_wikimedia_commons_file','read_wikipedia_page','read_youtube_authorized_captions','search_bluesky_actors','search_bluesky_posts','search_earthquakes','search_github_issues','search_hacker_news','search_package_advisories','search_papers','search_research_organizations','search_stack_exchange_questions','search_v2ex_recent_topics','search_wikipedia','search_x_recent_post_links','search_youtube','transcribe_authorized_public_audio','transcribe_local_audio_sample']);
+      ['discover_web_feeds','get_github_issue_metadata','get_github_tag_commit_lineage','get_package_metadata','get_paper','get_youtube_video','list_bluesky_account_relationships','list_bluesky_repost_accounts','list_v2ex_topics','read_bilibili_authorized_archive','read_bluesky_author_feed','read_bluesky_post','read_bluesky_quotes','read_github_user_activity','read_hacker_news','read_hacker_news_user_submissions','read_mastodon_account_feed','read_mastodon_account_relationships','read_mastodon_status','read_mastodon_tag','read_paper','read_rss_feed','read_software_advisory','read_stack_exchange_question','read_v2ex_node_topics','read_v2ex_topic','read_web_article','read_webvtt_captions','read_wikidata_entity','read_wikimedia_commons_file','read_wikipedia_page','read_youtube_authorized_captions','search_bluesky_actors','search_bluesky_posts','search_earthquakes','search_github_issues','search_hacker_news','search_package_advisories','search_papers','search_research_organizations','search_stack_exchange_questions','search_v2ex_recent_topics','search_wikipedia','search_x_recent_post_links','search_youtube','transcribe_authorized_public_audio','transcribe_local_audio_sample']);
+    assert.match(tools.find(tool=>tool.name==='read_mastodon_account_relationships').description,/non-null feed_selector/);
     const expected={
       get_package_metadata:{required:['ecosystem','name','version'],properties:['ecosystem','include_artifact_metadata','include_npm_publication_time','name','verify_artifact_filename','version']},
       search_package_advisories:{required:['ecosystem','name','version'],properties:['ecosystem','name','page_token','version']},
@@ -27,11 +28,15 @@ test('stdio registers all public tools with bounded schemas', async () => {
       transcribe_local_audio_sample:{required:'file',properties:['file','language']},
       transcribe_authorized_public_audio:{required:['url','rights_holder_authorized'],properties:['language','rights_holder_authorized','url']},
       discover_web_feeds:{required:'url',properties:['url']},
+      list_bluesky_account_relationships:{required:['actor','direction'],properties:['actor','cursor','direction','limit'],limit:[1,20]},
+      list_bluesky_repost_accounts:{required:'post',properties:['cursor','limit','post'],limit:[1,20]},
       read_bluesky_author_feed:{required:'actor',properties:['actor','cursor','limit'],limit:[1,10]},
       search_bluesky_actors:{required:'query',properties:['limit','query'],limit:[1,10]},
       read_bluesky_quotes:{required:'post',properties:['cursor','limit','post','sort'],limit:[1,10]},
       read_bluesky_post:{required:'post',properties:['depth','limit','post'],limit:[0,20],depth:[1,3]},
       read_hacker_news:{required:'item',properties:['depth','item','limit'],limit:[0,20],depth:[1,3]},
+      read_github_user_activity:{required:'username',properties:['limit','page','username'],limit:[1,5],page:[1,60]},
+      read_hacker_news_user_submissions:{required:'user',properties:['limit','offset','user'],limit:[1,10],offset:[0,499]},
       read_youtube_authorized_captions:{required:'video',properties:['limit','offset','track_id','track_offset','track_revision','video'],limit:[1,10],offset:[0,50000]},
       read_webvtt_captions:{required:'url',properties:['limit','offset','track_revision','url'],limit:[1,10],offset:[0,50000]},
       search_bluesky_posts:{required:'query',properties:['limit','query'],limit:[1,10]},
@@ -41,6 +46,7 @@ test('stdio registers all public tools with bounded schemas', async () => {
       read_v2ex_topic:{required:'topic',properties:['limit','topic'],limit:[1,10]},
       read_mastodon_status:{required:'url',properties:['limit','url'],limit:[0,20]},
       read_mastodon_account_feed:{properties:['acct','cursor','exclude_replies','instance_url','limit','profile_url'],limit:[1,10]},
+      read_mastodon_account_relationships:{required:'relationship',properties:['acct','cursor','instance_url','limit','profile_url','relationship'],limit:[1,10]},
       read_mastodon_tag:{required:['instance_url','hashtag'],properties:['hashtag','instance_url','limit'],limit:[1,10]},
       read_rss_feed:{required:'url',properties:['limit','query','url'],limit:[1,10]},
       read_paper:{required:['id','section'],properties:['id','max_chars','section'],max_chars:[100,3500]},
@@ -82,6 +88,19 @@ test('stdio registers all public tools with bounded schemas', async () => {
     assert.equal(youtubeSearch.limit.default,5);
     assert.deepEqual(youtubeSearch.order.enum,['relevance','date']);
     assert.equal(youtubeSearch.order.default,'relevance');
+    const githubActivity=tools.find(tool=>tool.name==='read_github_user_activity').inputSchema.properties;
+    assert.equal(githubActivity.limit.default,5);
+    assert.equal(githubActivity.page.default,1);
+    assert.match(githubActivity.username.pattern,/A-Za-z0-9/);
+    const hnSubmissions=tools.find(tool=>tool.name==='read_hacker_news_user_submissions').inputSchema.properties;
+    assert.equal(hnSubmissions.limit.default,5);
+    assert.equal(hnSubmissions.offset.default,0);
+    assert.match(hnSubmissions.user.pattern,/A-Za-z0-9/);
+
+    const mastodonRelationships=tools.find(tool=>tool.name==='read_mastodon_account_relationships').inputSchema.properties;
+    assert.deepEqual(mastodonRelationships.relationship.enum,['followers','following']);
+    assert.equal(mastodonRelationships.limit.default,5);
+    assert.match(mastodonRelationships.cursor.pattern,/A-Za-z0-9_/);
 
     for(const [name,args] of [
       ['search_youtube',{query:'fixture only'}],
@@ -121,6 +140,9 @@ test('stdio registers all public tools with bounded schemas', async () => {
       ['read_mastodon_account_feed',{profile_url:'https://social.example/@example',cursor:'https://example.org'}],
       ['read_mastodon_account_feed',{profile_url:'https://localhost/@example'}],
       ['read_mastodon_account_feed',{profile_url:'https://social.example/@example',acct:'example'}],
+      ['read_mastodon_account_relationships',{profile_url:'https://localhost/@example',relationship:'followers'}],
+      ['read_mastodon_account_relationships',{profile_url:'https://social.example/@example',relationship:'blocked'}],
+      ['read_mastodon_account_relationships',{profile_url:'https://social.example/@example',relationship:'followers',cursor:'https://example.org'}],
       ['read_mastodon_tag',{instance_url:'https://localhost',hashtag:'linux'}],
       ['search_hacker_news',{query:'   '}],
       ['search_hacker_news',{query:'compiler',kind:'story',story_id:'42'}],

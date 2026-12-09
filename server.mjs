@@ -15,15 +15,15 @@ import { getYouTubeVideo, searchYouTube } from './youtube.mjs';
 import { maxTrackOffset, readYouTubeAuthorizedCaptions, youtubeCaptionId } from './youtube-authorized-captions.mjs';
 import { readSoftwareAdvisory, searchPackageAdvisories } from './osv.mjs';
 import { getPackageMetadata } from './packages.mjs';
-import { readMastodonAccountFeed, readMastodonStatus, readMastodonTag } from './mastodon.mjs';
+import { readMastodonAccountFeed, readMastodonAccountRelationships, readMastodonStatus, readMastodonTag } from './mastodon.mjs';
 import { readStackExchangeQuestion, searchStackExchangeQuestions } from './stackexchange.mjs';
 import { readWikipediaPage, searchWikipedia } from './wikipedia.mjs';
 import { readWikidataEntity } from './wikidata.mjs';
 import { readWikimediaCommonsFile } from './commons.mjs';
 import { searchResearchOrganizations } from './ror.mjs';
 import { searchEarthquakes } from './earthquakes.mjs';
-import { getGithubIssueMetadata, getGithubTagCommitLineage, searchGithubIssues } from './github.mjs';
-import { readHackerNews, searchHackerNews, readBluesky, readBlueskyAuthorFeed, searchBlueskyActors, searchBlueskyRss, readBlueskyQuotes, blueskyCursorLength, blueskyQuoteCursor } from './community.mjs';
+import { getGithubIssueMetadata, getGithubTagCommitLineage, readGithubUserActivity, searchGithubIssues } from './github.mjs';
+import { readHackerNews, readHackerNewsUserSubmissions, searchHackerNews, readBluesky, readBlueskyAuthorFeed, searchBlueskyActors, searchBlueskyRss, readBlueskyQuotes, blueskyCursorLength, blueskyQuoteCursor, blueskyGraphCursor, listBlueskyAccountRelationships, listBlueskyRepostAccounts } from './community.mjs';
 import { readV2exLegacyTopic, listV2exTopics, searchV2exRecentTopics } from './v2ex-legacy.mjs';
 import { readV2exNodeTopics } from './v2ex.mjs';
 import { searchPapers, getPaper, readPaper, maxArxivStart } from './papers.mjs';
@@ -39,6 +39,8 @@ const replyDepth=z.number().int().min(1).max(3).default(2);
 const wikipediaLanguage=z.enum(['en','ja']).default('en');
 const githubRepository=z.string().trim().regex(/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?\/[A-Za-z0-9_.-]{1,100}$/)
   .refine(value=>!['.','..'].includes(value.split('/')[1]));
+const githubUserLogin=z.string().trim().regex(/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/);
+const hackerNewsUser=z.string().trim().min(1).max(64).regex(/^[A-Za-z0-9_-]+$/);
 const githubQuery=z.string().trim().min(1).max(200).regex(/^[^:\u0000-\u001f\u007f]+$/);
 const stackSite=z.string().min(1).max(100).default('stackoverflow');
 const stackPage=z.number().int().min(1).max(25).default(1);
@@ -64,6 +66,11 @@ const definitions = {
       kind:z.enum(['story','comment']).optional(),story_id:z.string().regex(/^[1-9]\d{0,14}$/).optional()}),
     run:searchHackerNews,
   },
+  read_hacker_news_user_submissions: {
+    description:'Read one bounded page of IDs from the official public Firebase user record, then resolve each through the existing item reader. Deleted, dead, missing, or identity-mismatched items remain visible as unavailable; a 500-ID source window is reported as partial.',
+    schema:z.strictObject({user:hackerNewsUser,limit:z.number().int().min(1).max(10).default(5),offset:z.number().int().min(0).max(499).default(0)}),
+    run:readHackerNewsUserSubmissions,
+  },
   read_hacker_news: {
     description:'Read a Hacker News item and a bounded replies tree from Firebase by item ID or canonical HN item URL. A link story does not include the offsite article. Deleted/dead rows are flagged without their text. Set limit=0 for the item only.',
     schema:z.strictObject({item:url,limit:replyLimit,depth:replyDepth}),run:readHackerNews,
@@ -81,6 +88,17 @@ const definitions = {
     description:'Read one bounded page of original public top-level posts by a Bluesky handle or DID. Excludes replies, reposts and pinned placements. Pass next_cursor from the same author to continue one page at a time.',
     schema:z.strictObject({actor:z.string().trim().min(1).max(253),limit,
       cursor:z.string().min(1).max(blueskyCursorLength).optional()}),run:readBlueskyAuthorFeed,
+  },
+  list_bluesky_account_relationships: {
+    description:'Read one anonymous AppView page of accounts a Bluesky account follows or is followed by. Use a returned account_id with read_bluesky_author_feed. Continue with next_cursor and the same account, direction and limit.',
+    schema:z.strictObject({actor:z.string().trim().min(1).max(253),direction:z.enum(['following','followers']),
+      limit:z.number().int().min(1).max(20).default(10),cursor:z.string().regex(blueskyGraphCursor).optional()}),
+    run:listBlueskyAccountRelationships,
+  },
+  list_bluesky_repost_accounts: {
+    description:'Read accounts that reposted one exact public Bluesky post. This returns repost relationships. Use read_bluesky_quotes for quote posts or read_bluesky_post for replies. Continue with next_cursor and the same post and limit.',
+    schema:z.strictObject({post:url,limit:z.number().int().min(1).max(20).default(10),
+      cursor:z.string().regex(blueskyGraphCursor).optional()}),run:listBlueskyRepostAccounts,
   },
   search_bluesky_actors: {
     description:'Find public Bluesky account candidates using AppView search. Identity is unverified. Use the DID for a subsequent author lookup, especially if the handle is null. One bounded result page.',
@@ -120,6 +138,12 @@ const definitions = {
     schema:z.strictObject({profile_url:url.optional(),instance_url:url.optional(),acct:z.string().trim().min(1).max(253).optional(),
       limit,cursor:z.string().regex(/^[1-9]\d{0,39}$/).optional(),exclude_replies:z.boolean().optional()}),
     run:readMastodonAccountFeed,
+  },
+  read_mastodon_account_relationships: {
+    description:'Read one public followers or following page for a matched Mastodon home account. Use a non-null feed_selector with read_mastodon_account_feed. Verify split-domain profile claims separately. Continue with the same account, relationship and limit.',
+    schema:z.strictObject({profile_url:url.optional(),instance_url:url.optional(),acct:z.string().trim().min(1).max(253).optional(),
+      relationship:z.enum(['followers','following']),limit,cursor:z.string().regex(/^[A-Za-z0-9_-]{1,100}$/).optional()}),
+    run:readMastodonAccountRelationships,
   },
   read_mastodon_tag: {
     description:'Read one bounded local public hashtag page from an explicitly supplied Mastodon instance. Supply an HTTPS origin and a hashtag without #.',
@@ -188,6 +212,11 @@ const definitions = {
     description:'Find USGS catalog earthquake events for an inclusive UTC date window of up to 31 days. Returns up to 10 recent matching events with source links, magnitude and available coordinates.',
     schema:z.strictObject({start_date:z.iso.date(),end_date:z.iso.date(),min_magnitude:z.number().min(0).max(10).default(5),limit}),
     run:searchEarthquakes,
+  },
+  read_github_user_activity: {
+    description:'Read one anonymous public page of a GitHub user’s followers, following, and public events. Rechecks each event repository by numeric ID and verifies linked issue, pull request, or release IDs before returning the links. Private profiles and other pages remain outside this public sample.',
+    schema:z.strictObject({username:githubUserLogin,limit:z.number().int().min(1).max(5).default(5),page:z.number().int().min(1).max(60).default(1)}),
+    run:readGithubUserActivity,
   },
   search_github_issues: {
     description:'Find one bounded title-search page of issues or pull requests in an explicitly named public GitHub repository. Returns short titles and metadata with source links, never body or comment text. Pass next_page with the same filters to continue.',
