@@ -43,7 +43,7 @@ Set `RESEARCH_HUB_OSS_X_APP_BEARER_TOKEN` in the server environment to the app-o
 
 ## Publisher articles
 
-`read_web_article` sends the supplied authorized HTTPS URL directly to its publisher. It uses the same bounded, DNS-validated transport and redirect checks as feed discovery, with no account, scripts, cookies, third-party extractor or subresource requests. Supply a feed item's `source_url` to read its page if the publisher authorizes automated access. The final fetched URL identifies the result.
+`read_web_article` sends the supplied authorized HTTPS URL directly to its publisher. It uses the same bounded, DNS-validated transport and redirect checks as feed discovery, with no account, scripts, cookies, third-party extractor or subresource requests. Supply a feed item's `source_url` to read its page if the publisher authorizes automated access. The final fetched URL identifies the result. A Node.js Learn lesson that declares a website can supply text from its sole visible main region when its canonical URL and lesson heading agree with the requested page.
 
 The reader extracts text from one static HTML article body. It reports publisher-declared title, author, publication and modification values where unambiguous, and clips the text to `max_chars`. Coverage is partial even when the text is within that limit. Declared access restrictions and challenges are errors. Ambiguous article markup or missing text is an explicit extraction error. Publisher and author rights apply to the text. Cite the final URL and check the publisher's terms before storing or sharing an excerpt.
 

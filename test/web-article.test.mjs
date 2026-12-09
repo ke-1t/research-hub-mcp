@@ -50,6 +50,60 @@ test('uses a single main region only when the publisher declares an article page
   assert.equal(out.body,'Article\nText');
 });
 
+test('recognizes the self-canonical Node.js Learn main with its matching article title', async () => {
+  const lesson = 'https://nodejs.org/learn/modules/streams';
+  const html = `<head><meta property="og:type" content="website">
+    <meta property="og:title" content="Streams | Node.js Learn">
+    <link rel="canonical" href="${lesson}"></head>
+    <nav>Outside</nav><main><h1>Streams</h1>
+    <p>Process data incrementally.</p><aside>Other links</aside></main>`;
+  const result = await readWebArticle({url:lesson},async()=>source(html));
+  assert.equal(result.body,'Streams\nProcess data incrementally.');
+  assert.equal(result.source_url,lesson);
+  assert.equal(result.published_at,null);
+  assert.equal(result.status,'partial');
+
+  for (const fixture of [
+    html.replace(lesson,'https://nodejs.org/learn/modules/other'),
+    html.replace('<h1>Streams</h1>','<h1>Sign in</h1>'),
+    html.replace('<p>Process data incrementally.</p>',''),
+    html.replace('</main>','</main><main><p>Another region</p></main>'),
+    html.replace('<link rel="canonical"', '<link rel="canonical" href="/another"><link rel="canonical"'),
+  ]) {
+    await assert.rejects(readWebArticle({url:lesson},async()=>source(fixture)),
+      {kind:'empty_upstream_content'});
+  }
+  await assert.rejects(readWebArticle({url},async()=>source(html.replace(lesson,url))),
+    {kind:'empty_upstream_content'});
+});
+
+test('matches visible inline code in Node.js Learn titles without rewriting output or tolerating mismatches', async () => {
+  const lesson = 'https://nodejs.org/learn/modules/code-heading';
+  const inlineTitle = 'Use `example.run()`';
+  const markup = 'Use <code>example.run()</code>';
+  const page = (title, heading) => source(`<head><meta property="og:type" content="website">
+    <meta property="og:title" content="${title} | Node.js Learn">
+    <link rel="canonical" href="${lesson}"></head>
+    <main><h1>${heading}</h1><p>Stable fixture paragraph.</p></main>`);
+
+  for (const title of [inlineTitle,'Use example.run()']) {
+    const result = await readWebArticle({url:lesson},async()=>page(title,markup));
+    assert.equal(result.title,title+' | Node.js Learn');
+    assert.equal(result.body,'Use example.run()\nStable fixture paragraph.');
+    assert.equal(result.source_url,lesson);
+  }
+  for (const [title,heading] of [
+    ['Use `example.stop()`',markup],
+    ['`Use example.run()`',markup],
+    [inlineTitle,'Use example.run()'],
+    [inlineTitle,'Use <code hidden>quiet()</code>example.run()'],
+    [inlineTitle,'Do not use <code>example.run()</code>'],
+  ]) {
+    await assert.rejects(readWebArticle({url:lesson},async()=>page(title,heading)),
+      {kind:'empty_upstream_content'});
+  }
+});
+
 test('keeps legitimate challenge-like headlines, separates table cells, and attributes each declared coauthor',async()=>{
   const html = `<head><title>Access Denied: A Retrospective</title>
     <meta name="author" content="Fixture One">

@@ -29,10 +29,11 @@ function hidden(node) {
     (node.name==='details' && !Object.hasOwn(attrs,'open'));
 }
 
-function textOf(root) {
+function textOf(root, {quoteInlineCode = false} = {}) {
   const parts = [];
   for (const {node,closing} of visibleNodes(root,hidden)) {
     if (node.type==='text') parts.push(node.data);
+    else if (quoteInlineCode && node.name==='code') parts.push('`');
     else if (blocks.has(node.name)) parts.push('\n');
     else if (closing && (node.name==='td' || node.name==='th')) parts.push(' ');
   }
@@ -68,9 +69,13 @@ function articleMetadata(document,pageUrl) {
   const head = document.children.find(node=>node.name==='html')?.children.find(node=>node.name==='head') ??
     document.children.find(node=>node.name==='head');
   const metadata = new Map();
+  const canonicalLinks = [];
   let title;
   for (const node of head?.children ?? []) {
     if (node.name==='title') title ??= textOf(node);
+    if (node.name==='link' && node.attribs.rel?.toLowerCase().split(/\s+/).includes('canonical')) {
+      canonicalLinks.push(node.attribs.href);
+    }
     if (node.name==='meta') {
       const {name,property,itemprop,content} = node.attribs;
       const key = (property ?? name ?? itemprop)?.trim().toLowerCase();
@@ -93,6 +98,7 @@ function articleMetadata(document,pageUrl) {
   const authors = retainedAuthors.map(name=>clip(name,300));
   return {
     page_type:get('og:type')[0]?.toLowerCase(),
+    canonicalLinks,
     title:clip(get('og:title')[0] ?? title,300),
     author:authors[0] ?? null,
     authors,
@@ -102,6 +108,27 @@ function articleMetadata(document,pageUrl) {
     published_at:observedDate([...get('article:published_time'),...get('datepublished')]),
     updated_at:observedDate([...get('article:modified_time'),...get('datemodified')]),
   };
+}
+
+function identifiesNodeLearnLesson(requestedUrl,pageUrl,main,canonicalLinks,title) {
+  if (pageUrl.href!==requestedUrl.href || pageUrl.origin!=='https://nodejs.org' ||
+      !/^\/learn\/[a-z0-9-]+\/[a-z0-9-]+\/?$/.test(pageUrl.pathname) ||
+      canonicalLinks.length!==1 || safeUrl(canonicalLinks[0],pageUrl)!==pageUrl.href) return false;
+  let heading = null;
+  let hasParagraph = false;
+  for (const {node,closing} of visibleNodes(main,hidden)) {
+    if (closing) continue;
+    if (node.name==='h1') {
+      if (heading!==null) return false;
+      heading=node;
+    }
+    if (node.name==='p' && !hasParagraph) hasParagraph=Boolean(textOf(node));
+  }
+  if (!heading || !hasParagraph) return false;
+  const plainHeading = textOf(heading);
+  const suffix = ' | Node.js Learn';
+  return Boolean(plainHeading && (title===plainHeading+suffix ||
+    title===textOf(heading,{quoteInlineCode:true})+suffix));
 }
 
 export async function readWebArticle({url,max_chars=6000}, fetchBytes, signal) {
@@ -117,7 +144,7 @@ export async function readWebArticle({url,max_chars=6000}, fetchBytes, signal) {
       throw new ReaderError('upstream_denied','The publisher identifies restricted article content.');
     }
   }
-  const {page_type,...metadata} = articleMetadata(document,pageUrl);
+  const {page_type,canonicalLinks,...metadata} = articleMetadata(document,pageUrl);
   const articles = [];
   const bodies = [];
   const mains = [];
@@ -130,7 +157,10 @@ export async function readWebArticle({url,max_chars=6000}, fetchBytes, signal) {
       throw new ReaderError('upstream_denied','The publisher identifies restricted article content.');
     }
   }
-  const candidates = bodies.length ? bodies : articles.length ? articles : page_type==='article' ? mains : [];
+  const candidates = bodies.length ? bodies : articles;
+  const publishesArticleMain = page_type==='article' || (page_type==='website' && mains.length===1 &&
+    identifiesNodeLearnLesson(requestedUrl,pageUrl,mains[0],canonicalLinks,metadata.title));
+  if (!candidates.length && publishesArticleMain) candidates.push(...mains);
   if (candidates.length!==1) {
     throw new ReaderError('empty_upstream_content','The publisher HTML did not identify one unambiguous article body.');
   }
