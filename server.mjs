@@ -22,8 +22,8 @@ import { readWikidataEntity } from './wikidata.mjs';
 import { readWikimediaCommonsFile } from './commons.mjs';
 import { searchResearchOrganizations } from './ror.mjs';
 import { searchEarthquakes } from './earthquakes.mjs';
-import { getGithubIssueMetadata, getGithubTagCommitLineage, searchGithubIssues } from './github.mjs';
-import { readHackerNews, searchHackerNews, readBluesky, readBlueskyAuthorFeed, searchBlueskyActors, searchBlueskyRss, readBlueskyQuotes, blueskyCursorLength, blueskyQuoteCursor } from './community.mjs';
+import { getGithubIssueMetadata, getGithubTagCommitLineage, readGithubUserActivity, searchGithubIssues } from './github.mjs';
+import { readHackerNews, readHackerNewsUserSubmissions, searchHackerNews, readBluesky, readBlueskyAuthorFeed, searchBlueskyActors, searchBlueskyRss, readBlueskyQuotes, blueskyCursorLength, blueskyQuoteCursor } from './community.mjs';
 import { readV2exLegacyTopic, listV2exTopics, searchV2exRecentTopics } from './v2ex-legacy.mjs';
 import { readV2exNodeTopics } from './v2ex.mjs';
 import { searchPapers, getPaper, readPaper, maxArxivStart } from './papers.mjs';
@@ -39,6 +39,8 @@ const replyDepth=z.number().int().min(1).max(3).default(2);
 const wikipediaLanguage=z.enum(['en','ja']).default('en');
 const githubRepository=z.string().trim().regex(/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?\/[A-Za-z0-9_.-]{1,100}$/)
   .refine(value=>!['.','..'].includes(value.split('/')[1]));
+const githubUserLogin=z.string().trim().regex(/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/);
+const hackerNewsUser=z.string().trim().min(1).max(64).regex(/^[A-Za-z0-9_-]+$/);
 const githubQuery=z.string().trim().min(1).max(200).regex(/^[^:\u0000-\u001f\u007f]+$/);
 const stackSite=z.string().min(1).max(100).default('stackoverflow');
 const stackPage=z.number().int().min(1).max(25).default(1);
@@ -63,6 +65,11 @@ const definitions = {
     schema:z.strictObject({query:communityQuery,page:z.number().int().min(0).max(19).default(0),limit,
       kind:z.enum(['story','comment']).optional(),story_id:z.string().regex(/^[1-9]\d{0,14}$/).optional()}),
     run:searchHackerNews,
+  },
+  read_hacker_news_user_submissions: {
+    description:'Read one bounded page of IDs from the official public Firebase user record, then resolve each through the existing item reader. Deleted, dead, missing, or identity-mismatched items remain visible as unavailable; a 500-ID source window is reported as partial.',
+    schema:z.strictObject({user:hackerNewsUser,limit:z.number().int().min(1).max(10).default(5),offset:z.number().int().min(0).max(499).default(0)}),
+    run:readHackerNewsUserSubmissions,
   },
   read_hacker_news: {
     description:'Read a Hacker News item and a bounded replies tree from Firebase by item ID or canonical HN item URL. A link story does not include the offsite article. Deleted/dead rows are flagged without their text. Set limit=0 for the item only.',
@@ -188,6 +195,11 @@ const definitions = {
     description:'Find USGS catalog earthquake events for an inclusive UTC date window of up to 31 days. Returns up to 10 recent matching events with source links, magnitude and available coordinates.',
     schema:z.strictObject({start_date:z.iso.date(),end_date:z.iso.date(),min_magnitude:z.number().min(0).max(10).default(5),limit}),
     run:searchEarthquakes,
+  },
+  read_github_user_activity: {
+    description:'Read one anonymous public page of a GitHub user’s followers, following, and public events. Rechecks each event repository by numeric ID and verifies linked issue, pull request, or release IDs before returning the links. Private profiles and other pages remain outside this public sample.',
+    schema:z.strictObject({username:githubUserLogin,limit:z.number().int().min(1).max(5).default(5),page:z.number().int().min(1).max(60).default(1)}),
+    run:readGithubUserActivity,
   },
   search_github_issues: {
     description:'Find one bounded title-search page of issues or pull requests in an explicitly named public GitHub repository. Returns short titles and metadata with source links, never body or comment text. Pass next_page with the same filters to continue.',

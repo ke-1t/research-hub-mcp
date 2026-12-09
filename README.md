@@ -1,6 +1,6 @@
 # Research Hub MCP
 
-Research Hub MCP is a local, read-only stdio server for public feeds, GitHub issues and pull requests, Hacker News, Bluesky, Mastodon, Stack Exchange, Wikipedia and Wikidata, YouTube metadata, publisher captions, and research discovery. Default tools need no provider account, browser, or database. Optional tools use the operator's own approved provider credentials. See [provider coverage and conditions](docs/providers.md) before enabling them.
+Research Hub MCP is a local, read-only stdio server for public feeds, GitHub repositories and developer activity, Hacker News stories, comments and user submissions, Bluesky, Mastodon, Stack Exchange, Wikipedia and Wikidata, YouTube metadata, publisher captions, and research discovery. Default tools need no provider account, browser, or database. Optional tools use the operator's own approved provider credentials. See [provider coverage and conditions](docs/providers.md) before enabling them.
 
 | Tool | What it reads |
 | --- | --- |
@@ -8,8 +8,10 @@ Research Hub MCP is a local, read-only stdio server for public feeds, GitHub iss
 | `discover_web_feeds` | Up to 5 RSS or Atom feed links declared by an authorized publisher page. |
 | `read_rss_feed` | Up to 10 entries from one authorized public HTTPS RSS 1.0, RSS 2.0, or Atom feed, optionally filtered by a literal keyword. |
 | `read_hacker_news` | One item and a bounded reply tree from the official Hacker News API. |
+| `read_hacker_news_user_submissions` | One page of public submission IDs from an HN user, resolved through the item reader with visibility and source-window coverage preserved. |
 | `search_hacker_news` | One relevance-ranked page of stories or comments from Algolia HN Search. |
 | `search_github_issues` | One bounded page of issue or pull request metadata from one explicitly named public GitHub repository. |
+| `read_github_user_activity` | One anonymous page of public followers, following, and user events with repository and linked item IDs checked. |
 | `get_github_issue_metadata` | Metadata for one public issue or pull request by repository and number. |
 | `get_github_tag_commit_lineage` | Exact public tag target and commit ancestry, with optional published GitHub release metadata. |
 | `read_bluesky_post` | One public post and a bounded reply tree from Bluesky's public AppView. Media and quotes are references. |
@@ -161,10 +163,12 @@ For repository discovery, start from GitHub's [security topic](https://github.co
 | Tool | Example input | Coverage |
 | --- | --- | --- |
 | `search_github_issues` | `{"repository":"nodejs/node","query":"security","state":"open","kind":"issue","limit":5}` | One title-search page, at most 10 issue/PR metadata records. Bodies and comments are omitted. |
+| `read_github_user_activity` | `{"username":"octocat","limit":3,"page":1}` | Up to three public followers, followed accounts, and events. Each event repository and any issue, PR, or release link is checked by ID. |
+| `read_hacker_news_user_submissions` | `{"user":"pg","limit":3,"offset":0}` | Up to three IDs from the official user record, resolved by the existing item reader. Continues with `next_offset`; longer lists are explicitly partial. |
 | `search_hacker_news` | `{"query":"Node.js","kind":"story","limit":5}` | One Algolia-ranked story page. Comment matches are checked against Hacker News Firebase and may be `partial`. |
 | `search_stack_exchange_questions` | `{"query":"JavaScript fetch","site":"stackoverflow","limit":5}` | One title-search page. Use a returned question ID with the same site to read one bounded answer page. |
 
-Continue GitHub and Hacker News searches only with the returned page token and the same filters. A valid `empty` page describes that index and page only. An `error`, including one nested in a `partial` result, is not evidence that the issue, story, or question is absent. Stack Exchange reports score and acceptance separately; preserve the returned attribution and license. See [GitHub](docs/providers.md#github-issues-and-pull-requests), [Hacker News](docs/providers.md#hacker-news-comment-search), and [Stack Exchange](docs/providers.md#stack-exchange).
+Continue searches with the returned page token and the same filters. Continue GitHub activity with the same `limit` and returned section page, and HN submissions with the same `user` and returned `next_offset`. Partial and empty results describe only the reported public page. See [GitHub activity](docs/providers.md#github-public-user-activity) and [Hacker News submissions](docs/providers.md#hacker-news-public-user-submissions). A valid `empty` page describes that index and page only. An `error`, including one nested in a `partial` result, is not evidence that the issue, story, or question is absent. Stack Exchange reports score and acceptance separately; preserve the returned attribution and license. See [GitHub](docs/providers.md#github-issues-and-pull-requests), [Hacker News](docs/providers.md#hacker-news-comment-search), and [Stack Exchange](docs/providers.md#stack-exchange).
 
 ### RSS, Bluesky, and Mastodon
 

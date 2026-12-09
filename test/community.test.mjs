@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {createHackerNewsFetch, readHackerNews, searchHackerNews, readBluesky, readBlueskyAuthorFeed, searchBlueskyActors, readBlueskyQuotes} from '../community.mjs';
+import {createHackerNewsFetch, readHackerNews, readHackerNewsUserSubmissions, searchHackerNews, readBluesky, readBlueskyAuthorFeed, searchBlueskyActors, readBlueskyQuotes} from '../community.mjs';
 import {ReaderError} from '../network.mjs';
 
 test('HN retains real parent IDs, distinguishes deleted nodes and bounds traversal',async()=>{
@@ -428,4 +428,100 @@ test('HN index cooldown is shared across story and comment search, separate from
  await assert.rejects(searchHackerNews({query:'fixture',kind:'comment'},fetch),{kind:'rate_limited'});
  assert.equal((await readHackerNews({item:'42'},fetch)).item.source_id,'42');
  assert.deepEqual(upstream,['hn.algolia.com','hacker-news.firebaseio.com']);
+});
+
+
+test('HN user submissions resolve official IDs through the item reader and retain visibility',async()=>{
+ const rows={
+  11:{id:11,type:'story',title:'Owned title',by:'CaseUser',kids:[99]},
+  12:{id:12,type:'comment',parent:1,text:'Do not return another author text.',by:'different-user'},
+  13:{id:13,type:'story',title:'Hidden title',by:'CaseUser',deleted:true},
+ };
+ const calls=[];
+ const result=await readHackerNewsUserSubmissions({user:'CaseUser',limit:3},async(url)=>{
+  calls.push(url.pathname);
+  if(url.pathname==='/v0/user/CaseUser.json')return {id:'CaseUser',submitted:[11,12,13]};
+  const id=Number(url.pathname.match(/item\/(\d+)\.json$/)?.[1]);
+  return rows[id]??null;
+ });
+ assert.equal(result.user,'CaseUser');
+ assert.equal(result.status,'partial');
+ assert.equal(result.available_submitted_count,3);
+ assert.equal(result.items[0].status,'ok');
+ assert.equal(result.items[0].item.author,'CaseUser');
+ assert.equal(result.items[1].status,'identity_mismatch');
+ assert.equal(result.items[1].item,null);
+ assert.equal(result.items[2].status,'unavailable');
+ assert.equal(result.items[2].item.unavailable_reason,'deleted');
+ assert.deepEqual(calls,['/v0/user/CaseUser.json','/v0/item/11.json','/v0/item/12.json','/v0/item/13.json']);
+ assert.doesNotMatch(JSON.stringify(result),/Do not return another author text|Hidden title/);
+});
+
+test('HN user lookup preserves case-sensitive identity and rejects malformed submitted IDs',async()=>{
+ let calls=0;
+ await assert.rejects(readHackerNewsUserSubmissions({user:'CaseUser'},async url=>{
+  calls++;
+  assert.equal(url.pathname,'/v0/user/CaseUser.json');
+  return {id:'caseuser',submitted:[]};
+ }),{kind:'identity_mismatch'});
+ assert.equal(calls,1);
+ await assert.rejects(readHackerNewsUserSubmissions({user:'CaseUser'},async()=>({
+  id:'CaseUser',submitted:[1,1],
+ })),{kind:'invalid_upstream_response'});
+ await assert.rejects(readHackerNewsUserSubmissions({user:'bad/name'},async()=>assert.fail('Invalid user must not fetch')),
+  {kind:'invalid_input'});
+});
+
+test('HN reads an exact 500-ID submitted list without claiming it was truncated',async()=>{
+ const submitted=Array.from({length:500},(_,index)=>index+1);
+ const result=await readHackerNewsUserSubmissions({user:'pg',limit:1,offset:499},async url=>{
+  if(url.pathname==='/v0/user/pg.json')return {id:'pg',submitted};
+  assert.equal(url.pathname,'/v0/item/500.json');
+  return {id:500,type:'story',by:'pg',title:'Last available ID',kids:[]};
+ });
+ assert.equal(result.status,'ok');
+ assert.equal(result.source_truncated,false);
+ assert.equal(result.source_submitted_count,500);
+ assert.equal(result.available_submitted_count,500);
+ assert.equal(result.returned_count,1);
+ assert.equal(result.items[0].source_id,'500');
+ assert.equal(result.next_offset,null);
+});
+
+
+test('HN bounds longer submitted indexes and preserves continuation inside the 500-ID window',async()=>{
+ const submitted=Array.from({length:501},(_,index)=>index+1);
+ const result=await readHackerNewsUserSubmissions({user:'pg',limit:1,offset:0},async url=>{
+  if(url.pathname==='/v0/user/pg.json')return {id:'pg',submitted};
+  assert.equal(url.pathname,'/v0/item/1.json');
+  return {id:1,type:'story',by:'pg',title:'First available ID',kids:[]};
+ });
+ assert.equal(result.status,'partial');
+ assert.equal(result.source_submitted_count,501);
+ assert.equal(result.available_submitted_count,500);
+ assert.equal(result.source_truncated,true);
+ assert.equal(result.has_more,true);
+ assert.equal(result.next_offset,1);
+ assert.deepEqual(result.partial_reasons,['source_window_limit']);
+});
+
+test('HN stops item reads after the first rate limit or timeout in a submission page',async()=>{
+ for(const kind of ['rate_limited','timeout']){
+  const calls=[];
+  const result=await readHackerNewsUserSubmissions({user:'pg',limit:3},async url=>{
+   calls.push(url.pathname);
+   if(url.pathname==='/v0/user/pg.json')return {id:'pg',submitted:[21,22,23]};
+   if(url.pathname==='/v0/item/21.json')return {id:21,type:'story',by:'pg',title:'Readable',kids:[]};
+   if(url.pathname==='/v0/item/22.json')throw new ReaderError(kind,'stop here',kind==='rate_limited'?429:undefined);
+   assert.fail('No item request may follow a provider stop.');
+  });
+  assert.deepEqual(calls,['/v0/user/pg.json','/v0/item/21.json','/v0/item/22.json']);
+  assert.equal(result.status,'partial');
+  assert.equal(result.stopped_reason,kind);
+  assert.equal(result.items[1].status,'unavailable');
+  assert.equal(result.items[1].error.kind,kind);
+  assert.equal(result.items[2].status,'unattempted');
+  assert.equal(result.unattempted_count,1);
+  assert.deepEqual(result.partial_reasons,['items_unavailable','items_unattempted']);
+ }
 });
