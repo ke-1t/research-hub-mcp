@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import {parseDocument, DomUtils} from 'htmlparser2';
 import {getBytes, getJson, pace, ReaderError, safeUrl} from './network.mjs';
 import { readFeed } from './providers.mjs';
@@ -361,6 +362,24 @@ function validBlueskyCursor(value) {
  return normalized!==null&&normalized.slice(0,19)===value.slice(0,19);
 }
 
+async function bskyMatchedProfile(actor,fetch,options){
+ const profile=await fetch(href(api,'/xrpc/app.bsky.actor.getProfile',{actor}),options);
+ if(typeof profile?.did!=='string'||!actorDid.test(profile.did)||
+    typeof profile.handle!=='string'||!actorHandle.test(profile.handle))throw malformed();
+ if(actorDid.test(actor)?profile.did!==actor:profile.handle.toLowerCase()!==actor.toLowerCase()){
+  throw new ReaderError('identity_mismatch','Bluesky returned a different author.');
+ }
+ if(bskyAnonymousHidden(profile.labels)){
+  throw new ReaderError('upstream_denied','Bluesky marks this author unavailable to logged-out readers.');
+ }
+ return profile;
+}
+
+function bskyValidAccount(profile){
+ return typeof profile?.did==='string'&&profile.did.length<=253&&actorDid.test(profile.did)&&
+   typeof profile.handle==='string'&&profile.handle.length<=253&&actorHandle.test(profile.handle);
+}
+
 export async function readBlueskyAuthorFeed({actor,limit=5,cursor},fetch=getJson){
  if(typeof actor!=='string'||actor.length>253||!Number.isInteger(limit)||limit<1||limit>10)throw invalid();
  const byDid=actorDid.test(actor);
@@ -373,15 +392,8 @@ export async function readBlueskyAuthorFeed({actor,limit=5,cursor},fetch=getJson
  }
  const signal=AbortSignal.timeout(12_000);
  const options={signal,mapBadRequest:bskyAuthorBadRequest};
- const profile=await fetch(href(api,'/xrpc/app.bsky.actor.getProfile',{actor}),options);
- if(typeof profile?.did!=='string'||!actorDid.test(profile.did)||
-    typeof profile.handle!=='string'||!actorHandle.test(profile.handle))throw malformed();
- const {did,handle}=profile;
- if(byDid?did!==actor:handle.toLowerCase()!==actor.toLowerCase()){
-  throw new ReaderError('identity_mismatch','Bluesky returned a different author.');
- }
+ const {did,handle}=await bskyMatchedProfile(actor,fetch,options);
  const denied=()=>new ReaderError('upstream_denied','Bluesky marks this author unavailable to logged-out readers.');
- if(bskyAnonymousHidden(profile.labels))throw denied();
  const data=await fetch(href(api,'/xrpc/app.bsky.feed.getAuthorFeed',{
   actor:did,limit:String(limit),filter:'posts_no_replies',includePins:'false',
   ...(cursor===undefined?{}:{cursor}),
@@ -414,6 +426,118 @@ export async function readBlueskyAuthorFeed({actor,limit=5,cursor},fetch=getJson
 
 const skySearch = 'https://bskysearch.com';
 const scheduleSkySearch = pace(30_000);
+
+export const blueskyGraphCursor=/^[A-Za-z0-9_-]{1,3072}$/;
+const appviewGraphCursor=/^[\x21-\x7e]{1,1024}$/;
+const graphScope=value=>createHash('sha256').update(value).digest('base64url');
+
+function graphCursor(cursor,scope,limit){
+ if(cursor===undefined)return undefined;
+ if(typeof cursor==='string'&&blueskyGraphCursor.test(cursor)){
+  try {
+   const decoded=JSON.parse(Buffer.from(cursor,'base64url').toString('utf8'));
+   if(Array.isArray(decoded)&&decoded.length===3&&decoded[0]===scope&&decoded[1]===limit&&
+      typeof decoded[2]==='string'&&appviewGraphCursor.test(decoded[2]))return decoded[2];
+  }catch(error){
+   if(!(error instanceof SyntaxError))throw error;
+  }
+ }
+ throw new ReaderError('invalid_cursor','Use the next_cursor with the same target, relationship and limit.');
+}
+
+function bskyGraphBadRequest(data){
+ if(data?.error==='InvalidRequest'&&typeof data.message==='string'&&data.message.startsWith('Actor not found: ')){
+  return new ReaderError('not_found','Bluesky did not find this account.',400);
+ }
+ if(data?.error==='InvalidCursor'){
+  return new ReaderError('invalid_cursor','AppView rejected the relationship cursor.',400);
+ }
+ return bskyAuthorBadRequest(data);
+}
+
+function bskyAccountUnavailable(profile){
+ return bskyAnonymousHidden(profile.labels)||profile.viewer?.blockedBy===true||
+   Boolean(profile.viewer?.blocking||profile.viewer?.blockingByList);
+}
+
+function graphAccount(profile){
+ return {account_id:profile.did,handle:profile.handle.toLowerCase()===invalidHandle?null:profile.handle,
+   display_name:clip(profile.displayName,120),source_url:bskyProfileUrl(profile.did)};
+}
+
+function bskyGraphPage(response,rows,{scope,limit,upstreamCursor}){
+ if(!Array.isArray(rows)||rows.length>limit||
+    (response.cursor!==undefined&&(typeof response.cursor!=='string'||
+      !appviewGraphCursor.test(response.cursor)||upstreamCursor===response.cursor)))throw malformed();
+ const accounts=[],seen=new Set(),skipped={unavailable:0,invalid:0,duplicate:0};
+ for(const row of rows){
+  if(!bskyValidAccount(row)||(row.labels!==undefined&&!Array.isArray(row.labels))){
+   skipped.invalid++;
+   continue;
+  }
+  if(bskyAccountUnavailable(row)){skipped.unavailable++;continue;}
+  if(seen.has(row.did)){skipped.duplicate++;continue;}
+  seen.add(row.did);
+  accounts.push(graphAccount(row));
+ }
+ const next_cursor=response.cursor===undefined?null:
+   Buffer.from(JSON.stringify([scope,limit,response.cursor])).toString('base64url');
+ return {status:Object.values(skipped).some(Boolean)?'partial':accounts.length?'ok':'empty',
+   accounts,skipped,limit,next_cursor,coverage:'one_anonymous_appview_relationship_page'};
+}
+
+const bskyGraphRelations={
+ following:{endpoint:'app.bsky.graph.getFollows',collection:'follows',type:'follows'},
+ followers:{endpoint:'app.bsky.graph.getFollowers',collection:'followers',type:'followed_by'},
+};
+
+export async function listBlueskyAccountRelationships({actor,direction,limit=10,cursor},fetch=getJson){
+ if(typeof actor!=='string'||actor.length>253||(!actorDid.test(actor)&&!actorHandle.test(actor))||
+    actor.toLowerCase()===invalidHandle||!Object.hasOwn(bskyGraphRelations,direction)||
+    !Number.isInteger(limit)||limit<1||limit>20)throw invalid();
+ const options={signal:AbortSignal.timeout(12_000),mapBadRequest:bskyGraphBadRequest};
+ const profile=await bskyMatchedProfile(actor,fetch,options);
+ if(!bskyValidAccount(profile))throw malformed();
+ if(bskyAccountUnavailable(profile))throw new ReaderError('upstream_denied','This account is unavailable to anonymous readers.');
+ const scope=graphScope(direction+':'+profile.did);
+ const upstreamCursor=graphCursor(cursor,scope,limit);
+ const {endpoint,collection,type}=bskyGraphRelations[direction];
+ const url=href(api,'/xrpc/'+endpoint,{actor:profile.did,limit:String(limit),
+   ...(upstreamCursor===undefined?{}:{cursor:upstreamCursor})});
+ const data=await fetch(url,options);
+ if(!bskyValidAccount(data?.subject))throw malformed();
+ if(data.subject.did!==profile.did||data.subject.handle.toLowerCase()!==profile.handle.toLowerCase()){
+  throw new ReaderError('identity_mismatch','AppView returned a different relationship subject.');
+ }
+ if(bskyAccountUnavailable(data.subject))throw new ReaderError('upstream_denied','This account is unavailable to anonymous readers.');
+ return {...mk('bluesky',bskyProfileUrl(profile.did)),source_endpoint:url.origin+url.pathname,subject:graphAccount(profile),
+   relationship_type:type,...bskyGraphPage(data,data[collection],{scope,limit,upstreamCursor})};
+}
+
+export async function listBlueskyRepostAccounts({post,limit=10,cursor},fetch=getJson){
+ if(typeof post!=='string'||post.length>2048||!Number.isInteger(limit)||limit<1||limit>20)throw invalid();
+ const signal=AbortSignal.timeout(12_000);
+ const uri=await resolveBlueskyPost(post,fetch,signal);
+ const scope=graphScope('reposts:'+uri);
+ const upstreamCursor=graphCursor(cursor,scope,limit);
+ const target=await fetch(href(api,'/xrpc/app.bsky.feed.getPosts',{uris:uri}),{signal});
+ if(!Array.isArray(target?.posts))throw malformed();
+ if(!target.posts.length)throw new ReaderError('not_found','AppView did not supply the target post.');
+ if(target.posts.length!==1||target.posts[0]?.uri!==uri){
+  throw new ReaderError('identity_mismatch','AppView returned a different post.');
+ }
+ const entry=target.posts[0];
+ if(bskyAnonymousHidden(entry.labels)||bskyAccountUnavailable(entry.author??{})){
+  throw new ReaderError('upstream_denied','Bluesky marks the target post unavailable to logged-out readers.');
+ }
+ if(entry.author?.did!==atRx.exec(uri)[1])throw malformed();
+ const url=href(api,'/xrpc/app.bsky.feed.getRepostedBy',{uri,limit:String(limit),
+   ...(upstreamCursor===undefined?{}:{cursor:upstreamCursor})});
+ const data=await fetch(url,{signal,mapBadRequest:bskyGraphBadRequest});
+ if(data?.uri!==uri)throw new ReaderError('identity_mismatch','AppView returned reposts for a different post.');
+ return {...mk('bluesky',postUrl(uri)),source_endpoint:url.origin+url.pathname,target_id:uri,relationship_type:'reposted_by',
+   ...bskyGraphPage(data,data.repostedBy,{scope,limit,upstreamCursor})};
+}
 
 export async function searchBlueskyRss({query,limit=5}, fetch=getBytes) {
  const endpoint = href(skySearch,'/rss',{q:query});

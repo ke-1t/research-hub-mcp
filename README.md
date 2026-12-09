@@ -15,6 +15,8 @@ Research Hub MCP is a local, read-only stdio server for public feeds, GitHub iss
 | `read_bluesky_post` | One public post and a bounded reply tree from Bluesky's public AppView. Media and quotes are references. |
 | `read_bluesky_quotes` | One page of public posts that quote a known Bluesky post, with a continuation cursor when available. |
 | `read_bluesky_author_feed` | One page of original public posts by a Bluesky handle or DID, with an optional continuation cursor. |
+| `list_bluesky_account_relationships` | Read one anonymous AppView page of followers or followed accounts by handle or DID. |
+| `list_bluesky_repost_accounts` | Read one anonymous AppView page of accounts that reposted an exact public post. |
 | `search_bluesky_actors` | Up to 10 public Bluesky account candidates from the AppView search index. |
 | `search_bluesky_posts` | Bounded keyword-matched Bluesky links from one SkySearch RSS response. |
 | `search_x_recent_post_links` | IDs and links from one recent X API page using an approved app-only bearer token. |
@@ -131,6 +133,13 @@ The MCP connection itself needs only the local Node executable and server path; 
 - If a result is `partial`, use the returned data with its coverage information and check any per-source error. For `rate_limited`, pause and follow the provider's limits before retrying. Some providers report throttling as HTTP 403. For `timeout`, check both the client and provider deadlines. Time spent waiting for a provider’s request slot can count toward its deadline. See [retrieval errors](docs/providers.md#retrieval-errors).
 
 The examples below are input arguments only; they do not promise a hit or a successful live request. Public indexes can change between calls.
+
+### Follow a public Bluesky research lead
+
+1. For an exact handle or DID, call `list_bluesky_account_relationships` with `direction: "following"` and a limit up to 20. Use the resolved subject DID to cite the starting account.
+2. Select up to five accounts from that page using a stated research criterion. Call `read_bluesky_author_feed` with each selected DID and `limit: 3`. State when AppView returns fewer than three eligible posts.
+3. Use `read_bluesky_post` for exact replies, `read_bluesky_quotes` for quote posts, or `list_bluesky_repost_accounts` for reposts. Cite the account or post ID and name the observed relationship.
+4. Verify a linked publisher page or paper ID with its reader, or a repository or issue through the official project. Keep link verification, research relevance and account identity separate. Stop at one follow hop and report incomplete pages.
 
 ### Scholarly metadata: editorial status and citations
 
