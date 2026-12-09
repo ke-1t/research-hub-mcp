@@ -49,6 +49,15 @@ Research Hub MCP is a local, read-only stdio server for public feeds, GitHub iss
 
 The server needs a network connection when a tool runs. It reads the publisher page, feed or caption URL you supply, or sends the identifier or search terms to the provider listed for that tool. Supply material you are authorized to access and process. See [provider conditions and limits](docs/providers.md) before storing or sharing results.
 
+## Choose a tool
+
+Use your client's web search to find unfamiliar sources. Use Research Hub to check a known source by its URL, DOI, repository and tag, or other provider identifier.
+
+- For an article URL, use `read_web_article` and check that `source_url` identifies the intended article. Use the publisher's page when static extraction is incomplete.
+- For an editorial-status question, call `get_paper` with the exact DOI and `cross_check_status`. Keep each provider's status and notices attributed. Request deposited references or an incoming-citations page in a separate call.
+- For a software fix, use `read_software_advisory` to identify the reported fix and version range, then use `get_github_tag_commit_lineage` with the full commit SHA and release tag to check whether the fix is included.
+- For a known YouTube video ID, `get_youtube_video` verifies the title and channel. Use the video page for the publication date and description.
+
 ## Install and connect
 
 Use Git, Node.js 24.23.0 or later in the 24.x line, or Node.js 26.x, and the npm bundled with Node.js. This release is tested with Node.js 24.23.0 on macOS arm64 and Ubuntu Linux, and Node.js 26.x on both platforms. Clone the [v1.18.2 release](https://github.com/ke-1t/research-hub-mcp/releases/tag/v1.18.2) and install its locked dependencies.
