@@ -140,7 +140,7 @@ const definitions = {
     run:readMastodonAccountFeed,
   },
   read_mastodon_account_relationships: {
-    description:'Read one public page of followers or following from an exact Mastodon account on its home instance. Returns instance-scoped account IDs and profile URL selectors accepted by read_mastodon_account_feed. Hidden, denied and empty-with-unknown-visibility results remain distinct; coverage is limited to the selected instance.',
+    description:'Read one public followers or following page for a matched Mastodon home account. Use a non-null feed_selector with read_mastodon_account_feed. Verify split-domain profile claims separately. Continue with the same account, relationship and limit.',
     schema:z.strictObject({profile_url:url.optional(),instance_url:url.optional(),acct:z.string().trim().min(1).max(253).optional(),
       relationship:z.enum(['followers','following']),limit,cursor:z.string().regex(/^[A-Za-z0-9_-]{1,100}$/).optional()}),
     run:readMastodonAccountRelationships,
