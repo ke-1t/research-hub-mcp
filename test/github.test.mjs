@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ReaderError } from '../network.mjs';
-import { getGithubIssueMetadata, getGithubTagCommitLineage, searchGithubIssues } from '../github.mjs';
+import { getGithubIssueMetadata, getGithubTagCommitLineage, readGithubUserActivity, searchGithubIssues } from '../github.mjs';
 
 const repository='nodejs/node';
 const apiRepository='https://api.github.com/repos/nodejs/node';
@@ -436,4 +436,98 @@ test('requires an exact tag name and full commit SHA before requesting GitHub',a
     {kind:'invalid_input'});
   await assert.rejects(getGithubTagCommitLineage({repository,tag:'v1.0.0',commit_sha:'a'.repeat(39)},fail),
     {kind:'invalid_input'});
+});
+
+
+test('reads bounded public GitHub activity and verifies repository, issue and release IDs',async()=>{
+ const profile={id:583231,login:'octocat',type:'User',url:'https://api.github.com/users/octocat',html_url:'https://github.com/octocat'};
+ const follower={id:7,login:'other-user',type:'User',url:'https://api.github.com/users/other-user',html_url:'https://github.com/other-user'};
+ const issue=fixture(42);
+ const release={id:700,tag_name:'v1.2.3',url:apiRepository+'/releases/700',
+   html_url:'https://github.com/nodejs/node/releases/tag/v1.2.3',draft:false};
+ const actor={id:profile.id,login:profile.login};
+ const repo={id:repoMetadata.id,name:repository,url:apiRepository};
+ const event=(id,type,payload)=>({id:String(id),type,actor,repo,payload,public:true,created_at:'2026-12-09T12:00:00Z'});
+ const events=[
+  event(1,'IssuesEvent',{action:'opened',issue}),
+  event(2,'ReleaseEvent',{action:'published',release}),
+  event(3,'PushEvent',{repository_id:repo.id,ref:'refs/heads/main'}),
+ ];
+ const calls=[];
+ const result=await readGithubUserActivity({username:'octocat',limit:3,page:1},async(url,options={})=>{
+  calls.push(url.href);
+  if(url.pathname==='/users/octocat')return profile;
+  if(url.pathname==='/users/octocat/followers'){
+   assert.equal(options.withLink,true);
+   return {data:[follower],link:'<https://api.github.com/ignored?page=2>; rel="next"'};
+  }
+  if(url.pathname==='/users/octocat/following')return {data:[],link:null};
+  if(url.pathname==='/users/octocat/events/public')return {data:events,link:null};
+  if(url.pathname==='/repositories/'+repo.id)return repoMetadata;
+  if(url.href===apiRepository+'/issues/42')return issue;
+  if(url.href===apiRepository+'/releases/700')return release;
+  assert.fail('Unexpected GitHub request: '+url.href);
+ });
+ assert.equal(result.source,'github');
+ assert.equal(result.status,'partial');
+ assert.equal(result.user.source_url,profile.html_url);
+ assert.equal(result.followers.status,'partial');
+ assert.equal(result.followers.next_page,2);
+ assert.deepEqual(result.followers.items,[{id:7,login:'other-user',type:'User',source_url:follower.html_url}]);
+ assert.equal(result.following.status,'empty');
+ assert.equal(result.events.status,'ok');
+ assert.deepEqual(result.events.items.map(item=>item.type),['IssuesEvent','ReleaseEvent','PushEvent']);
+ assert.deepEqual(result.events.items[0].reference,{kind:'issue',id:issue.id,number:42,source_url:issue.html_url});
+ assert.deepEqual(result.events.items[1].reference,{kind:'release',id:700,tag:'v1.2.3',source_url:release.html_url});
+ assert.equal(result.events.items[2].repository.id,repo.id);
+ assert.equal(calls[0],'https://api.github.com/users/octocat');
+ assert.ok(!calls.includes('https://api.github.com/ignored?page=2'));
+});
+
+test('omits GitHub public events when repository or linked issue IDs disagree',async()=>{
+ const profile={id:583231,login:'octocat',type:'User',url:'https://api.github.com/users/octocat',html_url:'https://github.com/octocat'};
+ const actor={id:profile.id,login:profile.login};
+ const repo={id:999,name:repository,url:apiRepository};
+ const event={id:'50',type:'IssuesEvent',actor,repo,payload:{action:'opened',issue:fixture(42)},public:true,
+   created_at:'2026-12-09T12:00:00Z'};
+ const result=await readGithubUserActivity({username:'octocat',limit:1},async url=>{
+  if(url.pathname==='/users/octocat')return profile;
+  if(url.pathname==='/users/octocat/followers'||url.pathname==='/users/octocat/following')return {data:[],link:null};
+  if(url.pathname==='/users/octocat/events/public')return {data:[event],link:null};
+  if(url.pathname==='/repositories/999')return repoMetadata;
+  assert.fail('A repository ID mismatch must stop before item lookup.');
+ });
+ assert.equal(result.events.status,'partial');
+ assert.deepEqual(result.events.omitted,{identity_mismatch:1});
+ assert.deepEqual(result.events.items,[]);
+});
+
+test('omits a GitHub pull request event when the checked public issue ID differs',async()=>{
+ const profile={id:583231,login:'octocat',type:'User',url:'https://api.github.com/users/octocat',html_url:'https://github.com/octocat'};
+ const actor={id:profile.id,login:profile.login};
+ const pr=fixture(43,{kind:'pull_request'});
+ const repo={id:repoMetadata.id,name:repository,url:apiRepository};
+ const event={id:'51',type:'PullRequestEvent',actor,repo,payload:{action:'opened',pull_request:pr},public:true,
+   created_at:'2026-12-09T12:00:00Z'};
+ const result=await readGithubUserActivity({username:'octocat',limit:1},async url=>{
+  if(url.pathname==='/users/octocat')return profile;
+  if(url.pathname==='/users/octocat/followers'||url.pathname==='/users/octocat/following')return {data:[],link:null};
+  if(url.pathname==='/users/octocat/events/public')return {data:[event],link:null};
+  if(url.pathname==='/repositories/'+repo.id)return repoMetadata;
+  if(url.href===apiRepository+'/issues/43')return {...pr,id:pr.id+1};
+  assert.fail('Unexpected GitHub request: '+url.href);
+ });
+ assert.equal(result.events.status,'partial');
+ assert.equal(result.events.items.length,0);
+ assert.equal(result.events.omitted.identity_mismatch,1);
+});
+
+test('rejects a mismatched GitHub user identity and bounds activity pages',async()=>{
+ await assert.rejects(readGithubUserActivity({username:'octo cat'},async()=>assert.fail('Invalid login must not fetch')),
+  {kind:'invalid_input'});
+ await assert.rejects(readGithubUserActivity({username:'octocat'},async()=>({
+  id:7,login:'different',type:'User',url:'https://api.github.com/users/different',html_url:'https://github.com/different',
+ })),{kind:'identity_mismatch'});
+ await assert.rejects(readGithubUserActivity({username:'octocat',page:61},async()=>assert.fail('Out of range page must not fetch')),
+  {kind:'invalid_input'});
 });

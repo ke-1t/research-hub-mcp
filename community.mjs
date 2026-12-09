@@ -91,6 +91,98 @@ export async function readHackerNews({item,limit=10,depth=2},fetch=fetchHackerNe
    coverage:'bounded_reply_tree',truncated};
 }
 
+
+const hnUsernamePattern=/^[A-Za-z0-9_-]{1,64}$/;
+const maxHnSubmittedIds=500;
+const hnProfileUrl=username=>{
+ const url=new URL('/user',hn);
+ url.searchParams.set('id',username);
+ return url.href;
+};
+
+export async function readHackerNewsUserSubmissions({user,limit=5,offset=0},fetch=fetchHackerNews) {
+ if(typeof user!=='string'||!hnUsernamePattern.test(user)||
+    !Number.isInteger(limit)||limit<1||limit>10||
+    !Number.isInteger(offset)||offset<0||offset>=maxHnSubmittedIds)
+  throw new ReaderError('invalid_input','Use a Hacker News username and a supported submission page.');
+ const started=performance.now();
+ const deadline=AbortSignal.timeout(15_000);
+ const boundedFetch=(url,options={})=>{
+  const signal=options.signal?AbortSignal.any([options.signal,deadline]):deadline;
+  return fetch(url,{...options,signal});
+ };
+ const profile=await boundedFetch(href(endpoint,'/v0/user/'+encodeURIComponent(user)+'.json'),{signal:deadline});
+ if(profile===null)throw absent();
+ if(!profile||typeof profile!=='object'||Array.isArray(profile)||typeof profile.id!=='string')
+  throw malformed();
+ if(profile.id!==user)throw new ReaderError('identity_mismatch','Firebase returned a different case-sensitive Hacker News user.');
+ if(!Array.isArray(profile.submitted))throw malformed();
+ const sourceSubmittedCount=profile.submitted.length;
+ const submittedWindow=profile.submitted.slice(0,maxHnSubmittedIds);
+ const seen=new Set();
+ const ids=submittedWindow.map(value=>{
+  if(!Number.isSafeInteger(value)||value<1)throw malformed();
+  const id=String(value);
+  if(seen.has(id))throw malformed();
+  seen.add(id);
+  return id;
+ });
+ const selected=ids.slice(offset,offset+limit);
+ const items=[];
+ let unavailable=0,identityMismatchCount=0,identityUnverified=0,unattempted=0,stoppedReason=null;
+ for(const id of selected){
+  const sourceUrl=hnUrl(id);
+  if(stoppedReason){
+   unattempted++;
+   items.push({source_id:id,source_url:sourceUrl,status:'unattempted',item:null});
+   continue;
+  }
+  try{
+   const result=await readHackerNews({item:id,limit:0,depth:1},boundedFetch);
+   const item=result.item;
+   if(item.author!==null&&item.author!==profile.id){
+    identityMismatchCount++;
+    items.push({source_id:id,source_url:sourceUrl,status:'identity_mismatch',item:null});
+   }else if(item.author===null&&!item.unavailable_reason){
+    identityUnverified++;
+    items.push({source_id:id,source_url:sourceUrl,status:'identity_unverified',item:null});
+   }else if(item.unavailable_reason){
+    unavailable++;
+    items.push({source_id:id,source_url:sourceUrl,status:'unavailable',item});
+   }else{
+    items.push({source_id:id,source_url:sourceUrl,status:'ok',item});
+   }
+  }catch(error){
+   if(!(error instanceof ReaderError))throw error;
+   unavailable++;
+   items.push({source_id:id,source_url:sourceUrl,status:'unavailable',item:null,
+    error:{kind:error.kind,...(error.upstreamStatus?{upstream_status:error.upstreamStatus}:{})}});
+   if(error.kind==='rate_limited'||error.kind==='timeout')stoppedReason=error.kind;
+  }
+ }
+ const end=offset+selected.length;
+ const hasMore=end<ids.length;
+ const sourceTruncated=sourceSubmittedCount>maxHnSubmittedIds;
+ const partialReasons=[
+  ...(unavailable?['items_unavailable']:[]),
+  ...(identityMismatchCount?['identity_mismatch']:[]),
+  ...(identityUnverified?['identity_unverified']:[]),
+  ...(unattempted?['items_unattempted']:[]),
+  ...(sourceTruncated?['source_window_limit']:[]),
+ ];
+ return {...mk('hacker_news',hnProfileUrl(profile.id)),user:profile.id,
+  status:partialReasons.length?'partial':items.length?'ok':'empty',
+  source_submitted_count:sourceSubmittedCount,available_submitted_count:ids.length,offset,limit,returned_count:items.length,
+  has_more:hasMore,next_offset:hasMore?end:null,source_truncated:sourceTruncated,
+  ...(stoppedReason?{stopped_reason:stoppedReason}:{}),
+  ...(unavailable?{unavailable_count:unavailable}:{}),
+  ...(identityMismatchCount?{identity_mismatch_count:identityMismatchCount}:{}),
+  ...(identityUnverified?{identity_unverified_count:identityUnverified}:{}),
+  ...(unattempted?{unattempted_count:unattempted}:{}),
+  ...(partialReasons.length?{partial_reasons:partialReasons}:{}),items,
+  duration_ms:+(performance.now()-started).toFixed(1)};
+}
+
 export async function searchHackerNews({query,page=0,limit=5,kind='story',story_id},fetch=fetchHackerNews){
  if(!['story','comment'].includes(kind)||(story_id!==undefined&&
     (kind!=='comment'||typeof story_id!=='string'||!num.test(story_id)))){
