@@ -11,7 +11,7 @@ import { transcribeLocalAudio } from './local-asr.mjs';
 import { transcribeAuthorizedPublicAudio } from './public-audio.mjs';
 import { searchXRecentPostLinks } from './x-search.mjs';
 import { readBilibiliAuthorizedArchive } from './bilibili-open.mjs';
-import { getYouTubeVideo, searchYouTube } from './youtube.mjs';
+import { getYouTubeVideo, listYouTubeChannelSubscriptions, listYouTubeChannelUploads, searchYouTube, youtubeChannelCursor, youtubeChannelId } from './youtube.mjs';
 import { maxTrackOffset, readYouTubeAuthorizedCaptions, youtubeCaptionId } from './youtube-authorized-captions.mjs';
 import { readSoftwareAdvisory, searchPackageAdvisories } from './osv.mjs';
 import { getPackageMetadata } from './packages.mjs';
@@ -133,6 +133,16 @@ const definitions = {
     description:'Search public YouTube videos with the official Data API. Requires a key authorized for this Public Research Hub client in RESEARCH_HUB_OSS_YOUTUBE_API_KEY. Returns one page; pass next_page_token with the same query, limit, and order to continue. Each page uses another search.list quota call. Does not search transcripts.',
     schema:z.strictObject({query:communityQuery,limit,order:z.enum(['relevance','date']).default('relevance'),
       page_token:z.string().min(1).max(4096).optional()}),run:searchYouTube,
+  },
+  list_youtube_channel_subscriptions: {
+    description:'List one bounded page of publicly exposed YouTube channel subscriptions by exact channel ID. Requires the configured YouTube API key. An empty page does not establish whether the channel has hidden subscriptions.',
+    schema:z.strictObject({channel_id:z.string().regex(youtubeChannelId),limit:z.number().int().min(1).max(20).default(5),
+      cursor:z.string().regex(youtubeChannelCursor).optional()}),run:listYouTubeChannelSubscriptions,
+  },
+  list_youtube_channel_uploads: {
+    description:'List one bounded page of a YouTube channel’s public uploads with video IDs and publication timestamps when supplied. Requires a configured YouTube API key and exact channel ID. Continue with the same channel ID and limit.',
+    schema:z.strictObject({channel_id:z.string().regex(youtubeChannelId),limit:z.number().int().min(1).max(20).default(5),
+      cursor:z.string().regex(youtubeChannelCursor).optional()}),run:listYouTubeChannelUploads,
   },
   read_youtube_authorized_captions: {
     description:'List caption tracks using an operator-authorized YouTube OAuth token. Pass next_track_offset as track_offset for the next group, or an exact track ID to read a bounded cue page. The account needs the applicable YouTube permissions.',

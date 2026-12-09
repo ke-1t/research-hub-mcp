@@ -298,12 +298,24 @@ export async function getYouTubeSearchData({query,limit=5,order='relevance',page
   if(page_token!==undefined)params.pageToken=page_token;
   const url = new URL('https://youtube.googleapis.com/youtube/v3/search');
   url.search = new URLSearchParams(params).toString();
+  return readYouTubeData(url,apiKey,{signal:AbortSignal.timeout(15_000),send,source:'YouTube search'});
+}
+
+export async function getYouTubeChannelData(resource,params,apiKey,signal) {
+  if(!['channels','playlistItems','subscriptions'].includes(resource))throw unsafe();
+  const url = new URL('https://youtube.googleapis.com/youtube/v3/'+resource);
+  url.search = new URLSearchParams(params).toString();
+  return readYouTubeData(url,apiKey,{signal,send:requestBytes,source:'YouTube channel data'});
+}
+
+async function readYouTubeData(url,apiKey,{signal,send,source}) {
+  assertYouTubeKeyTransportSafe();
   const response = await send(url,{
-    signal:AbortSignal.timeout(15_000),accept:'application/json',readBadRequest:true,youtubeSearchKey:apiKey,
+    signal,accept:'application/json',readBadRequest:true,youtubeSearchKey:apiKey,
   });
   if (response.status===400 || response.status===403) {
     let data;
-    try { data = decodeJsonResponse(response.body,response.type,'YouTube search'); }
+    try { data = decodeJsonResponse(response.body,response.type,source); }
     catch {}
     const errors = Array.isArray(data?.error?.errors) ? data.error.errors : [];
     if (response.status===400 && errors.some(error=>['keyExpired','keyInvalid'].includes(error?.reason))) {
@@ -315,9 +327,9 @@ export async function getYouTubeSearchData({query,limit=5,order='relevance',page
     checkStatus(response.status);
   }
   if (response.status!==200 || response.location) {
-    throw new ReaderError('invalid_upstream_response','YouTube search returned an unusable response.');
+    throw new ReaderError('invalid_upstream_response',source+' returned an unusable response.');
   }
-  return decodeJsonResponse(response.body,response.type,'YouTube search');
+  return decodeJsonResponse(response.body,response.type,source);
 }
 
 export async function getYouTubeCaptionBytes({videoId,trackId,signal},token=process.env.RESEARCH_HUB_YOUTUBE_CAPTIONS_ACCESS_TOKEN) {
