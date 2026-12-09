@@ -122,6 +122,7 @@ test('Mastodon relationship pagination accepts only an exact same-origin Link co
         link:'<'+target+'>; rel="next"'};
     });
     assert.equal(result.pagination_status,'invalid',target);
+    assert.equal(result.status,'partial',target);
     assert.equal('next_cursor' in result,false,target);
   }
 });
