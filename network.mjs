@@ -211,7 +211,7 @@ export function decodeResponseBody(body,contentEncoding) {
 
 
 async function requestBytes(url,{signal,accept,readBadRequest=false,decompress=false,
-  userAgent='ResearchHubMCP/0.1 (public content reader)',jsonBody,returnRedirects=true,youtubeSearchKey,bearerToken,maxBytes=MAX_BYTES}={}) {
+  userAgent='ResearchHubMCP/0.1 (public content reader)',jsonBody,returnRedirects=true,youtubeSearchKey,bearerToken,zhihuRequestTimestamp,maxBytes=MAX_BYTES}={}) {
   if(!Number.isSafeInteger(maxBytes)||maxBytes<1||maxBytes>MAX_BYTES){
     throw new ReaderError('invalid_input','The response byte limit is invalid.');
   }
@@ -225,6 +225,10 @@ async function requestBytes(url,{signal,accept,readBadRequest=false,decompress=f
         'User-Agent':userAgent,...(url.origin===githubApiOrigin?{'X-GitHub-Api-Version':'2026-03-10'}:{})};
       if(youtubeSearchKey!==undefined)headers['x-goog-api-key']=youtubeSearchKey;
       if(bearerToken!==undefined)headers.Authorization='Bearer '+bearerToken;
+      if(zhihuRequestTimestamp!==undefined){
+        headers['X-Request-Timestamp']=zhihuRequestTimestamp;
+        headers['Content-Type']='application/json';
+      }
       if(jsonBody!==undefined){
         headers['Content-Type']='application/json';
         headers['Content-Length']=Buffer.byteLength(jsonBody);
@@ -362,6 +366,22 @@ export async function getXRecentSearchPage(endpoint,token) {
   const response=await requestBytes(endpoint,{bearerToken:token,decompress:true});
   if(response.location)throw new ReaderError('invalid_upstream_response','X redirected the recent-search request.');
   return decodeJsonResponse(response.body,response.type,'X');
+}
+
+export async function getZhihuQuestionPage(url,accessSecret) {
+  if(url.origin!=='https://developer.zhihu.com'||url.username||url.password||
+     url.pathname!=='/api/v1/content/question_answers')throw unsafe();
+  if(providerDebugLoggingEnabled()||typeof accessSecret!=='string'||!/^[\x21-\x7e]{1,512}$/.test(accessSecret)){
+    throw new ReaderError('unsafe_configuration','Use a valid Zhihu access secret with Node HTTP debug logging disabled.');
+  }
+  const response=await requestBytes(url,{
+    signal:AbortSignal.timeout(12_000),accept:'application/json',bearerToken:accessSecret,
+    zhihuRequestTimestamp:String(Math.floor(Date.now()/1000)),decompress:true,
+  });
+  if(response.status!==200||response.location){
+    throw new ReaderError('invalid_upstream_response','Zhihu did not return a usable answer page.');
+  }
+  return decodeJsonResponse(response.body,response.type,'Zhihu');
 }
 
 export async function queryOsvVersion(input={}, {signal}={}) {

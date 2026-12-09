@@ -41,6 +41,12 @@ Each tool is discoverable in MCP before configuration and reports `not_configure
 
 Set `RESEARCH_HUB_OSS_X_APP_BEARER_TOKEN` in the server environment to the app-only bearer token from your approved X project. Use a project whose approved use includes this client and whose API access and credits cover recent search. The query is sent to X. The token is sent only in the HTTPS Authorization header to the fixed API endpoint, and redirects are never followed. The X Developer Policy sets downstream ID redistribution limits and requires separate permission for other uses. This tool is intended for individual discovery within the approved use. [Recent Search](https://docs.x.com/x-api/posts/search-recent-posts) · [X Developer Policy](https://docs.x.com/developer-terms/policy) · [Developer Agreement](https://docs.x.com/developer-terms/agreement)
 
+## Zhihu question answer links (credential-dependent)
+
+The optional reader sends a canonical public question URL, offset and page size of up to 20 to the official question answers API. It validates returned question and answer IDs and keeps canonical links only. This is one provider-filtered page. The provider may omit answers without a summary. Continue only with the provider's next offset. The reader omits answer text and reported summaries.
+
+Supply RESEARCH_HUB_OSS_ZHIHU_ACCESS_SECRET and set RESEARCH_HUB_ZHIHU_QUESTION_READS_ENABLED=1 only when authorized for this use and the client's handling of the data. The request uses HTTPS to the fixed official endpoint, with the secret in a header. The endpoint can bill after the provider's free allowance. Configure the account accordingly. Draft coverage is limited to synthetic and unconfigured stdio checks. [Question answers](https://developer.zhihu.com/docs?key=question_answers) · [Pricing](https://developer.zhihu.com/docs?key=billing_price) · [Service agreement](https://developer.zhihu.com/content/order-agreement)
+
 ## Publisher articles
 
 `read_web_article` sends the supplied authorized HTTPS URL directly to its publisher. It uses the same bounded, DNS-validated transport and redirect checks as feed discovery, with no account, scripts, cookies, third-party extractor or subresource requests. Supply a feed item's `source_url` to read its page if the publisher authorizes automated access. The final fetched URL identifies the result. A Node.js Learn lesson that declares a website can supply text from its sole visible main region when its canonical URL and lesson heading agree with the requested page.
