@@ -18,6 +18,7 @@ Research Hub MCP is a local, read-only stdio server for public feeds, GitHub iss
 | `search_bluesky_actors` | Up to 10 public Bluesky account candidates from the AppView search index. |
 | `search_bluesky_posts` | Bounded keyword-matched Bluesky links from one SkySearch RSS response. |
 | `search_x_recent_post_links` | IDs and links from one recent X API page using an approved app-only bearer token. |
+| `list_zhihu_question_answer_links` | One optional Zhihu Data Platform page of exact-question answer links. |
 | `list_v2ex_topics` | One bounded anonymous hot or latest topic sample. |
 | `search_v2ex_recent_topics` | Literal matching within one anonymous latest-topic sample. |
 | `read_v2ex_node_topics` | One paginated V2EX node-topic page; requires an optional server-environment PAT. |

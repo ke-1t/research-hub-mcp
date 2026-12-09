@@ -9,6 +9,7 @@ import { discoverFeeds } from './feed-discovery.mjs';
 import { maxWebVttOffset, readWebVtt } from './webvtt.mjs';
 import { transcribeLocalAudio } from './local-asr.mjs';
 import { transcribeAuthorizedPublicAudio } from './public-audio.mjs';
+import { listZhihuQuestionAnswers } from './zhihu-answers.mjs';
 import { searchXRecentPostLinks } from './x-search.mjs';
 import { readBilibiliAuthorizedArchive } from './bilibili-open.mjs';
 import { getYouTubeVideo, searchYouTube } from './youtube.mjs';
@@ -89,6 +90,11 @@ const definitions = {
   search_bluesky_posts: {
     description:'Find public Bluesky post link candidates in one SkySearch keyword RSS response. Use read_bluesky_post for a current AppView read. Search index coverage is non-exhaustive.',
     schema:z.strictObject({query:communityQuery,limit}),run:searchBlueskyRss,
+  },
+  list_zhihu_question_answer_links: {
+    description:'Read one filtered page of answer IDs and links for an exact public Zhihu question through its authorized Data Platform. May consume paid quota. Continue using next_offset with the same question and limit.',
+    schema:z.strictObject({question:url,limit:z.number().int().min(1).max(20).default(5),
+      offset:z.number().int().min(0).default(0)}),run:listZhihuQuestionAnswers,
   },
   search_x_recent_post_links: {
     description:'Find post IDs and links from one page of the X API’s last seven days. Requires an app-only bearer token authorized for this use. The API may charge for the read. Returns links for opening on X.',
