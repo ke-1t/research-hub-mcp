@@ -15,6 +15,8 @@ test('a deployment can reserve an existing name and expose a separate Public con
     await client.connect(clientTransport);
     const {tools} = await client.listTools();
     assert.ok(tools.some(tool=>tool.name==='discover_web_feeds'));
+    assert.ok(tools.some(tool=>tool.name==='read_github_user_activity'));
+    assert.ok(tools.some(tool=>tool.name==='read_hacker_news_user_submissions'));
     assert.ok(tools.some(tool=>tool.name==='public_read_rss_feed'));
     assert.ok(!tools.some(tool=>tool.name==='read_rss_feed'||tool.name==='read_hacker_news'));
     const result=await client.callTool({name:'public_read_rss_feed',arguments:{url:'https://127.0.0.1/feed'}});
