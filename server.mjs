@@ -15,7 +15,7 @@ import { getYouTubeVideo, searchYouTube } from './youtube.mjs';
 import { maxTrackOffset, readYouTubeAuthorizedCaptions, youtubeCaptionId } from './youtube-authorized-captions.mjs';
 import { readSoftwareAdvisory, searchPackageAdvisories } from './osv.mjs';
 import { getPackageMetadata } from './packages.mjs';
-import { readMastodonAccountFeed, readMastodonStatus, readMastodonTag } from './mastodon.mjs';
+import { readMastodonAccountFeed, readMastodonAccountRelationships, readMastodonStatus, readMastodonTag } from './mastodon.mjs';
 import { readStackExchangeQuestion, searchStackExchangeQuestions } from './stackexchange.mjs';
 import { readWikipediaPage, searchWikipedia } from './wikipedia.mjs';
 import { readWikidataEntity } from './wikidata.mjs';
@@ -131,6 +131,12 @@ const definitions = {
     schema:z.strictObject({profile_url:url.optional(),instance_url:url.optional(),acct:z.string().trim().min(1).max(253).optional(),
       limit,cursor:z.string().regex(/^[1-9]\d{0,39}$/).optional(),exclude_replies:z.boolean().optional()}),
     run:readMastodonAccountFeed,
+  },
+  read_mastodon_account_relationships: {
+    description:'Read one public page of followers or following from an exact Mastodon account on its home instance. Returns instance-scoped account IDs and profile URL selectors accepted by read_mastodon_account_feed. Hidden, denied and empty-with-unknown-visibility results remain distinct; coverage is limited to the selected instance.',
+    schema:z.strictObject({profile_url:url.optional(),instance_url:url.optional(),acct:z.string().trim().min(1).max(253).optional(),
+      relationship:z.enum(['followers','following']),limit,cursor:z.string().regex(/^[A-Za-z0-9_-]{1,100}$/).optional()}),
+    run:readMastodonAccountRelationships,
   },
   read_mastodon_tag: {
     description:'Read one bounded local public hashtag page from an explicitly supplied Mastodon instance. Supply an HTTPS origin and a hashtag without #.',

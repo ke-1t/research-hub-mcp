@@ -26,6 +26,7 @@ Research Hub MCP is a local, read-only stdio server for public feeds, GitHub iss
 | `read_v2ex_topic` | One V2EX topic and a bounded sample of flat replies. |
 | `read_mastodon_status` | One public Mastodon post and, optionally, a bounded public reply sample. |
 | `read_mastodon_account_feed` | One bounded page of public posts for an exact home account, with a local continuation cursor when provided. |
+| `read_mastodon_account_relationships` | One page of public followers or following for a matched home account, with profile selectors for chaining into the account feed. |
 | `read_mastodon_tag` | Up to 10 local public posts tagged on one specified Mastodon instance. |
 | `search_stack_exchange_questions` | One title-search page from a named Stack Exchange site with a continuation when available. |
 | `read_stack_exchange_question` | A question and one page of answers, with optional question comments and answer-comment pagination. |
